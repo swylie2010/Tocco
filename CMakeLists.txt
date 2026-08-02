@@ -62,15 +62,16 @@ enable_testing()
 
 # 3. musique_core: Main static library for state and engine components.
 #
-# Built TWICE, from identical sources, differing only in whether TOCCO_TESTING is
-# defined. That define switches on fake plugins ("Mock Synth", "Mock Bomb", "Mock
-# Crash") that the E2E suites drive, and switches OFF the production code in
-# AudioEngine.cpp that scrubs those fakes out of the user's plugin list.
+# Built ONCE. The fake plugins the tests need ("Mock Synth", "Mock Bomb", "Mock
+# Crash") are no longer selected by a compile-time define inside this library --
+# they live behind the MockPluginSupport seam, and each executable links either
+# the disabled or the testing implementation of it.
 #
-# It used to be defined unconditionally and PUBLIC, so the shipped application
-# inherited it: the scrub was dead code that never compiled, and every real user
-# would have found "Mock Bomb" in their plugin list. Two variants keep the tests
-# working without shipping test scaffolding to anyone.
+# History worth keeping: TOCCO_TESTING was once defined unconditionally and
+# PUBLIC here, so the shipped app inherited it and every user would have found
+# "Mock Bomb" in their plugin list. The first fix built this library twice, which
+# worked but tripled CI (38 -> 111 minutes). Moving the choice to link time keeps
+# the shipped binary just as clean for one small object file instead.
 set(TOCCO_CORE_SOURCES
     src/engine/AudioEngine.cpp
     src/state/UndoStack.cpp
@@ -92,9 +93,7 @@ set(TOCCO_CORE_SOURCES
     src/common/RealTimeTripwire.cpp
 )
 
-# Configures one variant of the core library. Everything except the TOCCO_TESTING
-# define is identical between variants, so it lives here once -- three copies of
-# this include list drifting apart is a bug waiting to happen.
+# Kept as a function so the long include and link lists live in exactly one place.
 function(tocco_add_core_library target_name)
     add_library(${target_name} STATIC ${TOCCO_CORE_SOURCES})
     target_include_directories(${target_name} PUBLIC
@@ -128,37 +127,40 @@ function(tocco_add_core_library target_name)
     target_compile_definitions(${target_name} PUBLIC JUCE_PLUGINHOST_VST3=1)
 endfunction()
 
-# What ships. No TOCCO_TESTING, therefore no mock plugins.
 tocco_add_core_library(musique_core)
 
-# What the unit tests and the E2E harness link against.
-tocco_add_core_library(musique_core_testing)
-target_compile_definitions(musique_core_testing PUBLIC TOCCO_TESTING)
+# The two implementations of the mock-plugin seam. Exactly one is linked into any
+# given executable; the library above deliberately contains neither, which is what
+# lets it be compiled a single time and shared by both.
+set(TOCCO_MOCKS_DISABLED src/engine/MockPluginSupport_disabled.cpp)
+set(TOCCO_MOCKS_TESTING  src/engine/MockPluginSupport_testing.cpp)
 
 # 4. Tocco: Main application executable.
 #
 # Two binaries from one main.cpp: Tocco.exe is what a user runs and contains no
 # test scaffolding; Tocco_testing.exe is what tests/e2e/*.py drive, because those
 # suites assert on the mock plugins and cannot run against a clean build.
-function(tocco_add_app target_name core_lib)
+function(tocco_add_app target_name mock_impl)
     if (WIN32)
         add_executable(${target_name} WIN32
             src/app/main.cpp
+            ${mock_impl}
             assets/app_icon.rc
         )
     else()
         add_executable(${target_name}
             src/app/main.cpp
+            ${mock_impl}
         )
     endif()
-    target_link_libraries(${target_name} PRIVATE ${core_lib})
+    target_link_libraries(${target_name} PRIVATE musique_core)
     if (MSVC)
         target_link_options(${target_name} PRIVATE "/ENTRY:mainCRTStartup")
     endif()
 endfunction()
 
-tocco_add_app(Tocco musique_core)
-tocco_add_app(Tocco_testing musique_core_testing)
+tocco_add_app(Tocco "${TOCCO_MOCKS_DISABLED}")
+tocco_add_app(Tocco_testing "${TOCCO_MOCKS_TESTING}")
 
 # Verovio loads its fonts from a data/ folder beside the executable and links
 # against its own DLL. Every runnable target lands in the SAME output directory,
@@ -190,8 +192,15 @@ add_executable(unit_tests
     tests/unit/test_mixer_console.cpp
     tests/unit/test_score_view.cpp
     tests/unit/test_theory_tray.cpp
+    ${TOCCO_MOCKS_TESTING}
 )
-target_link_libraries(unit_tests PRIVATE Catch2::Catch2 musique_core_testing)
+target_link_libraries(unit_tests PRIVATE Catch2::Catch2 musique_core)
+
+# PRIVATE, and only on the test executable. No header in src/ reads this any
+# more, so it cannot change the definition of a class between translation units
+# -- it now means nothing except "this is the test binary", which is what the
+# remaining #ifdefs in tests/unit/*.cpp are asking.
+target_compile_definitions(unit_tests PRIVATE TOCCO_TESTING)
 
 # Register tests
 add_test(NAME unit_tests COMMAND unit_tests)

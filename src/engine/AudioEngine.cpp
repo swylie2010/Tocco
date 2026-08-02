@@ -1,4 +1,5 @@
 #include <engine/AudioEngine.h>
+#include <engine/MockPluginSupport.h>
 #include <common/RealTimeTripwire.h>
 #include <cmath>
 #include <set>
@@ -100,150 +101,9 @@ inline void copyRawCoefficients(juce::dsp::IIR::Coefficients<float>& dest,
     for (int i = 0; i < n; ++i) d[i] = s[i];
 }
 
-#ifdef TOCCO_TESTING
-static std::atomic<int> gMockMultiBusSynthChannels{0};
-static std::atomic<int> gMockMultiBusEqChannels{0};
-static std::atomic<int> gMock64ChannelEffectChannels{0};
-
-// --- MOCK AUDIO PLUGIN INSTANCE FOR CI/TESTING ---
-class MockAudioPluginInstance : public juce::AudioPluginInstance {
-public:
-    static BusesProperties createBusesProperties(bool isInst, bool isMultiBus, const juce::String& name) {
-        if (name.contains("64-Channel")) {
-            return BusesProperties().withInput("Input", juce::AudioChannelSet::discreteChannels(64), true)
-                                    .withOutput("Output", juce::AudioChannelSet::discreteChannels(64), true);
-        }
-        if (!isMultiBus) {
-            if (isInst) {
-                return BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true);
-            } else {
-                return BusesProperties().withInput("Input", juce::AudioChannelSet::stereo(), true)
-                                        .withOutput("Output", juce::AudioChannelSet::stereo(), true);
-            }
-        } else {
-            if (isInst) {
-                return BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)
-                                        .withOutput("Aux1", juce::AudioChannelSet::stereo(), true)
-                                        .withOutput("Aux2", juce::AudioChannelSet::stereo(), true);
-            } else {
-                return BusesProperties().withInput("Input", juce::AudioChannelSet::stereo(), true)
-                                        .withInput("Sidechain", juce::AudioChannelSet::stereo(), true)
-                                        .withOutput("Output", juce::AudioChannelSet::stereo(), true);
-            }
-        }
-    }
-
-    MockAudioPluginInstance(bool isInst, const juce::String& name, bool isMultiBus = false)
-        : AudioPluginInstance(createBusesProperties(isInst, isMultiBus, name)),
-          isInst(isInst), pluginName(name), isMultiBus(isMultiBus) {
-        if (name == "Mock Crash") {
-            throw std::runtime_error("Instantiation failed!");
-        }
-        mCutoff = new juce::AudioParameterFloat(
-            juce::ParameterID("cutoff", 1),
-            "Cutoff",
-            juce::NormalisableRange<float>(20.0f, 20000.0f),
-            1000.0f
-        );
-        juce::AudioProcessor::addParameter(mCutoff);
-    }
-    
-    ~MockAudioPluginInstance() override = default;
-    
-    void fillInPluginDescription(juce::PluginDescription& description) const override {
-        description.name = pluginName;
-        description.fileOrIdentifier = pluginName + "_mock_identifier";
-        description.pluginFormatName = "VST3";
-        description.isInstrument = isInst;
-        description.category = isInst ? "Synth" : "Effect";
-        description.manufacturerName = "Mock DAW Corp";
-        description.version = "1.0.0";
-    }
-    
-    const juce::String getName() const override { return pluginName; }
-    
-    void prepareToPlay(double sampleRate, int /*samplesPerBlock*/) override {
-        sr = sampleRate;
-    }
-    void releaseResources() override {}
-    
-    void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override {
-        AudioEngine::setMockPluginLastProcessChannels(pluginName.toRawUTF8(), buffer.getNumChannels());
-        if (pluginName == "Mock Bomb") {
-            processCount++;
-            if (processCount > 1) {
-                throw std::runtime_error("Mock Bomb Exploded!");
-            }
-        }
-        if (isInst) {
-            buffer.clear();
-            for (const auto metadata : midiMessages) {
-                auto msg = metadata.getMessage();
-                if (msg.isNoteOn()) {
-                    activeNote = msg.getNoteNumber();
-                    velocity = msg.getFloatVelocity();
-                } else if (msg.isNoteOff() && msg.getNoteNumber() == activeNote) {
-                    activeNote = -1;
-                }
-            }
-            if (activeNote >= 0) {
-                float freq = 440.0f * std::pow(2.0f, (activeNote - 69.0f) / 12.0f);
-                float phaseDelta = 2.0f * juce::MathConstants<float>::pi * freq / static_cast<float>(sr);
-                for (int s = 0; s < buffer.getNumSamples(); ++s) {
-                    float val = std::sin(phase) * velocity * 0.15f;
-                    for (int c = 0; c < buffer.getNumChannels(); ++c) {
-                        buffer.addSample(c, s, val);
-                    }
-                    phase += phaseDelta;
-                    if (phase >= 2.0f * juce::MathConstants<float>::pi) {
-                        phase -= 2.0f * juce::MathConstants<float>::pi;
-                    }
-                }
-            }
-        } else {
-            float val = mCutoff->get();
-            float norm = mCutoff->convertTo0to1(val);
-            buffer.applyGain(0.5f + 0.5f * norm);
-        }
-    }
-    
-    bool hasEditor() const override { return false; }
-    juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int) override {}
-    const juce::String getProgramName(int) override { return "Default"; }
-    void changeProgramName(int, const juce::String&) override {}
-    
-    void getStateInformation(juce::MemoryBlock& destData) override {
-        float val = mCutoff->get();
-        destData.append(&val, sizeof(float));
-    }
-    void setStateInformation(const void* data, int sizeInBytes) override {
-        if (sizeInBytes >= static_cast<int>(sizeof(float))) {
-            float val = *static_cast<const float*>(data);
-            mCutoff->setValueNotifyingHost(mCutoff->convertTo0to1(val));
-        }
-    }
-    
-    double getTailLengthSeconds() const override { return 0.0; }
-    bool acceptsMidi() const override { return isInst; }
-    bool producesMidi() const override { return false; }
-    bool isMidiEffect() const override { return false; }
-
-private:
-    bool isInst;
-    juce::String pluginName;
-    bool isMultiBus{false};
-    double sr{44100.0};
-    int activeNote{-1};
-    float velocity{0.0f};
-    float phase{0.0f};
-    juce::AudioParameterFloat* mCutoff{nullptr};
-    int processCount{0};
-};
-#endif
+// The mock plugin instances used to live here behind #ifdef TOCCO_TESTING.
+// They now live in MockPluginSupport_testing.cpp, which only test binaries
+// link, so the core library no longer has to be compiled twice.
 
 
 
@@ -280,8 +140,9 @@ AudioEngine::AudioEngine() {
         }
     }
     
-#ifndef TOCCO_TESTING
-    // Scrub mock plugins from scanned list if we are in production release mode
+    // Remove any mock plugins a previous testing build left in the user's saved
+    // scan. Skipped in test builds, where the fakes are the point.
+    if (!MockPlugins::enabled()) {
     juce::Array<juce::PluginDescription> mockTypes;
     for (const auto& desc : mKnownPluginList.getTypes()) {
         if (desc.fileOrIdentifier.endsWith("_mock_identifier") || desc.name.startsWith("Mock ")) {
@@ -291,7 +152,7 @@ AudioEngine::AudioEngine() {
     for (const auto& desc : mockTypes) {
         mKnownPluginList.removeType(desc);
     }
-#endif
+    }
     
     // Quarantine check
     juce::File currentlyScanningFile = appDataDir.getChildFile("currently_scanning.txt");
@@ -305,71 +166,8 @@ AudioEngine::AudioEngine() {
         currentlyScanningFile.deleteFile();
     }
     
-    // Register mock plugins for CI and E2E tests
-#ifdef TOCCO_TESTING
-    juce::PluginDescription desc1;
-    desc1.name = "Mock EQ";
-    desc1.fileOrIdentifier = "Mock EQ_mock_identifier";
-    desc1.pluginFormatName = "VST3";
-    desc1.isInstrument = false;
-    desc1.category = "Effect";
-    desc1.manufacturerName = "Mock DAW Corp";
-    mKnownPluginList.addType(desc1);
-
-    juce::PluginDescription desc2;
-    desc2.name = "Mock Synth";
-    desc2.fileOrIdentifier = "Mock Synth_mock_identifier";
-    desc2.pluginFormatName = "VST3";
-    desc2.isInstrument = true;
-    desc2.category = "Synth";
-    desc2.manufacturerName = "Mock DAW Corp";
-    mKnownPluginList.addType(desc2);
-
-    juce::PluginDescription desc3;
-    desc3.name = "Mock MultiBus Synth";
-    desc3.fileOrIdentifier = "Mock MultiBus Synth_mock_identifier";
-    desc3.pluginFormatName = "VST3";
-    desc3.isInstrument = true;
-    desc3.category = "Synth";
-    desc3.manufacturerName = "Mock DAW Corp";
-    mKnownPluginList.addType(desc3);
-
-    juce::PluginDescription desc4;
-    desc4.name = "Mock MultiBus EQ";
-    desc4.fileOrIdentifier = "Mock MultiBus EQ_mock_identifier";
-    desc4.pluginFormatName = "VST3";
-    desc4.isInstrument = false;
-    desc4.category = "Effect";
-    desc4.manufacturerName = "Mock DAW Corp";
-    mKnownPluginList.addType(desc4);
-
-    juce::PluginDescription desc5;
-    desc5.name = "Mock Bomb";
-    desc5.fileOrIdentifier = "Mock Bomb_mock_identifier";
-    desc5.pluginFormatName = "VST3";
-    desc5.isInstrument = false;
-    desc5.category = "Effect";
-    desc5.manufacturerName = "Mock DAW Corp";
-    mKnownPluginList.addType(desc5);
-
-    juce::PluginDescription desc6;
-    desc6.name = "Mock 64-Channel Effect";
-    desc6.fileOrIdentifier = "Mock 64-Channel Effect_mock_identifier";
-    desc6.pluginFormatName = "VST3";
-    desc6.isInstrument = false;
-    desc6.category = "Effect";
-    desc6.manufacturerName = "Mock DAW Corp";
-    mKnownPluginList.addType(desc6);
-
-    juce::PluginDescription desc7;
-    desc7.name = "Mock Crash";
-    desc7.fileOrIdentifier = "Mock Crash_mock_identifier";
-    desc7.pluginFormatName = "VST3";
-    desc7.isInstrument = false;
-    desc7.category = "Effect";
-    desc7.manufacturerName = "Mock DAW Corp";
-    mKnownPluginList.addType(desc7);
-#endif
+    // No-op in the shipped build; the fakes only exist in test binaries.
+    MockPlugins::registerAll(mKnownPluginList);
     
     initializeDefaultInstrument();
 }
@@ -453,23 +251,11 @@ juce::File AudioEngine::getAppDataDirectory() {
 }
 
 int AudioEngine::getMockPluginLastProcessChannels(std::string_view name) {
-#ifdef TOCCO_TESTING
-    if (name == "Mock MultiBus Synth") return gMockMultiBusSynthChannels.load();
-    if (name == "Mock MultiBus EQ") return gMockMultiBusEqChannels.load();
-    if (name == "Mock 64-Channel Effect") return gMock64ChannelEffectChannels.load();
-#endif
-    juce::ignoreUnused(name);
-    return 0;
+    return MockPlugins::lastProcessChannels(name);
 }
 
 void AudioEngine::setMockPluginLastProcessChannels(std::string_view name, int channels) {
-#ifdef TOCCO_TESTING
-    if (name == "Mock MultiBus Synth") gMockMultiBusSynthChannels.store(channels);
-    else if (name == "Mock MultiBus EQ") gMockMultiBusEqChannels.store(channels);
-    else if (name == "Mock 64-Channel Effect") gMock64ChannelEffectChannels.store(channels);
-#else
-    juce::ignoreUnused(name, channels);
-#endif
+    MockPlugins::setLastProcessChannels(name, channels);
 }
 
 void AudioEngine::prepareToPlay(double sampleRate, int samplesPerBlock) {
@@ -2443,12 +2229,8 @@ bool AudioEngine::isAudioCallbackActive() const {
 // --- VST3 Plugin Hosting Implementations ---
 
 std::unique_ptr<juce::AudioPluginInstance> AudioEngine::createPluginInstance(const juce::PluginDescription& desc, juce::String& errorMsg) {
-#ifdef TOCCO_TESTING
-    if (desc.fileOrIdentifier.endsWith("_mock_identifier")) {
-        bool isMultiBus = desc.name.contains("MultiBus");
-        return std::make_unique<MockAudioPluginInstance>(desc.isInstrument, desc.name, isMultiBus);
-    }
-#endif
+    // Returns nullptr for real plugins, and always in the shipped build.
+    if (auto mock = MockPlugins::create(desc)) return mock;
     double sr = getSampleRate();
     if (sr <= 0.0) sr = 44100.0;
     int bs = mBlockSize.load(std::memory_order_relaxed);

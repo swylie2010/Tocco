@@ -45,6 +45,32 @@ jobs:
     - name: Run Unit Tests (Release)
       run: build/Release/unit_tests.exe -w NoAssertions
 
+    # Checks the artifact a user would actually download. A unit test cannot do
+    # this: unit_tests links the testing half of the mock seam by design, so it
+    # can never observe a clean build. There WAS such a test, guarded by
+    # "#ifndef TOCCO_TESTING", and because that define was always set it never
+    # compiled once -- it protected nothing for the whole time it existed.
+    - name: Verify shipped binaries contain no test scaffolding
+      shell: pwsh
+      run: |
+        $failed = $false
+        foreach ($exe in @("build/Debug/Tocco.exe", "build/Release/Tocco.exe")) {
+          $bytes = [System.IO.File]::ReadAllBytes($exe)
+          $text  = [System.Text.Encoding]::ASCII.GetString($bytes)
+          # The plugin NAMES only. Deliberately not "_mock_identifier": the
+          # shipped build legitimately contains that literal, because the engine
+          # scrubs stale mock entries out of a user's saved plugin scan and needs
+          # the string to recognise them. Its presence is the cleanup working.
+          foreach ($marker in @("Mock Synth", "Mock Bomb", "Mock Crash", "Mock MultiBus")) {
+            if ($text.Contains($marker)) {
+              Write-Host "::error::$exe contains test scaffolding: '$marker'"
+              $failed = $true
+            }
+          }
+        }
+        if ($failed) { exit 1 }
+        Write-Host "Both shipped binaries are free of mock plugin scaffolding."
+
   build-asan:
     runs-on: windows-latest
 

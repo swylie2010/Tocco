@@ -5601,8 +5601,14 @@ void MainComponent::cachePresets() {
     
     juce::Array<juce::File> presetFiles;
     presetDir.findChildFiles(presetFiles, juce::File::TypesOfFileToFind::findFiles, false, "*.json");
-    
+
     for (const auto& file : presetFiles) {
+        // mock_*.json are test fixtures that point at fake plugins which only
+        // exist in test builds. They live beside the real presets because the
+        // engine resolves presets by name from this one folder, but a player
+        // picking "Mock Lead" from the menu would get silence and no explanation.
+        if (file.getFileName().startsWithIgnoreCase("mock_")) continue;
+
         juce::var parsed = juce::JSON::parse(file);
         if (auto* obj = parsed.getDynamicObject()) {
             PresetCacheEntry entry;

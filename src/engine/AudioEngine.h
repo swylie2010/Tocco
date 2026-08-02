@@ -661,7 +661,11 @@ public:
     void clearVoices();
     bool triggerSampledNote(int trackIndex, int pitch, float velocity, int offset, float a, float d, float s, float r, double pitchOffsetCents = 0.0);
 
-#ifdef TOCCO_TESTING
+    // Read-only inspectors used by the unit tests. Deliberately NOT behind
+    // #ifdef TOCCO_TESTING: these are inline members, so a define that is set for
+    // some translation units and not others would give AudioEngine two different
+    // class definitions in one program -- an ODR violation. They add no behaviour
+    // and expose no test scaffolding, so they are simply always present.
     int getTestMirrorPluginCount(int meterIdx) const {
         if (meterIdx < 0 || meterIdx >= kMaxTracks) return 0;
         return static_cast<int>(mMainTrackMirrors[meterIdx].plugins.size());
@@ -674,7 +678,6 @@ public:
         if (voiceIdx >= 0 && voiceIdx < 16) return mVoices[voiceIdx].pitch;
         return -1;
     }
-#endif
 
 private:
     void renderTestOscillator(juce::AudioBuffer<float>& buffer, int numSamples);
