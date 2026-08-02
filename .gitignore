@@ -5,7 +5,10 @@ bin/
 out/
 x64/
 x86/
-dist/
+# Leading slash anchors this to the repo root ONLY. Without it, the pattern also
+# swallowed thirdparty/verovio/libmei/dist/ (51 headers Verovio needs to compile),
+# which built fine locally but broke any fresh clone. Keep the slash.
+/dist/
 
 # IDE / Editor configuration
 .vs/

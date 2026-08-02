@@ -124,3 +124,31 @@ pip install -r tests/requirements.txt
 python tests/e2e/test_mcp_e2e.py
 ```
 *(Alternatively, execute the helper script `powershell -File run_tests.ps1` to compile and run all suites in sequence).*
+
+---
+
+## Licensing
+
+Tocco is **dual-licensed**. Pick the door that fits you.
+
+### Door 1 — Free, under the AGPLv3
+
+Tocco is free software under the [GNU Affero General Public License v3](LICENSE). You may download it, build it, use it, and modify it for yourself at no cost — including making music you sell, and using it in a commercial studio. Nothing is owed for using Tocco.
+
+The condition is this: **if you distribute Tocco, or a modified version of it, or run it as a network service, you must release your complete corresponding source code under the AGPLv3 as well.** You cannot take Tocco closed-source. This applies to the network case too — that is the difference between the AGPL and the ordinary GPL, and it is deliberate, because Tocco embeds an MCP server designed to be driven remotely.
+
+### Door 2 — Commercial licence
+
+If you want to build a **closed-source or proprietary** product on top of Tocco, the AGPLv3 does not permit it. A separate commercial licence is available from the copyright holder on negotiated terms. Contact Sowily.
+
+### Third-party obligations
+
+Tocco builds on JUCE, which is *itself* dual-licensed under AGPLv3 or a paid commercial licence. JUCE's free "Starter" tier allows closed-source distribution only while gross revenue across all JUCE-based work remains under **USD $20,000/year**.
+
+**A commercial licence to Tocco does not grant you any rights to JUCE.** You must obtain your own JUCE licence directly from Raw Material Software. The same is true of Verovio (LGPLv3) and the other components listed in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+
+### Contributing
+
+Tocco does not currently accept outside contributions. This is not unfriendliness — accepting a patch would give its author copyright over part of Tocco, which would remove the ability to offer Door 2 at all. If contributions open in future, a Contributor Licence Agreement will be required first.
+
+Copyright © 2026 Sowily. All rights reserved.

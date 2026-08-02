@@ -6,12 +6,25 @@ Tocco (formerly MusiqueBox) is an open-source, AI-native Digital Audio
 Workstation (DAW) framework. This document consolidates the licenses
 and copyright notices for Tocco and its third-party dependencies.
 
-Tocco is distributed with the following licenses:
-- For the Tocco application itself: GNU General Public License v3 (GPLv3)
-  or, at your option, the GNU Affero General Public License v3 (AGPLv3).
-- For binary distributions: Tocco is built using the free JUCE Starter 
-  tier, which allows closed-source commercial distribution up to $20,000/yr
-  funding/revenue.
+Tocco is dual-licensed. See LICENSE for the full text.
+
+- OPEN SOURCE: The Tocco application itself is licensed under the GNU
+  Affero General Public License v3 (AGPLv3), and ONLY the AGPLv3. The
+  earlier "GPLv3 or, at your option, AGPLv3" offer is withdrawn: plain
+  GPLv3 does not cover use over a network, and Tocco embeds an MCP
+  server intended to be driven remotely, so that gap is not acceptable.
+
+- COMMERCIAL: If the AGPLv3 does not suit you -- in particular if you
+  wish to build a closed-source product on Tocco -- a separate
+  commercial licence is available from the copyright holder. Contact
+  Sowily. Note that a commercial licence to Tocco does NOT convey
+  any rights to JUCE; you must obtain your own JUCE licence separately.
+
+A note on JUCE, which governs what any user of Tocco may do: JUCE is
+itself dual-licensed under AGPLv3 or a commercial JUCE licence. JUCE's
+free "Starter" tier permits closed-source distribution only while gross
+revenue from all JUCE-based work stays under USD $20,000/year. Tocco's
+own AGPLv3 terms are independent of, and additional to, that obligation.
 
 ------------------------------------------------------------------------
 1. THIRD-PARTY COMPONENTS & LIBRARIES
