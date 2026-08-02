@@ -63,7 +63,12 @@ def send_request(proc, method, params=None, req_id=1, timeout=10.0):
 def run_vst3_e2e_tests():
     print("Launching Tocco MCP Server in headless test mode...")
     proc = subprocess.Popen(
-        ["build/Debug/Tocco.exe", "--headless", "--project-root", os.path.abspath(".")],
+        # os.path.join, not a "build/Debug/..." literal: Windows CreateProcess
+        # rejects a RELATIVE path written with forward slashes, so this test could
+        # never launch anything on Windows and failed with a bare "file not found"
+        # that named a file which was sitting right there.
+        [os.path.join("build", "Debug", "Tocco_testing.exe"),
+         "--headless", "--project-root", os.path.abspath(".")],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

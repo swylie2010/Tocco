@@ -364,9 +364,16 @@ private:
     void updateLcdFromEngine();
     void updateStatusBarFromDevices();
     juce::String buildMidiStatusText() const;
+    juce::String buildAudioFailureText() const;
 
     // --- Audio Hardware Device ---
     juce::AudioDeviceManager mDeviceManager;
+
+    /** Why the sound card could not be opened, or empty if it opened fine.
+        Held because JUCE reports the reason exactly once, at startup, and the
+        status bar is built later -- discarding it here would leave the user
+        staring at a DAW that makes no sound with nothing on screen saying why. */
+    juce::String mAudioDeviceFailure;
 
     // --- GUI Widgets ---
     juce::TextButton mPlayButton{"Play"};

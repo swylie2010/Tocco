@@ -38,7 +38,9 @@ Start-Sleep -Milliseconds 300
 $lockedSomething = $false
 $exesToCheck = @(
     "build/Debug/Tocco.exe", "build/Debug/unit_tests.exe",
+    "build/Debug/Tocco_testing.exe",
     "build/Release/Tocco.exe", "build/Release/unit_tests.exe",
+    "build/Release/Tocco_testing.exe",
     "build-asan/Debug/unit_tests.exe"
 )
 foreach ($rel in $exesToCheck) {

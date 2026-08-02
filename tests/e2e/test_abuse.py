@@ -41,9 +41,9 @@ def send_json_rpc(process, req):
     return json.loads(line.strip())
 
 def run_abuse_test():
-    exe_path = os.path.join("build", "Debug", "Tocco.exe")
+    exe_path = os.path.join("build", "Debug", "Tocco_testing.exe")
     if not os.path.exists(exe_path):
-        exe_path = os.path.join("..", "..", "build", "Debug", "Tocco.exe")
+        exe_path = os.path.join("..", "..", "build", "Debug", "Tocco_testing.exe")
     if not os.path.exists(exe_path):
         print(f"Executable not found at {exe_path}", file=sys.stderr)
         sys.exit(1)

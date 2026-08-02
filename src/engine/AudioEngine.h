@@ -890,6 +890,7 @@ private:
     void retirePluginInstance(juce::AudioPluginInstance* instance);
     void processRetireOverflow();
     void flushActiveMidiNotes();
+    void drainUnconsumedMidiInput();
     void processBlockInternal(const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, juce::MidiBuffer& midiMessages);
     void processMidiInputQueue(const ProcessedTrackListState& tracksState);
     void recordIncomingMidiMessageInternal(const juce::MidiMessage& message, int deviceIndex, double currentBeat, const ProcessedTrackListState& tracksState);

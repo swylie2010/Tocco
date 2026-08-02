@@ -1232,6 +1232,12 @@ TEST_CASE("MIDI Device Hot-plug during recording stress test (F2)", "[gui][concu
     midiThread.join();
     hotplugThread.join();
 
+    // No pumping of the audio callback here on purpose. Incoming MIDI only lands
+    // in a queue, and on a machine with no sound card (every CI runner) no audio
+    // callback exists to drain it. stopMidiRecording() is now responsible for
+    // recovering those notes itself, so this assertion holds with or without
+    // audio hardware -- which is what makes the test about hot-plugging rather
+    // than about what the machine has plugged into it.
     std::vector<RecordedMidiNote> recorded;
     engine.stopMidiRecording(recorded);
 

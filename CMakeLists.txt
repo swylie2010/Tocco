@@ -60,8 +60,18 @@ add_subdirectory(thirdparty/verovio/cmake)
 # Enable CTest integration
 enable_testing()
 
-# 3. musique_core: Main static library for state and engine components
-add_library(musique_core STATIC
+# 3. musique_core: Main static library for state and engine components.
+#
+# Built TWICE, from identical sources, differing only in whether TOCCO_TESTING is
+# defined. That define switches on fake plugins ("Mock Synth", "Mock Bomb", "Mock
+# Crash") that the E2E suites drive, and switches OFF the production code in
+# AudioEngine.cpp that scrubs those fakes out of the user's plugin list.
+#
+# It used to be defined unconditionally and PUBLIC, so the shipped application
+# inherited it: the scrub was dead code that never compiled, and every real user
+# would have found "Mock Bomb" in their plugin list. Two variants keep the tests
+# working without shipping test scaffolding to anyone.
+set(TOCCO_CORE_SOURCES
     src/engine/AudioEngine.cpp
     src/state/UndoStack.cpp
     src/state/PathUtils.cpp
@@ -81,54 +91,91 @@ add_library(musique_core STATIC
     src/ui/ScoreView.cpp
     src/common/RealTimeTripwire.cpp
 )
-target_include_directories(musique_core PUBLIC
-    src
-    thirdparty/verovio/include
-    thirdparty/verovio/include/vrv
-    thirdparty/verovio/include/crc
-    thirdparty/verovio/include/midi
-    thirdparty/verovio/include/hum
-    thirdparty/verovio/include/json
-    thirdparty/verovio/include/pugi
-    thirdparty/verovio/include/tuning-library
-    thirdparty/verovio/include/zip
-    thirdparty/verovio/libmei/dist
-    thirdparty/verovio/libmei/addons
-)
-target_link_libraries(musique_core PUBLIC
-    juce::juce_core
-    juce::juce_audio_basics
-    juce::juce_audio_devices
-    juce::juce_audio_formats
-    juce::juce_audio_processors
-    juce::juce_audio_utils
-    juce::juce_dsp
-    juce::juce_gui_basics
-    juce::juce_gui_extra
-    juce::juce_graphics
-    juce::juce_events
-    verovio
-)
-target_compile_definitions(musique_core PUBLIC 
-    JUCE_PLUGINHOST_VST3=1
-    TOCCO_TESTING
-)
 
-# 4. Tocco: Main application executable
-if (WIN32)
-    add_executable(Tocco WIN32
-        src/app/main.cpp
-        assets/app_icon.rc
+# Configures one variant of the core library. Everything except the TOCCO_TESTING
+# define is identical between variants, so it lives here once -- three copies of
+# this include list drifting apart is a bug waiting to happen.
+function(tocco_add_core_library target_name)
+    add_library(${target_name} STATIC ${TOCCO_CORE_SOURCES})
+    target_include_directories(${target_name} PUBLIC
+        src
+        thirdparty/verovio/include
+        thirdparty/verovio/include/vrv
+        thirdparty/verovio/include/crc
+        thirdparty/verovio/include/midi
+        thirdparty/verovio/include/hum
+        thirdparty/verovio/include/json
+        thirdparty/verovio/include/pugi
+        thirdparty/verovio/include/tuning-library
+        thirdparty/verovio/include/zip
+        thirdparty/verovio/libmei/dist
+        thirdparty/verovio/libmei/addons
     )
-else()
-    add_executable(Tocco
-        src/app/main.cpp
+    target_link_libraries(${target_name} PUBLIC
+        juce::juce_core
+        juce::juce_audio_basics
+        juce::juce_audio_devices
+        juce::juce_audio_formats
+        juce::juce_audio_processors
+        juce::juce_audio_utils
+        juce::juce_dsp
+        juce::juce_gui_basics
+        juce::juce_gui_extra
+        juce::juce_graphics
+        juce::juce_events
+        verovio
     )
-endif()
-target_link_libraries(Tocco PRIVATE musique_core)
-if (MSVC)
-    target_link_options(Tocco PRIVATE "/ENTRY:mainCRTStartup")
-endif()
+    target_compile_definitions(${target_name} PUBLIC JUCE_PLUGINHOST_VST3=1)
+endfunction()
+
+# What ships. No TOCCO_TESTING, therefore no mock plugins.
+tocco_add_core_library(musique_core)
+
+# What the unit tests and the E2E harness link against.
+tocco_add_core_library(musique_core_testing)
+target_compile_definitions(musique_core_testing PUBLIC TOCCO_TESTING)
+
+# 4. Tocco: Main application executable.
+#
+# Two binaries from one main.cpp: Tocco.exe is what a user runs and contains no
+# test scaffolding; Tocco_testing.exe is what tests/e2e/*.py drive, because those
+# suites assert on the mock plugins and cannot run against a clean build.
+function(tocco_add_app target_name core_lib)
+    if (WIN32)
+        add_executable(${target_name} WIN32
+            src/app/main.cpp
+            assets/app_icon.rc
+        )
+    else()
+        add_executable(${target_name}
+            src/app/main.cpp
+        )
+    endif()
+    target_link_libraries(${target_name} PRIVATE ${core_lib})
+    if (MSVC)
+        target_link_options(${target_name} PRIVATE "/ENTRY:mainCRTStartup")
+    endif()
+endfunction()
+
+tocco_add_app(Tocco musique_core)
+tocco_add_app(Tocco_testing musique_core_testing)
+
+# Verovio loads its fonts from a data/ folder beside the executable and links
+# against its own DLL. Every runnable target lands in the SAME output directory,
+# so this copy must happen exactly once: when three targets each ran it as their
+# own POST_BUILD step, parallel builds raced writing the same files and the build
+# failed. Doing it after Tocco links, and making the other runnables depend on
+# Tocco, serialises it without needing a lock.
+add_custom_command(TARGET Tocco POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/verovio/data"
+        "$<TARGET_FILE_DIR:Tocco>/data"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "$<TARGET_FILE:verovio>"
+        "$<TARGET_FILE_DIR:Tocco>"
+    COMMENT "Copying Verovio resources and DLL to the runtime directory..."
+)
+add_dependencies(Tocco_testing Tocco)
 
 # 5. unit_tests: Standalone test runner target
 add_executable(unit_tests
@@ -144,28 +191,11 @@ add_executable(unit_tests
     tests/unit/test_score_view.cpp
     tests/unit/test_theory_tray.cpp
 )
-target_link_libraries(unit_tests PRIVATE Catch2::Catch2 musique_core)
+target_link_libraries(unit_tests PRIVATE Catch2::Catch2 musique_core_testing)
 
 # Register tests
 add_test(NAME unit_tests COMMAND unit_tests)
 
-# Copy Verovio resources (fonts, etc.) and DLL to output directories post-build
-add_custom_command(TARGET Tocco POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/verovio/data"
-        "$<TARGET_FILE_DIR:Tocco>/data"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "$<TARGET_FILE:verovio>"
-        "$<TARGET_FILE_DIR:Tocco>"
-    COMMENT "Copying Verovio resources and DLL to Tocco runtime directory..."
-)
-
-add_custom_command(TARGET unit_tests POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/verovio/data"
-        "$<TARGET_FILE_DIR:unit_tests>/data"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "$<TARGET_FILE:verovio>"
-        "$<TARGET_FILE_DIR:unit_tests>"
-    COMMENT "Copying Verovio resources and DLL to unit_tests runtime directory..."
-)
+# unit_tests shares the output directory with Tocco, so it inherits the assets
+# copied above rather than racing to copy its own.
+add_dependencies(unit_tests Tocco)

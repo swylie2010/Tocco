@@ -8,6 +8,7 @@
 #include <common/RealTimeTripwire.h>
 #include <theory/MusicTheory.h>
 #include <common/Version.h>
+#include <iostream>
 
 namespace MusiqueBox {
 
@@ -35,9 +36,16 @@ MainComponent::MainComponent(ProjectState& project, AudioEngine& engine, UndoSta
     mTooltipWindow = std::make_unique<juce::TooltipWindow>(this);
     initWidgets();
     setWantsKeyboardFocus(true);
-    auto err = mDeviceManager.initialiseWithDefaultDevices(2, 2);
-    if (err.isEmpty()) {
+    // If this fails there is no sound card we can use, which means no playback and
+    // no recording -- the engine's audio callback is what drains recorded MIDI, so
+    // silently skipping it makes Tocco look alive while doing nothing. Keep the
+    // reason so updateStatusBarFromDevices() can say it out loud.
+    mAudioDeviceFailure = mDeviceManager.initialiseWithDefaultDevices(2, 2);
+    if (mAudioDeviceFailure.isEmpty()) {
         mDeviceManager.addAudioCallback(this);
+    } else {
+        std::cerr << "Tocco could not open a sound card: "
+                  << mAudioDeviceFailure.toStdString() << "\n";
     }
     mEngine.setStopCallback([this]() {
         mDeviceManager.removeAudioCallback(this);
@@ -637,7 +645,35 @@ juce::String MainComponent::buildMidiStatusText() const {
     return text;
 }
 
+/** Builds the sentence shown when Tocco has no usable sound card at all.
+    Inputs: none (reads mAudioDeviceFailure and the device manager).
+    Output: a plain-language sentence naming the missing thing first.
+    Side effects: none.
+
+    Deliberately says "sound card" and not "audio device initialisation failed":
+    the reader is a musician, and the first words have to be the thing that is
+    missing, not the name of the function that failed. JUCE's own reason is
+    appended for diagnostics rather than replacing the human sentence. */
+juce::String MainComponent::buildAudioFailureText() const {
+    juce::String text = "Tocco can't find a sound card, so it can't play or record. "
+                        "Check your speakers or audio interface are plugged in and "
+                        "enabled in Windows sound settings.";
+    if (mAudioDeviceFailure.isNotEmpty()) {
+        text += " (Windows said: " + mAudioDeviceFailure + ")";
+    }
+    return text;
+}
+
 void MainComponent::updateStatusBarFromDevices() {
+    // A total failure to open any sound card outranks every other status: without
+    // it nothing plays, nothing records, and reporting it as merely "no audio INPUT"
+    // would send the user hunting for a microphone problem they do not have.
+    if (mAudioDeviceFailure.isNotEmpty() || mDeviceManager.getCurrentAudioDevice() == nullptr) {
+        mStatusBar.setStatus(buildAudioFailureText(), MetalStatusBar::Severity::Error);
+        mStatusBar.setCpuLoad(mDeviceManager.getCpuUsage());
+        return;
+    }
+
     auto* audioDevice = mDeviceManager.getCurrentAudioDevice();
     bool hasAudioInput = (audioDevice != nullptr &&
                           audioDevice->getActiveInputChannels().countNumberOfSetBits() > 0);

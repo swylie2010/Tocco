@@ -1125,7 +1125,7 @@ def test_compose_surface(process):
 
 def run_e2e_test():
     os.makedirs(os.path.abspath("tests/temp"), exist_ok=True)
-    exe_path = os.path.join("build", "Debug", "Tocco.exe")
+    exe_path = os.path.join("build", "Debug", "Tocco_testing.exe")
     process = subprocess.Popen(
         [exe_path, "--headless", "--project-root", os.path.abspath(".")],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

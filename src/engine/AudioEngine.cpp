@@ -1715,9 +1715,11 @@ void AudioEngine::stopMidiRecording(std::vector<RecordedMidiNote>& recordedNotes
                 mStopCallback();
             }
             mAudioCallbackIsActive.store(false, std::memory_order_release);
+            drainUnconsumedMidiInput();
             flushActiveMidiNotes();
         }
     } else {
+        drainUnconsumedMidiInput();
         flushActiveMidiNotes();
     }
     
@@ -3012,6 +3014,31 @@ void AudioEngine::processRetireOverflow() {
         }
     }
     mNumRetireOverflow.store(remaining, std::memory_order_release);
+}
+
+/** Records any MIDI that arrived but was never consumed by the audio callback.
+    Inputs: none (reads the pending input queue and the latest track snapshot).
+    Output: none.
+    Side effects: moves queued messages into mActiveRecordingNotes, which
+    flushActiveMidiNotes() then turns into finished notes.
+
+    Incoming MIDI is only parked in a queue; the audio callback is what normally
+    drains it. When no sound card could be opened, or the device stopped before it
+    flushed, nothing ever pops that queue and every note the player actually played
+    is silently discarded. Called only from stop paths that have already
+    established no callback is servicing us, so there is no second consumer.
+
+    Deliberately does not go through processMidiInputQueue(): that checks
+    isRecording(), which stopMidiRecording() has already cleared by this point, so
+    it would pop the messages and drop them on the floor. */
+void AudioEngine::drainUnconsumedMidiInput() {
+    const auto* tracksState = mTrackSnapshotHandler.getLatest();
+    if (tracksState == nullptr) return;
+
+    LiveMidiMessage msg;
+    while (mMidiInputQueue.pop(msg)) {
+        recordIncomingMidiMessageInternal(msg.message, msg.deviceIndex, msg.beat, *tracksState);
+    }
 }
 
 void AudioEngine::flushActiveMidiNotes() {
