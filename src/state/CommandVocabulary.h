@@ -1,0 +1,4639 @@
+/**
+ * CommandVocabulary defines the core, undoable mutation commands for transport,
+ * track structures, parameter mixing, and project sessions in MusiqueBox.
+ */
+#pragma once
+#include <algorithm>
+#include <memory>
+#include <state/Command.h>
+#include <state/DrummerPatternEngine.h>
+#include <state/PathUtils.h>
+#include <engine/AudioEngine.h>
+#include <shadow/ShadowState.h>
+#include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_audio_devices/juce_audio_devices.h>
+#include <common/TimeConverter.h>
+#include <tuple>
+#include <cctype>
+
+
+namespace MusiqueBox {
+
+void syncEngineMidiNotes(const ProjectState& project, AudioEngine& engine);
+bool syncEngineTracks(const ProjectState& project, AudioEngine& engine, std::string* outError = nullptr);
+
+// --- HELPER FUNCTIONS ---
+inline bool isValidKeyRoot(const std::string& root) {
+    static const std::vector<std::string> validRoots = {
+        "C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B", "Cb"
+    };
+    return std::find(validRoots.begin(), validRoots.end(), root) != validRoots.end();
+}
+
+inline bool isValidKeyScale(const std::string& scale) {
+    return scale == "major" || scale == "minor";
+}
+
+inline bool parseKeySignature(const std::string& keyStr, std::string& outRoot, std::string& outScale) {
+    if (keyStr.empty()) return false;
+    
+    std::string s = keyStr;
+    // Trim leading/trailing whitespace
+    s.erase(s.begin(), std::find_if(s.begin(), s.end(), [](unsigned char ch) {
+        return !std::isspace(ch);
+    }));
+    s.erase(std::find_if(s.rbegin(), s.rend(), [](unsigned char ch) {
+        return !std::isspace(ch);
+    }).base(), s.end());
+
+    if (s.empty()) return false;
+
+    // Detect scale/mode
+    bool isLowercaseRoot = (!s.empty() && std::islower(static_cast<unsigned char>(s[0])));
+    std::string scale = isLowercaseRoot ? "minor" : "major";
+    std::string rootPart = s;
+
+    // Check if it contains "minor" or "min" or ends in "m"
+    auto lowercase = [](std::string str) {
+        for (auto& c : str) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return str;
+    };
+    std::string lowerStr = lowercase(s);
+    
+    if (lowerStr.find("minor") != std::string::npos || lowerStr.find("min") != std::string::npos) {
+        scale = "minor";
+        size_t pos = lowerStr.find("minor");
+        if (pos == std::string::npos) pos = lowerStr.find("min");
+        rootPart = s.substr(0, pos);
+    } else if (lowerStr.find("major") != std::string::npos || lowerStr.find("maj") != std::string::npos) {
+        scale = "major";
+        size_t pos = lowerStr.find("major");
+        if (pos == std::string::npos) pos = lowerStr.find("maj");
+        rootPart = s.substr(0, pos);
+    } else if (s.size() > 1 && s.back() == 'm' && s[s.size() - 2] != 'b' && s[s.size() - 2] != 'B') {
+        scale = "minor";
+        rootPart = s.substr(0, s.size() - 1);
+    }
+
+    // Clean rootPart
+    rootPart.erase(rootPart.begin(), std::find_if(rootPart.begin(), rootPart.end(), [](unsigned char ch) {
+        return !std::isspace(ch);
+    }));
+    rootPart.erase(std::find_if(rootPart.rbegin(), rootPart.rend(), [](unsigned char ch) {
+        return !std::isspace(ch);
+    }).base(), rootPart.end());
+
+    if (rootPart.empty()) return false;
+    rootPart[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(rootPart[0])));
+    if (rootPart.size() > 1) {
+        if (rootPart[1] == '#' || rootPart[1] == 'b' || rootPart[1] == 'B') {
+            if (rootPart[1] == 'B' || rootPart[1] == 'b') rootPart[1] = 'b';
+        }
+    }
+
+    if (!isValidKeyRoot(rootPart)) return false;
+
+    outRoot = rootPart;
+    outScale = scale;
+    return true;
+}
+
+inline int getFifthsForKey(const std::string& root, const std::string& scale) {
+    std::string key = root;
+    if (key == "C" && scale == "major") return 0;
+    if (key == "G" && scale == "major") return 1;
+    if (key == "D" && scale == "major") return 2;
+    if (key == "A" && scale == "major") return 3;
+    if (key == "E" && scale == "major") return 4;
+    if (key == "B" && scale == "major") return 5;
+    if (key == "F#" && scale == "major") return 6;
+    if (key == "C#" && scale == "major") return 7;
+    if (key == "F" && scale == "major") return -1;
+    if (key == "Bb" && scale == "major") return -2;
+    if (key == "Eb" && scale == "major") return -3;
+    if (key == "Ab" && scale == "major") return -4;
+    if (key == "Db" && scale == "major") return -5;
+    if (key == "Gb" && scale == "major") return -6;
+    if (key == "Cb" && scale == "major") return -7;
+
+    if (key == "A" && scale == "minor") return 0;
+    if (key == "E" && scale == "minor") return 1;
+    if (key == "B" && scale == "minor") return 2;
+    if (key == "F#" && scale == "minor") return 3;
+    if (key == "C#" && scale == "minor") return 4;
+    if (key == "G#" && scale == "minor") return 5;
+    if (key == "D#" && scale == "minor") return 6;
+    if (key == "A#" && scale == "minor") return 7;
+    if (key == "D" && scale == "minor") return -1;
+    if (key == "G" && scale == "minor") return -2;
+    if (key == "C" && scale == "minor") return -3;
+    if (key == "F" && scale == "minor") return -4;
+    if (key == "Bb" && scale == "minor") return -5;
+    if (key == "Eb" && scale == "minor") return -6;
+    if (key == "Ab" && scale == "minor") return -7;
+
+    return 0;
+}
+
+inline void getPitchSpelling(int midiNote, int fifths, std::string& step, int& alter, int& octave) {
+    octave = (midiNote / 12) - 1;
+    int noteInOctave = midiNote % 12;
+    
+    if (fifths < 0) {
+        switch (noteInOctave) {
+            case 0: step = "C"; alter = 0; break;
+            case 1: step = "D"; alter = -1; break;
+            case 2: step = "D"; alter = 0; break;
+            case 3: step = "E"; alter = -1; break;
+            case 4: step = "E"; alter = 0; break;
+            case 5: step = "F"; alter = 0; break;
+            case 6: step = "G"; alter = -1; break;
+            case 7: step = "G"; alter = 0; break;
+            case 8: step = "A"; alter = -1; break;
+            case 9: step = "A"; alter = 0; break;
+            case 10: step = "B"; alter = -1; break;
+            case 11: step = "B"; alter = 0; break;
+            default: step = "C"; alter = 0; break;
+        }
+    } else {
+        switch (noteInOctave) {
+            case 0: step = "C"; alter = 0; break;
+            case 1: step = "C"; alter = 1; break;
+            case 2: step = "D"; alter = 0; break;
+            case 3: step = "D"; alter = 1; break;
+            case 4: step = "E"; alter = 0; break;
+            case 5: step = "F"; alter = 0; break;
+            case 6: step = "F"; alter = 1; break;
+            case 7: step = "G"; alter = 0; break;
+            case 8: step = "G"; alter = 1; break;
+            case 9: step = "A"; alter = 0; break;
+            case 10: step = "A"; alter = 1; break;
+            case 11: step = "B"; alter = 0; break;
+            default: step = "C"; alter = 0; break;
+        }
+    }
+}
+
+inline std::string getNoteType(int durationDivisions) {
+    switch (durationDivisions) {
+        case 96: return "whole";
+        case 72: return "half";
+        case 64: return "whole";
+        case 48: return "half";
+        case 36: return "quarter";
+        case 32: return "half";
+        case 24: return "quarter";
+        case 18: return "eighth";
+        case 16: return "quarter";
+        case 12: return "eighth";
+        case 9:  return "16th";
+        case 8:  return "eighth";
+        case 6:  return "16th";
+        case 4:  return "16th";
+        case 3:  return "32nd";
+        case 2:  return "32nd";
+        case 1:  return "64th";
+        default: break;
+    }
+    if (durationDivisions >= 96) return "whole";
+    if (durationDivisions >= 48) return "half";
+    if (durationDivisions >= 24) return "quarter";
+    if (durationDivisions >= 12) return "eighth";
+    if (durationDivisions >= 6)  return "16th";
+    if (durationDivisions >= 3)  return "32nd";
+    return "64th";
+}
+
+inline double quantizeToGrid(double beats, double grid = 0.25) {
+    if (grid <= 0.0) return beats;
+    return std::round(beats / grid) * grid;
+}
+
+inline void createBackup(const juce::File& file) {
+    if (!file.existsAsFile()) return;
+    
+    juce::File backupsDir = file.getParentDirectory().getChildFile(".backups");
+    
+    // Guard against symlinked .backups directory
+    if (backupsDir.isSymbolicLink()) {
+        std::cerr << "Security Warning: .backups directory is a symbolic link. Skipping backup.\n";
+        return;
+    }
+    
+    if (!backupsDir.exists()) {
+        backupsDir.createDirectory();
+    }
+    
+    juce::Time now = juce::Time::getCurrentTime();
+    juce::String timestamp = now.formatted("%Y%m%d_%H%M%S");
+    
+    juce::String baseName = file.getFileNameWithoutExtension();
+    juce::String ext = file.getFileExtension();
+    
+    juce::File backupFile = backupsDir.getChildFile(baseName + "_" + timestamp + ext);
+    
+    // Guard against same-second-collision
+    int collisionCounter = 1;
+    while (backupFile.existsAsFile() || backupFile.isSymbolicLink()) {
+        backupFile = backupsDir.getChildFile(baseName + "_" + timestamp + "_" + juce::String(collisionCounter++) + ext);
+    }
+    
+    // Copy file to backup (skip if target is a symlink)
+    if (!backupFile.isSymbolicLink()) {
+        file.copyFileTo(backupFile);
+    }
+    
+    // Prune oldest backups (cap at ~20)
+    juce::Array<juce::File> backupFiles;
+    backupsDir.findChildFiles(backupFiles, juce::File::findFiles, false, baseName + "_*" + ext);
+    
+    if (backupFiles.size() > 20) {
+        std::sort(backupFiles.begin(), backupFiles.end(), [](const juce::File& a, const juce::File& b) {
+            return a.getLastModificationTime() < b.getLastModificationTime();
+        });
+        
+        int numToDelete = backupFiles.size() - 20;
+        for (int i = 0; i < numToDelete; ++i) {
+            backupFiles[i].deleteFile();
+        }
+    }
+}
+
+inline Track* findTrack(ProjectState& project, const std::string& id) {
+    for (auto& track : project.tracks) {
+        if (track.id == id) {
+            return &track;
+        }
+    }
+    return nullptr;
+}
+
+inline void updateNextTrackIdFromId(ProjectState& project, const std::string& id) {
+    if (id.rfind("trk_", 0) == 0) {
+        try {
+            int num = std::stoi(id.substr(4));
+            project.nextTrackId = std::max(project.nextTrackId, num + 1);
+        } catch (...) {}
+    }
+}
+
+inline void updateNextRegionIdFromId(ProjectState& project, const std::string& id) {
+    if (id.rfind("rgn_", 0) == 0) {
+        try {
+            int num = std::stoi(id.substr(4));
+            project.nextRegionId = std::max(project.nextRegionId, num + 1);
+        } catch (...) {}
+    }
+}
+
+inline void updateNextNoteIdFromId(ProjectState& project, const std::string& id) {
+    if (id.rfind("n_", 0) == 0) {
+        try {
+            int num = std::stoi(id.substr(2));
+            project.nextNoteId = std::max(project.nextNoteId, num + 1);
+        } catch (...) {}
+    }
+}
+
+inline void updateNextAutomationPointIdFromId(ProjectState& project, const std::string& id) {
+    if (id.rfind("ap_", 0) == 0) {
+        try {
+            int num = std::stoi(id.substr(3));
+            project.nextAutomationPointId = std::max(project.nextAutomationPointId, num + 1);
+        } catch (...) {}
+    }
+}
+
+inline void updateNextInsertIdFromId(ProjectState& project, const std::string& id) {
+    try {
+        if (id.rfind("fx_", 0) == 0 && id.length() > 3) {
+            int num = std::stoi(id.substr(3));
+            project.nextInsertId = std::max(project.nextInsertId, num + 1);
+        } else if (id.rfind("inst_", 0) == 0 && id.length() > 5) {
+            int num = std::stoi(id.substr(5));
+            project.nextInsertId = std::max(project.nextInsertId, num + 1);
+        }
+    } catch (...) {}
+}
+
+inline std::string getTrackIdsList(ProjectState& project) {
+    std::string list;
+    for (size_t i = 0; i < project.tracks.size(); ++i) {
+        list += project.tracks[i].id;
+        if (i < project.tracks.size() - 1) list += ", ";
+    }
+    return list.empty() ? "(none)" : list;
+}
+
+inline std::string getRegionIdsList(ProjectState& project) {
+    std::string list;
+    std::vector<std::string> ids;
+    for (const auto& track : project.tracks) {
+        for (const auto& region : track.regions) {
+            ids.push_back(region.id);
+        }
+    }
+    for (size_t i = 0; i < ids.size(); ++i) {
+        list += ids[i];
+        if (i < ids.size() - 1) list += ", ";
+    }
+    return list.empty() ? "(none)" : list;
+}
+
+// ==========================================
+// 1. TRANSPORT COMMANDS
+// ==========================================
+
+class TransportPlayCommand : public Command {
+public:
+    explicit TransportPlayCommand(AudioEngine& engine) : mEngine(engine) {}
+    
+    bool execute(ProjectState&) override {
+        mOldPlaying = mEngine.isPlaying();
+        mEngine.setPlaying(true);
+        return true;
+    }
+    
+    bool undo(ProjectState&) override {
+        mEngine.setPlaying(mOldPlaying);
+        return true;
+    }
+    
+    std::string getName() const override { return "Play Transport"; }
+    bool affectsMidiNotes() const override { return false; }
+    bool affectsTracks() const override { return false; }
+
+private:
+    AudioEngine& mEngine;
+    bool mOldPlaying{false};
+};
+
+class TransportStopCommand : public Command {
+public:
+    explicit TransportStopCommand(AudioEngine& engine) : mEngine(engine) {}
+    
+    bool execute(ProjectState&) override {
+        mOldPlaying = mEngine.isPlaying();
+        mEngine.setPlaying(false);
+        return true;
+    }
+    
+    bool undo(ProjectState&) override {
+        mEngine.setPlaying(mOldPlaying);
+        return true;
+    }
+    
+    std::string getName() const override { return "Stop Transport"; }
+    bool affectsMidiNotes() const override { return false; }
+    bool affectsTracks() const override { return false; }
+
+private:
+    AudioEngine& mEngine;
+    bool mOldPlaying{false};
+};
+
+class TransportSeekCommand : public Command {
+public:
+    TransportSeekCommand(AudioEngine& engine, double positionBeats) 
+        : mEngine(engine), mNewPosition(positionBeats) {}
+        
+    bool execute(ProjectState&) override {
+        mOldPosition = mEngine.getPlayheadBeats();
+        mEngine.setPlayheadBeats(mNewPosition);
+        return true;
+    }
+    
+    bool undo(ProjectState&) override {
+        mEngine.setPlayheadBeats(mOldPosition);
+        return true;
+    }
+    
+    std::string getName() const override { return "Seek Transport"; }
+    bool affectsMidiNotes() const override { return false; }
+    bool affectsTracks() const override { return false; }
+
+private:
+    AudioEngine& mEngine;
+    double mNewPosition;
+    double mOldPosition{0.0};
+};
+
+class SetTempoCommand : public Command {
+public:
+    SetTempoCommand(AudioEngine& engine, double bpm) 
+        : mEngine(engine), mNewBpm(bpm) {}
+        
+    bool execute(ProjectState& project) override {
+        mOldBpm = project.bpm;
+        project.bpm = mNewBpm;
+        mEngine.setBpm(mNewBpm);
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        project.bpm = mOldBpm;
+        mEngine.setBpm(mOldBpm);
+        return true;
+    }
+    
+    std::string getName() const override { return "Change Tempo"; }
+
+private:
+    AudioEngine& mEngine;
+    double mNewBpm;
+    double mOldBpm{120.0};
+};
+
+class SetTimeSignatureCommand : public Command {
+public:
+    SetTimeSignatureCommand(int numerator, int denominator) 
+        : mNewNumerator(numerator), mNewDenominator(denominator) {}
+        
+    bool execute(ProjectState& project) override {
+        mOldNumerator = project.timeSignatureNumerator;
+        mOldDenominator = project.timeSignatureDenominator;
+        project.timeSignatureNumerator = mNewNumerator;
+        project.timeSignatureDenominator = mNewDenominator;
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        project.timeSignatureNumerator = mOldNumerator;
+        project.timeSignatureDenominator = mOldDenominator;
+        return true;
+    }
+    
+    std::string getName() const override { return "Set Time Signature"; }
+
+private:
+    int mNewNumerator;
+    int mNewDenominator;
+    int mOldNumerator{4};
+    int mOldDenominator{4};
+};
+
+class SetMetronomeCommand : public Command {
+public:
+    SetMetronomeCommand(AudioEngine& engine, bool enabled) : mEngine(engine), mEnabled(enabled) {}
+    
+    bool execute(ProjectState& project) override {
+        mOldEnabled = project.metronomeEnabled;
+        project.metronomeEnabled = mEnabled;
+        mEngine.setMetronomeEnabled(mEnabled);
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        project.metronomeEnabled = mOldEnabled;
+        mEngine.setMetronomeEnabled(mOldEnabled);
+        return true;
+    }
+    
+    std::string getName() const override { return "Toggle Metronome"; }
+
+private:
+    AudioEngine& mEngine;
+    bool mEnabled;
+    bool mOldEnabled{false};
+};
+
+class SetCountInCommand : public Command {
+public:
+    SetCountInCommand(AudioEngine& engine, bool enabled) : mEngine(engine), mEnabled(enabled) {}
+    
+    bool execute(ProjectState& project) override {
+        mOldEnabled = project.countInEnabled;
+        project.countInEnabled = mEnabled;
+        mEngine.setCountInEnabled(mEnabled);
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        project.countInEnabled = mOldEnabled;
+        mEngine.setCountInEnabled(mOldEnabled);
+        return true;
+    }
+    
+    std::string getName() const override { return "Toggle Count-In"; }
+
+private:
+    AudioEngine& mEngine;
+    bool mEnabled;
+    bool mOldEnabled{false};
+};
+
+class ToggleRecordingCommand : public DescriptiveCommand {
+public:
+    explicit ToggleRecordingCommand(AudioEngine& engine) : mEngine(engine) {}
+    
+    bool execute(ProjectState& project) override {
+        mOldRecording = mEngine.isRecording();
+        mOldPlaying = mEngine.isPlaying();
+        bool newRecording = !mOldRecording;
+        
+        if (newRecording) {
+            double origStartBeat = mEngine.getPlayheadBeats();
+            double playheadStart = origStartBeat;
+            if (project.countInEnabled) {
+                playheadStart = origStartBeat - 4.0;
+                mEngine.setPlayheadBeats(playheadStart);
+            }
+            mEngine.setRecording(true);
+            mEngine.setPlaying(true);
+            
+            std::map<std::string, AudioEngine::RecordingFileInfo> trackPaths;
+            juce::File recordedDir;
+            if (!project.projectFilePath.empty()) {
+                recordedDir = juce::File(project.projectFilePath).getParentDirectory().getChildFile("recorded_audio");
+            } else {
+                recordedDir = juce::File::getCurrentWorkingDirectory().getChildFile("recorded_audio");
+            }
+            if (recordedDir.isSymbolicLink()) {
+                mErrorMsg = "Security Violation (SEC4): 'recorded_audio' directory is a symbolic link. Recording aborted.";
+                return false;
+            }
+            if (!recordedDir.exists()) {
+                recordedDir.createDirectory();
+            }
+            
+            juce::String timeStr = juce::Time::getCurrentTime().formatted("%Y%m%d_%H%M%S");
+            
+            for (size_t i = 0; i < project.tracks.size(); ++i) {
+                const auto& track = project.tracks[i];
+                if (track.type == TrackType::Audio && track.isArmed) {
+                    juce::File file = recordedDir.getChildFile("track_" + juce::String(track.id) + "_" + timeStr + ".wav");
+                    if (file.isSymbolicLink()) {
+                        mErrorMsg = "Security Violation (SEC4): Target recording file is a symbolic link. Recording aborted.";
+                        return false;
+                    }
+                    int channel = track.inputChannel >= 0 ? track.inputChannel : static_cast<int>(i);
+                    trackPaths[track.id] = { file.getFullPathName().toStdString(), channel };
+                }
+            }
+            mEngine.startAudioRecording(trackPaths, origStartBeat);
+        } else {
+            mEngine.setRecording(false);
+        }
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        mEngine.setRecording(mOldRecording);
+        mEngine.setPlaying(mOldPlaying);
+        return true;
+    }
+    
+    std::string getName() const override { return "Toggle Recording"; }
+    
+private:
+    AudioEngine& mEngine;
+    bool mOldRecording{false};
+    bool mOldPlaying{false};
+};
+
+// ==========================================
+// 2. TRACK COMMANDS
+// ==========================================
+
+class AddTrackCommand : public DescriptiveCommand {
+public:
+    AddTrackCommand(std::string id, std::string name, TrackType type) 
+        : mId(id), mName(name), mType(type) {}
+        
+    bool execute(ProjectState& project) override {
+        if (project.tracks.size() >= AudioEngine::kMaxTracks) {
+            mErrorMsg = "Track limit reached (maximum " + std::to_string(AudioEngine::kMaxTracks) + " tracks).";
+            return false;
+        }
+        if (mId.empty()) {
+            mId = "trk_" + std::to_string(project.nextTrackId++);
+        } else {
+            if (findTrack(project, mId) != nullptr) {
+                mErrorMsg = "Track with ID '" + mId + "' already exists.";
+                return false;
+            }
+            updateNextTrackIdFromId(project, mId);
+        }
+        if (mName.empty()) {
+            std::string prefix = "Track ";
+            if (mType == TrackType::Audio) prefix = "Audio Track ";
+            else if (mType == TrackType::Midi) prefix = "MIDI Track ";
+            else if (mType == TrackType::Drummer) prefix = "Drummer Track ";
+            
+            if (mId.rfind("trk_", 0) == 0 && mId.length() >= 4) {
+                mName = prefix + mId.substr(4);
+            } else {
+                mName = prefix + mId;
+            }
+        }
+        project.tracks.push_back(Track{mId, mName, mType, 0.0f, 0.0f, false, false, {}});
+        return true;
+    }
+
+    std::string getCreatedId() const override { return mId; }
+    
+    bool undo(ProjectState& project) override {
+        auto it = std::find_if(project.tracks.begin(), project.tracks.end(), 
+            [this](const Track& t) { return t.id == mId; });
+            
+        if (it != project.tracks.end()) {
+            project.tracks.erase(it);
+            return true;
+        }
+        return false;
+    }
+    
+    std::string getName() const override { return "Add Track"; }
+
+private:
+    std::string mId;
+    std::string mName;
+    TrackType mType;
+};
+
+class DeleteTrackCommand : public DescriptiveCommand {
+public:
+    explicit DeleteTrackCommand(std::string id) : mId(id) {}
+    
+    bool execute(ProjectState& project) override {
+        auto it = std::find_if(project.tracks.begin(), project.tracks.end(), 
+            [this](const Track& t) { return t.id == mId; });
+            
+        if (it != project.tracks.end()) {
+            mOriginalIndex = std::distance(project.tracks.begin(), it);
+            mDeletedTrack = *it; // Cache deep copy for undo path
+            project.tracks.erase(it);
+            return true;
+        }
+        mErrorMsg = "Track with ID '" + mId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+        return false;
+    }
+    
+    bool undo(ProjectState& project) override {
+        // Restore track at original index position to preserve arrangements
+        if (mOriginalIndex <= project.tracks.size()) {
+            project.tracks.insert(project.tracks.begin() + mOriginalIndex, mDeletedTrack);
+            return true;
+        }
+        return false;
+    }
+    
+    std::string getName() const override { return "Delete Track"; }
+
+private:
+    std::string mId;
+    size_t mOriginalIndex{0};
+    Track mDeletedTrack;
+};
+
+class MoveTrackCommand : public DescriptiveCommand {
+public:
+    MoveTrackCommand(std::string id, bool up) : mId(id), mUp(up) {}
+    
+    bool execute(ProjectState& project) override {
+        auto it = std::find_if(project.tracks.begin(), project.tracks.end(), 
+            [this](const Track& t) { return t.id == mId; });
+        if (it == project.tracks.end()) return false;
+        
+        int oldIndex = std::distance(project.tracks.begin(), it);
+        int newIndex = mUp ? oldIndex - 1 : oldIndex + 1;
+        if (newIndex < 0 || newIndex >= static_cast<int>(project.tracks.size())) return false;
+        
+        std::swap(project.tracks[oldIndex], project.tracks[newIndex]);
+        mActualOldIndex = oldIndex;
+        mActualNewIndex = newIndex;
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        int size = static_cast<int>(project.tracks.size());
+        if (mActualOldIndex < 0 || mActualOldIndex >= size || 
+            mActualNewIndex < 0 || mActualNewIndex >= size) {
+            return false;
+        }
+        std::swap(project.tracks[mActualOldIndex], project.tracks[mActualNewIndex]);
+        return true;
+    }
+    
+    std::string getName() const override { return mUp ? "Move Track Up" : "Move Track Down"; }
+
+private:
+    std::string mId;
+    bool mUp;
+    int mActualOldIndex{0};
+    int mActualNewIndex{0};
+};
+
+class RenameTrackCommand : public DescriptiveCommand {
+public:
+    RenameTrackCommand(std::string id, std::string newName) 
+        : mId(id), mNewName(newName) {}
+        
+    bool execute(ProjectState& project) override {
+        if (auto* track = findTrack(project, mId)) {
+            mOldName = track->name;
+            track->name = mNewName;
+            return true;
+        }
+        mErrorMsg = "Track with ID '" + mId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+        return false;
+    }
+    
+    bool undo(ProjectState& project) override {
+        if (auto* track = findTrack(project, mId)) {
+            track->name = mOldName;
+            return true;
+        }
+        return false;
+    }
+    
+    std::string getName() const override { return "Rename Track"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    std::string mId;
+    std::string mNewName;
+    std::string mOldName;
+};
+
+class ArmTrackCommand : public DescriptiveCommand {
+public:
+    ArmTrackCommand(std::string trackId, bool arm) : mTrackId(trackId), mNewArm(arm) {}
+    
+    bool execute(ProjectState& project) override {
+        if (auto* track = findTrack(project, mTrackId)) {
+            mOldArm = track->isArmed;
+            track->isArmed = mNewArm;
+            return true;
+        }
+        mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+        return false;
+    }
+    
+    bool undo(ProjectState& project) override {
+        if (auto* track = findTrack(project, mTrackId)) {
+            track->isArmed = mOldArm;
+            return true;
+        }
+        return false;
+    }
+    
+    std::string getName() const override { return "Arm Track"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    std::string mTrackId;
+    bool mNewArm;
+    bool mOldArm{false};
+};
+
+// ==========================================
+// 2.5 AUDIO COMMANDS
+// ==========================================
+
+inline double detectBpmFromFilename(const std::string& name) {
+    std::string lowerName = name;
+    for (auto& c : lowerName) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    
+    // Pattern 1: find digits followed by "bpm" or " bpm" or "_bpm"
+    size_t bpmPos = lowerName.find("bpm");
+    if (bpmPos != std::string::npos) {
+        // Look backwards for digits
+        size_t idx = bpmPos;
+        while (idx > 0 && (lowerName[idx - 1] == ' ' || lowerName[idx - 1] == '_' || lowerName[idx - 1] == '-')) {
+            --idx;
+        }
+        size_t digitEnd = idx;
+        while (idx > 0 && std::isdigit(static_cast<unsigned char>(lowerName[idx - 1]))) {
+            --idx;
+        }
+        if (digitEnd > idx) {
+            try {
+                double val = std::stod(lowerName.substr(idx, digitEnd - idx));
+                if (val >= 10.0 && val <= 999.0) {
+                    return val;
+                }
+            } catch (...) {}
+        }
+        
+        // Pattern 2: "bpm" followed by digits (e.g. "bpm120", "bpm_120")
+        idx = bpmPos + 3;
+        while (idx < lowerName.size() && (lowerName[idx] == ' ' || lowerName[idx] == '_' || lowerName[idx] == '-')) {
+            ++idx;
+        }
+        size_t digitStart = idx;
+        while (idx < lowerName.size() && std::isdigit(static_cast<unsigned char>(lowerName[idx]))) {
+            ++idx;
+        }
+        if (idx > digitStart) {
+            try {
+                double val = std::stod(lowerName.substr(digitStart, idx - digitStart));
+                if (val >= 10.0 && val <= 999.0) {
+                    return val;
+                }
+            } catch (...) {}
+        }
+    }
+    
+    // Pattern 3: Standalone number surrounded by delimiters (Realistic BPM range: 50 to 220)
+    std::string delimiters = " _-.";
+    size_t start = 0;
+    size_t end = lowerName.find_first_of(delimiters);
+    while (end != std::string::npos || start < lowerName.size()) {
+        std::size_t len = (end == std::string::npos) ? (lowerName.size() - start) : (end - start);
+        std::string token = lowerName.substr(start, len);
+        if (!token.empty()) {
+            bool allDigits = true;
+            for (char c : token) {
+                if (!std::isdigit(static_cast<unsigned char>(c))) {
+                    allDigits = false;
+                    break;
+                }
+            }
+            if (allDigits) {
+                try {
+                    double val = std::stod(token);
+                    if (val >= 50.0 && val <= 220.0) {
+                        return val;
+                    }
+                } catch (...) {}
+            }
+        }
+        if (end == std::string::npos) break;
+        start = end + 1;
+        end = lowerName.find_first_of(delimiters, start);
+    }
+    return 0.0;
+}
+
+class ImportAudioFileCommand : public DescriptiveCommand {
+public:
+    ImportAudioFileCommand(std::string trackId, std::string filePath, double startBeat, std::string regionId, double loopOriginalBpm = 0.0)
+        : mTrackId(trackId), mFilePath(filePath), mStartBeat(startBeat), mRegionId(regionId), mLoopOriginalBpm(loopOriginalBpm) {}
+        
+    bool execute(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+            return false;
+        }
+        if (track->type != TrackType::Audio) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' is not an Audio track.";
+            return false;
+        }
+        juce::File file(mFilePath);
+        if (!file.existsAsFile()) {
+            mErrorMsg = "Audio file does not exist: '" + mFilePath + "'.";
+            return false;
+        }
+        try {
+            juce::AudioFormatManager fm;
+            fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(file));
+            if (!reader) {
+                mErrorMsg = "Failed to parse audio format or create reader for file: '" + mFilePath + "'.";
+                return false;
+            }
+            double lenSec = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
+            TimeConverter tc(reader->sampleRate, project.bpm);
+            if (mRegionId.empty()) {
+                mRegionId = "rgn_" + std::to_string(project.nextRegionId++);
+            } else {
+                updateNextRegionIdFromId(project, mRegionId);
+            }
+            
+            double finalLoopBpm = mLoopOriginalBpm;
+            bool autoBpm = false;
+            if (finalLoopBpm <= 0.0) {
+                double detected = detectBpmFromFilename(file.getFileNameWithoutExtension().toStdString());
+                if (detected > 0.0) {
+                    finalLoopBpm = detected;
+                    autoBpm = true;
+                }
+            }
+            
+            std::string displayName = file.getFileNameWithoutExtension().toStdString();
+            if (finalLoopBpm > 0.0) {
+                displayName += " (" + std::to_string(static_cast<int>(finalLoopBpm)) + " BPM)";
+                if (autoBpm) {
+                    displayName += " [Auto-tempo]";
+                }
+            } else {
+                // Stamped with project BPM if no BPM is found, to prevent shearing on tempo change
+                finalLoopBpm = project.bpm;
+                displayName += " [Tempo-locked]";
+            }
+            
+            double lengthBeats = (finalLoopBpm > 0.0) ? (lenSec * finalLoopBpm / 60.0) : tc.secondsToBeats(lenSec);
+            
+            Region r{mRegionId, RegionType::Audio, displayName,
+                     mStartBeat, lengthBeats, mFilePath, {}, 0.0, finalLoopBpm};
+            track->regions.push_back(r);
+            return true;
+        } catch (const std::exception& e) {
+            mErrorMsg = "Exception during audio import: " + std::string(e.what());
+            return false;
+        } catch (...) {
+            mErrorMsg = "Unknown exception during audio import.";
+            return false;
+        }
+    }
+    
+    bool undo(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        auto it = std::find_if(track->regions.begin(), track->regions.end(),
+            [this](const Region& r) { return r.id == mRegionId; });
+        if (it == track->regions.end()) return false;
+        track->regions.erase(it);
+        return true;
+    }
+    
+    std::string getName() const override { return "Import Audio File"; }
+    std::string getCreatedId() const override { return mRegionId; }
+    
+private:
+    std::string mTrackId;
+    std::string mFilePath;
+    double mStartBeat;
+    std::string mRegionId;
+    double mLoopOriginalBpm;
+};
+
+class SetRegionLoopBpmCommand : public DescriptiveCommand {
+public:
+    SetRegionLoopBpmCommand(std::string trackId, std::string regionId, double loopBpm)
+        : mTrackId(trackId), mRegionId(regionId), mLoopBpm(loopBpm), mOldLoopBpm(0.0), mOldLengthBeats(0.0) {}
+        
+    bool execute(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist.";
+            return false;
+        }
+        auto it = std::find_if(track->regions.begin(), track->regions.end(),
+            [this](const Region& r) { return r.id == mRegionId; });
+        if (it == track->regions.end()) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' not found on track '" + mTrackId + "'.";
+            return false;
+        }
+        mOldLoopBpm = it->loopOriginalBpm;
+        mOldLengthBeats = it->lengthBeats;
+        
+        it->loopOriginalBpm = mLoopBpm;
+        if (mLoopBpm > 0.0) {
+            double oldBpm = (mOldLoopBpm > 0.0) ? mOldLoopBpm : project.bpm;
+            if (oldBpm > 0.0) {
+                it->lengthBeats = it->lengthBeats * (mLoopBpm / oldBpm);
+            }
+        }
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        auto it = std::find_if(track->regions.begin(), track->regions.end(),
+            [this](const Region& r) { return r.id == mRegionId; });
+        if (it == track->regions.end()) return false;
+        it->loopOriginalBpm = mOldLoopBpm;
+        it->lengthBeats = mOldLengthBeats;
+        return true;
+    }
+    
+    std::string getName() const override { return "Set Region Loop BPM"; }
+    
+private:
+    std::string mTrackId;
+    std::string mRegionId;
+    double mLoopBpm;
+    double mOldLoopBpm;
+    double mOldLengthBeats;
+};
+
+// ==========================================
+// 2.7 MIDI COMMANDS & SYNC HELPERS
+// ==========================================
+
+class ImportMidiFileCommand : public DescriptiveCommand {
+public:
+    ImportMidiFileCommand(std::string trackId, std::string filePath, double startBeat, std::string regionId)
+        : mTrackId(trackId), mFilePath(filePath), mStartBeat(startBeat), mRegionId(regionId) {}
+        
+    bool execute(ProjectState& project) override {
+        if (mHasCached) {
+            // Redo path: reinstate exactly what the first import created, with the
+            // same track/region/note IDs, instead of re-reading and re-parsing the
+            // file (which mints new IDs and can fail if the file moved) -- defect D7.
+            return redoFromCache(project);
+        }
+        mAddedTrackIds.clear();
+        mAddedRegionIds.clear();
+
+        Track* targetTrack = findTrack(project, mTrackId);
+        if (!targetTrack) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+            return false;
+        }
+        if (targetTrack->type != TrackType::Midi && targetTrack->type != TrackType::Drummer) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' is not a MIDI or Drummer track.";
+            return false;
+        }
+        
+        juce::File file(mFilePath);
+        if (!file.existsAsFile()) {
+            mErrorMsg = "MIDI file does not exist: '" + mFilePath + "'.";
+            return false;
+        }
+        
+        try {
+            juce::MidiFile mf;
+            std::unique_ptr<juce::FileInputStream> in(file.createInputStream());
+            if (!in || !in->openedOk()) {
+                mErrorMsg = "Failed to open input stream for MIDI file: '" + mFilePath + "'.";
+                return false;
+            }
+            if (!mf.readFrom(*in)) {
+                mErrorMsg = "Failed to parse MIDI file: '" + mFilePath + "'.";
+                return false;
+            }
+            
+            double ppq = mf.getTimeFormat();
+            if (ppq <= 0) ppq = 960.0;
+            
+            struct TrackData {
+                int smfTrackIdx;
+                std::vector<MidiNote> notes;
+                std::vector<MidiControllerEvent> controllerEvents;
+            };
+            std::vector<TrackData> allTrackNotes;
+            
+            for (int i = 0; i < mf.getNumTracks(); ++i) {
+                const auto* seq = mf.getTrack(i);
+                if (seq) {
+                    std::vector<MidiNote> notes;
+                    std::vector<MidiControllerEvent> controllerEvents;
+                    parseMidiSequence(project, *seq, ppq, notes, controllerEvents);
+                    if (!notes.empty() || !controllerEvents.empty()) {
+                        allTrackNotes.push_back({ i, std::move(notes), std::move(controllerEvents) });
+                    }
+                }
+            }
+            
+            if (allTrackNotes.empty()) {
+                mErrorMsg = "MIDI file '" + mFilePath + "' does not contain any MIDI notes or controller events.";
+                return false;
+            }
+            
+            for (size_t k = 0; k < allTrackNotes.size(); ++k) {
+                const auto& trackNotes = allTrackNotes[k];
+                double maxLen = 0.0;
+                for (const auto& n : trackNotes.notes) {
+                    maxLen = std::max(maxLen, n.startBeat + n.lengthBeats);
+                }
+                for (const auto& e : trackNotes.controllerEvents) {
+                    maxLen = std::max(maxLen, e.beat);
+                }
+                if (maxLen <= 0.0) maxLen = 4.0;
+                
+                std::string regId;
+                if (k == 0) {
+                    if (mRegionId.empty()) {
+                        mRegionId = "rgn_" + std::to_string(project.nextRegionId++);
+                    } else {
+                        updateNextRegionIdFromId(project, mRegionId);
+                    }
+                    regId = mRegionId;
+                    Region r{regId, RegionType::Midi, file.getFileNameWithoutExtension().toStdString(),
+                             mStartBeat, maxLen, "", trackNotes.notes, 0.0, 0.0, 1.0f, 0.0, 0.0, false, 0.0, trackNotes.controllerEvents};
+                    targetTrack->regions.push_back(r);
+                    mAddedRegionIds.push_back({ mTrackId, regId });
+                } else {
+                    std::string newTrackId = "trk_" + std::to_string(project.nextTrackId++);
+                    std::string newTrackName = targetTrack->name + " " + std::to_string(k + 1);
+                    
+                    project.tracks.push_back(Track{newTrackId, newTrackName, TrackType::Midi, 0.0f, 0.0f, false, false, {}});
+                    mAddedTrackIds.push_back(newTrackId);
+                    
+                    regId = "rgn_" + std::to_string(project.nextRegionId++);
+                    Region r{regId, RegionType::Midi, file.getFileNameWithoutExtension().toStdString() + " " + std::to_string(k + 1),
+                             mStartBeat, maxLen, "", trackNotes.notes, 0.0, 0.0, 1.0f, 0.0, 0.0, false, 0.0, trackNotes.controllerEvents};
+                    
+                    project.tracks.back().regions.push_back(r);
+                    mAddedRegionIds.push_back({ newTrackId, regId });
+                }
+            }
+
+            snapshotForRedo(project);
+            return true;
+        } catch (const std::exception& e) {
+            mErrorMsg = "Exception during MIDI import: " + std::string(e.what());
+            return false;
+        } catch (...) {
+            mErrorMsg = "Unknown exception during MIDI import.";
+            return false;
+        }
+    }
+    
+    bool undo(ProjectState& project) override {
+        for (const auto& pair : mAddedRegionIds) {
+            if (Track* t = findTrack(project, pair.first)) {
+                auto it = std::find_if(t->regions.begin(), t->regions.end(),
+                    [&pair](const Region& r) { return r.id == pair.second; });
+                if (it != t->regions.end()) {
+                    t->regions.erase(it);
+                }
+            }
+        }
+        
+        for (const auto& trackId : mAddedTrackIds) {
+            auto it = std::find_if(project.tracks.begin(), project.tracks.end(),
+                [&trackId](const Track& t) { return t.id == trackId; });
+            if (it != project.tracks.end()) {
+                project.tracks.erase(it);
+            }
+        }
+        return true;
+    }
+    
+    std::string getName() const override { return "Import MIDI File"; }
+    std::string getCreatedId() const override { return mRegionId; }
+ 
+private:
+    // After a successful first import, copy the created tracks and the regions
+    // added to pre-existing tracks so a later redo can restore them verbatim.
+    void snapshotForRedo(ProjectState& project) {
+        mCachedCreatedTracks.clear();
+        mCachedTargetRegions.clear();
+        for (const auto& tid : mAddedTrackIds) {
+            if (Track* t = findTrack(project, tid)) mCachedCreatedTracks.push_back(*t);
+        }
+        for (const auto& pair : mAddedRegionIds) {
+            bool onNewTrack = std::find(mAddedTrackIds.begin(), mAddedTrackIds.end(), pair.first) != mAddedTrackIds.end();
+            if (onNewTrack) continue; // that region rides along inside its cached track
+            if (Track* t = findTrack(project, pair.first)) {
+                for (const auto& r : t->regions) {
+                    if (r.id == pair.second) { mCachedTargetRegions.push_back({ pair.first, r }); break; }
+                }
+            }
+        }
+        mHasCached = true;
+    }
+
+    bool redoFromCache(ProjectState& project) {
+        // Re-add regions that went onto pre-existing tracks.
+        for (const auto& [tid, region] : mCachedTargetRegions) {
+            if (Track* t = findTrack(project, tid)) t->regions.push_back(region);
+        }
+        // Re-create the extra tracks (each already carries its region).
+        for (const auto& tr : mCachedCreatedTracks) {
+            project.tracks.push_back(tr);
+        }
+        return true;
+    }
+
+    void parseMidiSequence(ProjectState& project, const juce::MidiMessageSequence& seq, double ppq, std::vector<MidiNote>& notes, std::vector<MidiControllerEvent>& controllerEvents) {
+        juce::MidiMessageSequence tempSeq = seq;
+        tempSeq.updateMatchedPairs();
+        for (int i = 0; i < tempSeq.getNumEvents(); ++i) {
+            auto* holder = tempSeq.getEventPointer(i);
+            if (holder->message.isNoteOn() && holder->noteOffObject) {
+                double start = holder->message.getTimeStamp() / ppq;
+                double end = holder->noteOffObject->message.getTimeStamp() / ppq;
+                notes.push_back(MidiNote{"n_" + std::to_string(project.nextNoteId++),
+                                         holder->message.getNoteNumber(),
+                                         start, std::max(0.01, end - start),
+                                         holder->message.getFloatVelocity(), 0.0});
+            } else if (holder->message.isController()) {
+                double beat = holder->message.getTimeStamp() / ppq;
+                int num = holder->message.getControllerNumber();
+                float val = static_cast<float>(holder->message.getControllerValue());
+                controllerEvents.push_back(MidiControllerEvent{"ctrl_" + std::to_string(project.nextNoteId++),
+                                                               beat, 0, num, val});
+            } else if (holder->message.isPitchWheel()) {
+                double beat = holder->message.getTimeStamp() / ppq;
+                float val = (static_cast<float>(holder->message.getPitchWheelValue()) - 8192.0f) / 8191.5f;
+                val = std::clamp(val, -1.0f, 1.0f);
+                controllerEvents.push_back(MidiControllerEvent{"ctrl_" + std::to_string(project.nextNoteId++),
+                                                               beat, 1, 0, val});
+            }
+        }
+    }
+
+    std::string mTrackId;
+    std::string mFilePath;
+    double mStartBeat;
+    std::string mRegionId;
+    std::vector<std::string> mAddedTrackIds;
+    std::vector<std::pair<std::string, std::string>> mAddedRegionIds;
+    // Redo cache (defect D7): exact tracks/regions from the first execute.
+    std::vector<Track> mCachedCreatedTracks;
+    std::vector<std::pair<std::string, Region>> mCachedTargetRegions;
+    bool mHasCached{false};
+};
+
+inline std::pair<Track*, Region*> findRegion(ProjectState& project, const std::string& regionId) {
+    for (auto& track : project.tracks) {
+        for (auto& region : track.regions) {
+            if (region.id == regionId) return { &track, &region };
+        }
+    }
+    return { nullptr, nullptr };
+}
+
+class RenameRegionCommand : public DescriptiveCommand {
+public:
+    RenameRegionCommand(std::string id, std::string newName) 
+        : mId(id), mNewName(newName) {}
+        
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mId);
+        if (region) {
+            mOldName = region->name;
+            region->name = mNewName;
+            return true;
+        }
+        mErrorMsg = "Region with ID '" + mId + "' does not exist.";
+        return false;
+    }
+    
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mId);
+        if (region) {
+            region->name = mOldName;
+            return true;
+        }
+        return false;
+    }
+    
+    std::string getName() const override { return "Rename Region"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    std::string mId;
+    std::string mNewName;
+    std::string mOldName;
+};
+
+struct NoteSearchResult {
+    Track* track{nullptr};
+    Region* region{nullptr};
+    MidiNote* note{nullptr};
+};
+
+inline NoteSearchResult findNote(ProjectState& project, const std::string& noteId) {
+    for (auto& track : project.tracks) {
+        for (auto& region : track.regions) {
+            if (region.type == RegionType::Midi) {
+                for (auto& note : region.midiNotes) {
+                    if (note.id == noteId) {
+                        return NoteSearchResult{ &track, &region, &note };
+                    }
+                }
+            }
+        }
+    }
+    return NoteSearchResult{ nullptr, nullptr, nullptr };
+}
+
+
+inline void syncEngineMidiNotes(const ProjectState& project, AudioEngine& engine) {
+    std::vector<EngineMidiNote> engineNotes;
+    std::vector<EngineMidiControllerEvent> engineControllers;
+    for (const auto& track : project.tracks) {
+        if (track.type == TrackType::Midi || track.type == TrackType::Drummer) {
+            for (const auto& region : track.regions) {
+                if (region.type == RegionType::Midi) {
+                    for (const auto& note : region.midiNotes) {
+                        if (note.startBeat >= 0.0 && note.startBeat < region.lengthBeats) {
+                            double end = std::min(region.lengthBeats, note.startBeat + note.lengthBeats);
+                            engineNotes.push_back({note.pitch, region.startBeat + note.startBeat,
+                                                 region.startBeat + end, note.velocity, track.id, note.pitchOffsetCents});
+                        }
+                    }
+                    for (const auto& evt : region.controllerEvents) {
+                        if (evt.beat >= 0.0 && evt.beat <= region.lengthBeats) {
+                            engineControllers.push_back({region.startBeat + evt.beat, evt.type, evt.num, evt.value, track.id});
+                        }
+                    }
+                }
+            }
+        }
+    }
+    engine.updateMidiNotes(engineNotes, engineControllers);
+}
+
+class CommitRecordingCommand : public DescriptiveCommand {
+public:
+    CommitRecordingCommand(const std::vector<RecordedMidiNote>& midiNotes,
+                           const std::vector<AudioEngine::RecordedAudioFile>& audioFiles,
+                           AudioEngine* engine = nullptr)
+        : mMidiNotes(midiNotes), mAudioFiles(audioFiles), mEngine(engine) {}
+        
+    bool execute(ProjectState& project) override {
+        if (mHasExecuted) {
+            // Redo: restore saved notes and regions
+            for (const auto& created : mCreatedMidiRegions) {
+                Track* track = findTrack(project, created.trackId);
+                if (track) {
+                    track->regions.push_back(created.region);
+                }
+            }
+            for (const auto& added : mAddedMidiNotes) {
+                Track* track = findTrack(project, added.trackId);
+                if (track) {
+                    for (auto& r : track->regions) {
+                        if (r.id == added.regionId) {
+                            r.midiNotes.push_back(added.note);
+                        }
+                    }
+                }
+            }
+            for (const auto& mod : mModifiedMidiRegions) {
+                Track* track = findTrack(project, mod.trackId);
+                if (track) {
+                    for (auto& r : track->regions) {
+                        if (r.id == mod.regionId) {
+                            r.startBeat = mod.newStartBeat;
+                            r.lengthBeats = mod.newLength;
+                        }
+                    }
+                }
+            }
+            for (const auto& added : mRedoAudioRegions) {
+                Track* track = findTrack(project, added.trackId);
+                if (track) {
+                    track->regions.push_back(added.region);
+                }
+            }
+            if (mEngine) {
+                syncEngineMidiNotes(project, *mEngine);
+                syncEngineTracks(project, *mEngine);
+            }
+            return true;
+        }
+
+        mAddedMidiNotes.clear();
+        mCreatedMidiRegions.clear();
+        mModifiedMidiRegions.clear();
+        mAddedAudioRegions.clear();
+        mRedoAudioRegions.clear();
+        
+        // 1. Process MIDI notes
+        std::map<std::string, std::string> trackToRegionId;
+        for (const auto& rn : mMidiNotes) {
+            Track* track = findTrack(project, rn.trackId);
+            if (!track || (track->type != TrackType::Midi && track->type != TrackType::Drummer)) continue;
+            
+            Region* targetRegion = nullptr;
+            
+            // A. Reuse already matched region for this track during this execution
+            if (trackToRegionId.count(track->id)) {
+                std::string targetId = trackToRegionId[track->id];
+                for (auto& r : track->regions) {
+                    if (r.id == targetId) {
+                        targetRegion = &r;
+                        break;
+                    }
+                }
+            }
+            
+            // B. Look for an existing matched region created previously in this command
+            if (!targetRegion) {
+                for (const auto& created : mCreatedMidiRegions) {
+                    if (created.trackId == track->id) {
+                        for (auto& r : track->regions) {
+                            if (r.id == created.regionId) {
+                                targetRegion = &r;
+                                break;
+                            }
+                        }
+                        if (targetRegion) break;
+                    }
+                }
+            }
+            
+            // C. Look for an existing overlapping region
+            if (!targetRegion) {
+                for (auto& r : track->regions) {
+                    if (r.type == RegionType::Midi && rn.startBeat >= r.startBeat && rn.startBeat <= r.startBeat + r.lengthBeats + 1e-4) {
+                        targetRegion = &r;
+                        break;
+                    }
+                }
+            }
+            
+            // D. Look for a nearby region (within 2 beats) to merge early triggers
+            if (!targetRegion) {
+                for (auto& r : track->regions) {
+                    if (r.type == RegionType::Midi && std::abs(rn.startBeat - r.startBeat) <= 2.0) {
+                        targetRegion = &r;
+                        break;
+                    }
+                }
+            }
+            
+            bool createdNew = false;
+            if (!targetRegion) {
+                std::string rgnId = "rgn_" + std::to_string(project.nextRegionId++);
+                Region newRgn{ rgnId, RegionType::Midi, "Recorded Clip", rn.startBeat, rn.lengthBeats, "", {} };
+                newRgn.loopOriginalBpm = project.bpm;
+                track->regions.push_back(newRgn);
+                targetRegion = &track->regions.back();
+                mCreatedMidiRegions.push_back({ track->id, rgnId, newRgn });
+                createdNew = true;
+            } else if (targetRegion->loopOriginalBpm == 0.0) {
+                targetRegion->loopOriginalBpm = project.bpm;
+            }
+            
+            trackToRegionId[track->id] = targetRegion->id;
+            
+            if (!createdNew) {
+                bool found = false;
+                for (const auto& mod : mModifiedMidiRegions) {
+                    if (mod.regionId == targetRegion->id) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    mModifiedMidiRegions.push_back({ track->id, targetRegion->id, targetRegion->startBeat, targetRegion->lengthBeats, 0.0, 0.0 });
+                }
+            }
+            
+            double relStart = rn.startBeat - targetRegion->startBeat;
+            if (relStart < 0.0) {
+                targetRegion->startBeat += relStart;
+                targetRegion->lengthBeats -= relStart;
+                relStart = 0.0;
+            }
+            
+            double noteEndRel = relStart + rn.lengthBeats;
+            if (noteEndRel > targetRegion->lengthBeats) {
+                targetRegion->lengthBeats = noteEndRel;
+            }
+            
+            std::string noteId = "n_" + std::to_string(project.nextNoteId++);
+            MidiNote note{ noteId, rn.pitch, relStart, rn.lengthBeats, rn.velocity };
+            targetRegion->midiNotes.push_back(note);
+            
+            mAddedMidiNotes.push_back({ track->id, targetRegion->id, noteId, note });
+            if (!createdNew) {
+                for (auto& mod : mModifiedMidiRegions) {
+                    if (mod.regionId == targetRegion->id) {
+                        mod.newStartBeat = targetRegion->startBeat;
+                        mod.newLength = targetRegion->lengthBeats;
+                        break;
+                    }
+                }
+            }
+        }
+        
+        // Update stored created-region snapshots with their final parameters
+        for (auto& created : mCreatedMidiRegions) {
+            Track* track = findTrack(project, created.trackId);
+            if (track) {
+                for (const auto& r : track->regions) {
+                    if (r.id == created.regionId) {
+                        created.region.startBeat = r.startBeat;
+                        created.region.lengthBeats = r.lengthBeats;
+                        break;
+                    }
+                }
+            }
+        }
+        
+        // 2. Process Audio files
+        for (const auto& recFile : mAudioFiles) {
+            Track* track = findTrack(project, recFile.trackId);
+            if (!track) continue;
+            
+            double latencyBeats = 0.0;
+            double startBeat = recFile.startBeat;
+            double durationBeats = 0.5;
+            if (mEngine) {
+                double deviceLatencySec = static_cast<double>(mEngine->getInputLatency() + mEngine->getOutputLatency()) / mEngine->getSampleRate();
+                double totalLatencySec = deviceLatencySec + mEngine->getManualLatencyOffsetMs() / 1000.0;
+                TimeConverter tc(mEngine->getSampleRate(), project.bpm);
+                latencyBeats = tc.secondsToBeats(totalLatencySec);
+                startBeat -= latencyBeats;
+                
+                durationBeats = tc.secondsToBeats(recFile.durationSeconds);
+                if (durationBeats <= 0.0) durationBeats = 0.5;
+            }
+            if (startBeat < 0.0) startBeat = 0.0;
+            
+            std::string regId = "rgn_" + std::to_string(project.nextRegionId++);
+            juce::File file(recFile.filePath);
+            std::string regName = file.getFileNameWithoutExtension().toStdString();
+            
+            Region newReg{ regId, RegionType::Audio, regName, startBeat, durationBeats, recFile.filePath, {} };
+            newReg.loopOriginalBpm = project.bpm;
+            track->regions.push_back(newReg);
+            
+            mAddedAudioRegions.push_back({ recFile.trackId, regId });
+            mRedoAudioRegions.push_back({ recFile.trackId, newReg });
+        }
+        
+        if (mEngine) {
+            syncEngineMidiNotes(project, *mEngine);
+            syncEngineTracks(project, *mEngine);
+        }
+        mHasExecuted = true;
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        // Undo MIDI notes
+        for (const auto& added : mAddedMidiNotes) {
+            Track* track = findTrack(project, added.trackId);
+            if (!track) continue;
+            for (auto& r : track->regions) {
+                if (r.id == added.regionId) {
+                    auto it = std::find_if(r.midiNotes.begin(), r.midiNotes.end(),
+                        [&added](const MidiNote& n) { return n.id == added.noteId; });
+                    if (it != r.midiNotes.end()) {
+                        r.midiNotes.erase(it);
+                    }
+                    break;
+                }
+            }
+        }
+        
+        for (const auto& mod : mModifiedMidiRegions) {
+            Track* track = findTrack(project, mod.trackId);
+            if (!track) continue;
+            for (auto& r : track->regions) {
+                if (r.id == mod.regionId) {
+                    r.startBeat = mod.oldStartBeat;
+                    r.lengthBeats = mod.oldLength;
+                    break;
+                }
+            }
+        }
+        
+        for (const auto& created : mCreatedMidiRegions) {
+            Track* track = findTrack(project, created.trackId);
+            if (!track) continue;
+            auto it = std::find_if(track->regions.begin(), track->regions.end(),
+                [&created](const Region& r) { return r.id == created.regionId; });
+            if (it != track->regions.end()) {
+                track->regions.erase(it);
+            }
+        }
+        
+        // Undo audio regions
+        for (const auto& added : mAddedAudioRegions) {
+            Track* track = findTrack(project, added.trackId);
+            if (!track) continue;
+            auto it = std::find_if(track->regions.begin(), track->regions.end(),
+                [&added](const Region& r) { return r.id == added.regionId; });
+            if (it != track->regions.end()) {
+                track->regions.erase(it);
+            }
+        }
+        
+        if (mEngine) {
+            syncEngineMidiNotes(project, *mEngine);
+            syncEngineTracks(project, *mEngine);
+        }
+        return true;
+    }
+    
+    std::string getName() const override { return "Record"; }
+    
+private:
+    struct AddedNoteInfo {
+        std::string trackId;
+        std::string regionId;
+        std::string noteId;
+        MidiNote note;
+    };
+    struct CreatedMidiRegionInfo {
+        std::string trackId;
+        std::string regionId;
+        Region region;
+    };
+    struct ModifiedMidiRegionInfo {
+        std::string trackId;
+        std::string regionId;
+        double oldStartBeat;
+        double oldLength;
+        double newStartBeat;
+        double newLength;
+    };
+    struct AddedAudioRegionInfo {
+        std::string trackId;
+        std::string regionId;
+    };
+    struct RedoAudioRegionInfo {
+        std::string trackId;
+        Region region;
+    };
+    
+    std::vector<RecordedMidiNote> mMidiNotes;
+    std::vector<AudioEngine::RecordedAudioFile> mAudioFiles;
+    AudioEngine* mEngine;
+    bool mHasExecuted{false};
+    
+    std::vector<AddedNoteInfo> mAddedMidiNotes;
+    std::vector<CreatedMidiRegionInfo> mCreatedMidiRegions;
+    std::vector<ModifiedMidiRegionInfo> mModifiedMidiRegions;
+    std::vector<AddedAudioRegionInfo> mAddedAudioRegions;
+    std::vector<RedoAudioRegionInfo> mRedoAudioRegions;
+};
+
+inline void syncSingleTrack(const Track& track, AudioEngine& engine, std::vector<AudioEngine::EngineTrackInfo>& engineTracks, std::vector<AudioEngine::EngineAudioRegion>& engineRegions) {
+    int meterIdx = const_cast<AudioEngine&>(engine).getOrCreateMeterIndex(track.id);
+    int resolvedChannel = track.inputChannel;
+    if (track.type != TrackType::Midi && !track.inputDeviceId.empty()) {
+        auto currentDevices = juce::MidiInput::getAvailableDevices();
+        int foundIdx = -2;
+        for (int i = 0; i < currentDevices.size(); ++i) {
+            if (currentDevices[i].identifier.toStdString() == track.inputDeviceId) {
+                foundIdx = i;
+                break;
+            }
+        }
+        resolvedChannel = foundIdx;
+    }
+    engineTracks.push_back({
+        track.id, track.type, track.isArmed, track.isMuted, track.isSoloed,
+        track.volumeDb, track.pan, meterIdx, track.inserts,
+        track.synthAttack, track.synthDecay, track.synthSustain, track.synthRelease, track.synthWaveShape,
+        track.automationLanes, resolvedChannel
+    });
+    if (track.type == TrackType::Audio) {
+        for (const auto& r : track.regions) {
+            if (r.type == RegionType::Audio) {
+                engineRegions.push_back({
+                    r.id, track.id, r.fileReference, r.startBeat, r.lengthBeats, r.clipStartBeat, r.loopOriginalBpm,
+                    r.gain, r.fadeInBeats, r.fadeOutBeats, r.loopEnabled, r.loopLengthBeats
+                });
+            }
+        }
+    }
+}
+
+inline bool syncEngineTracks(const ProjectState& project, AudioEngine& engine, std::string* outError) {
+    std::vector<AudioEngine::EngineTrackInfo> engineTracks;
+    std::vector<AudioEngine::EngineAudioRegion> engineRegions;
+    for (const auto& track : project.tracks) {
+        int meterIdx = const_cast<AudioEngine&>(engine).getOrCreateMeterIndex(track.id);
+        if (meterIdx < 0) {
+            if (outError) {
+                *outError = "Track limit reached (maximum " + std::to_string(AudioEngine::kMaxTracks) + " tracks).";
+            }
+            return false;
+        }
+        syncSingleTrack(track, engine, engineTracks, engineRegions);
+    }
+    engine.updateTracks(engineTracks);
+    engine.updateAudioRegions(engineRegions);
+    bool success = engine.syncHostedPlugins(engineTracks);
+    if (!success && outError) {
+        *outError = "Failed to sync insert effect: action queue is full.";
+    }
+    return success;
+}
+
+// ==========================================
+// 2.8 REGION EDITING COMMANDS
+// ==========================================
+
+class MoveRegionCommand : public DescriptiveCommand {
+public:
+    MoveRegionCommand(std::string regionId, std::string newTrackId, double newStartBeat)
+        : mRegionId(regionId), mNewTrackId(newTrackId), mNewStartBeat(newStartBeat) {}
+
+    bool execute(ProjectState& project) override {
+        auto [oldTrack, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist. Available region IDs: " + getRegionIdsList(project) + ".";
+            return false;
+        }
+        mOldTrackId = oldTrack->id;
+        mOldStartBeat = region->startBeat;
+        Track* newTrack = findTrack(project, mNewTrackId);
+        if (!newTrack) {
+            mErrorMsg = "Destination track with ID '" + mNewTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+            return false;
+        }
+        if (newTrack->type != oldTrack->type) {
+            mErrorMsg = "Destination track with ID '" + mNewTrackId + "' type mismatch (expected same type as source track).";
+            return false;
+        }
+        region->startBeat = mNewStartBeat;
+        if (oldTrack != newTrack) {
+            Region temp = *region;
+            oldTrack->regions.erase(std::find_if(oldTrack->regions.begin(), oldTrack->regions.end(),
+                [this](const Region& r) { return r.id == mRegionId; }));
+            newTrack->regions.push_back(temp);
+        }
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto [currTrack, region] = findRegion(project, mRegionId);
+        if (!region) return false;
+        region->startBeat = mOldStartBeat;
+        Track* oldTrack = findTrack(project, mOldTrackId);
+        if (currTrack != oldTrack) {
+            Region temp = *region;
+            currTrack->regions.erase(std::find_if(currTrack->regions.begin(), currTrack->regions.end(),
+                [this](const Region& r) { return r.id == mRegionId; }));
+            oldTrack->regions.push_back(temp);
+        }
+        return true;
+    }
+
+    std::string getName() const override { return "Move Region"; }
+
+private:
+    std::string mRegionId, mNewTrackId, mOldTrackId;
+    double mNewStartBeat{0.0}, mOldStartBeat{0.0};
+};
+
+class DeleteRegionCommand : public DescriptiveCommand {
+public:
+    DeleteRegionCommand(std::string regionId) : mRegionId(regionId) {}
+
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist. Available region IDs: " + getRegionIdsList(project) + ".";
+            return false;
+        }
+        mOldTrackId = track->id;
+        mSavedRegion = *region;
+        track->regions.erase(std::find_if(track->regions.begin(), track->regions.end(),
+            [this](const Region& r) { return r.id == mRegionId; }));
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        Track* track = findTrack(project, mOldTrackId);
+        if (!track) return false;
+        track->regions.push_back(mSavedRegion);
+        return true;
+    }
+
+    std::string getName() const override { return "Delete Region"; }
+
+private:
+    std::string mRegionId, mOldTrackId;
+    Region mSavedRegion;
+};
+
+class SplitRegionCommand : public DescriptiveCommand {
+public:
+    SplitRegionCommand(std::string regionId, double atBeat, std::string newRegionId = "")
+        : mRegionId(regionId), mAtBeat(atBeat), mNewRegionId(newRegionId) {}
+
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist.";
+            return false;
+        }
+        if (mAtBeat <= region->startBeat || mAtBeat >= region->startBeat + region->lengthBeats) {
+            mErrorMsg = "Split position " + std::to_string(mAtBeat) + " is out of bounds.";
+            return false;
+        }
+        mOldLength = region->lengthBeats;
+        
+        if (mNewRegionId.empty()) {
+            mNewRegionId = "rgn_" + std::to_string(project.nextRegionId++);
+        } else {
+            updateNextRegionIdFromId(project, mNewRegionId);
+        }
+        
+        if (region->type == RegionType::Midi) {
+            mSavedNotes = region->midiNotes; // Pre-split notes cache
+        }
+        
+        Region secondPart = *region;
+        secondPart.id = mNewRegionId;
+        secondPart.startBeat = mAtBeat;
+        secondPart.lengthBeats = (region->startBeat + region->lengthBeats) - mAtBeat;
+        region->lengthBeats = mAtBeat - region->startBeat;
+        double splitRel = mAtBeat - region->startBeat;
+        if (region->type == RegionType::Midi) {
+            secondPart.midiNotes.clear();
+            std::vector<MidiNote> firstNotes;
+            for (auto& n : region->midiNotes) {
+                if (n.startBeat < splitRel) {
+                    if (n.startBeat + n.lengthBeats > splitRel) n.lengthBeats = splitRel - n.startBeat;
+                    firstNotes.push_back(n);
+                } else {
+                    MidiNote n2 = n;
+                    n2.startBeat -= splitRel;
+                    secondPart.midiNotes.push_back(n2);
+                }
+            }
+            region->midiNotes = firstNotes;
+        } else {
+            secondPart.clipStartBeat = region->clipStartBeat + splitRel;
+        }
+        track->regions.push_back(secondPart);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto [track1, reg1] = findRegion(project, mRegionId);
+        auto [track2, reg2] = findRegion(project, mNewRegionId);
+        if (!reg1 || !reg2 || track1 != track2) return false;
+        reg1->lengthBeats = mOldLength;
+        if (reg1->type == RegionType::Midi) {
+            reg1->midiNotes = mSavedNotes; // Lossless notes restore
+        }
+        auto it = std::find_if(track1->regions.begin(), track1->regions.end(),
+            [this](const Region& r) { return r.id == mNewRegionId; });
+        if (it != track1->regions.end()) {
+            track1->regions.erase(it);
+        }
+        return true;
+    }
+
+    std::string getName() const override { return "Split Region"; }
+    std::string getCreatedId() const override { return mNewRegionId; }
+
+private:
+    std::string mRegionId, mNewRegionId;
+    double mAtBeat{0.0}, mOldLength{0.0};
+    std::vector<MidiNote> mSavedNotes;
+};
+
+class TrimRegionCommand : public DescriptiveCommand {
+public:
+    TrimRegionCommand(std::string regionId, double newStartBeat, double newEndBeat)
+        : mRegionId(regionId), mNewStartBeat(newStartBeat), mNewEndBeat(newEndBeat) {}
+
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist. Available region IDs: " + getRegionIdsList(project) + ".";
+            return false;
+        }
+        if (mNewStartBeat >= mNewEndBeat) {
+            mErrorMsg = "Trim bounds are invalid (start " + std::to_string(mNewStartBeat) + " must be less than end " + std::to_string(mNewEndBeat) + ").";
+            return false;
+        }
+        mOldStartBeat = region->startBeat;
+        mOldLength = region->lengthBeats;
+        double shift = mNewStartBeat - region->startBeat;
+        region->startBeat = mNewStartBeat;
+        region->lengthBeats = mNewEndBeat - mNewStartBeat;
+        if (region->type == RegionType::Midi) {
+            for (auto& n : region->midiNotes) n.startBeat -= shift;
+        } else {
+            region->clipStartBeat += shift;
+        }
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) return false;
+        double shift = mOldStartBeat - region->startBeat;
+        region->startBeat = mOldStartBeat;
+        region->lengthBeats = mOldLength;
+        if (region->type == RegionType::Midi) {
+            for (auto& n : region->midiNotes) n.startBeat -= shift;
+        } else {
+            region->clipStartBeat += shift;
+        }
+        return true;
+    }
+
+    std::string getName() const override { return "Trim Region"; }
+
+private:
+    std::string mRegionId;
+    double mNewStartBeat{0.0}, mNewEndBeat{0.0};
+    double mOldStartBeat{0.0}, mOldLength{0.0};
+};
+
+class DuplicateRegionCommand : public DescriptiveCommand {
+public:
+    DuplicateRegionCommand(std::string regionId, std::string newRegionId, double newStartBeat, std::string targetTrackId = "")
+        : mRegionId(regionId), mNewRegionId(newRegionId), mNewStartBeat(newStartBeat), mTargetTrackId(targetTrackId) {}
+
+    bool execute(ProjectState& project) override {
+        auto [srcTrack, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist.";
+            return false;
+        }
+        Track* destTrack = mTargetTrackId.empty() ? srcTrack : findTrack(project, mTargetTrackId);
+        if (!destTrack) {
+            mErrorMsg = "Destination track not found.";
+            return false;
+        }
+        if (mHasCached) {
+            destTrack->regions.push_back(mCachedDup);
+            return true;
+        }
+        Region dup = *region;
+        mNewRegionId = mNewRegionId.empty() ? "rgn_" + std::to_string(project.nextRegionId++) : mNewRegionId;
+        updateNextRegionIdFromId(project, mNewRegionId);
+        dup.id = mNewRegionId;
+        dup.startBeat = mNewStartBeat;
+        for (auto& note : dup.midiNotes)
+            note.id = "n_" + std::to_string(project.nextNoteId++);
+        for (auto& evt : dup.controllerEvents)
+            evt.id = "ctrl_" + std::to_string(project.nextNoteId++);
+        mCachedDup = dup;
+        mHasCached = true;
+        destTrack->regions.push_back(dup);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mNewRegionId);
+        if (!region) return false;
+        track->regions.erase(std::find_if(track->regions.begin(), track->regions.end(),
+            [this](const Region& r) { return r.id == mNewRegionId; }));
+        return true;
+    }
+
+    std::string getName() const override { return "Duplicate Region"; }
+    std::string getCreatedId() const override { return mNewRegionId; }
+
+private:
+    std::string mRegionId, mNewRegionId, mTargetTrackId;
+    double mNewStartBeat{0.0};
+    Region mCachedDup;
+    bool mHasCached{false};
+};
+
+class PasteRegionCommand : public DescriptiveCommand {
+public:
+    PasteRegionCommand(std::string trackId, Region regionToPaste, double startBeat, std::string newRegionId = "")
+        : mTrackId(trackId), mRegionState(regionToPaste), mStartBeat(startBeat), mNewRegionId(newRegionId) {}
+
+    bool execute(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist.";
+            return false;
+        }
+        if (mRegionState.type == RegionType::Audio && track->type != TrackType::Audio) {
+            mErrorMsg = "Destination track type mismatch (cannot paste audio region onto non-audio track).";
+            return false;
+        }
+        if (mRegionState.type == RegionType::Midi && track->type != TrackType::Midi && track->type != TrackType::Drummer) {
+            mErrorMsg = "Destination track type mismatch (cannot paste MIDI region onto non-MIDI/Drummer track).";
+            return false;
+        }
+        if (mHasCached) {
+            track->regions.push_back(mCachedRegion);
+            return true;
+        }
+        Region dup = mRegionState;
+        mNewRegionId = mNewRegionId.empty() ? "rgn_" + std::to_string(project.nextRegionId++) : mNewRegionId;
+        updateNextRegionIdFromId(project, mNewRegionId);
+        dup.id = mNewRegionId;
+        dup.startBeat = mStartBeat;
+        for (auto& note : dup.midiNotes)
+            note.id = "n_" + std::to_string(project.nextNoteId++);
+        for (auto& evt : dup.controllerEvents)
+            evt.id = "ctrl_" + std::to_string(project.nextNoteId++);
+        mCachedRegion = dup;
+        mHasCached = true;
+        track->regions.push_back(dup);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        track->regions.erase(std::find_if(track->regions.begin(), track->regions.end(),
+            [this](const Region& r) { return r.id == mNewRegionId; }));
+        return true;
+    }
+
+    std::string getName() const override { return "Paste Region"; }
+    std::string getCreatedId() const override { return mNewRegionId; }
+
+private:
+    std::string mTrackId;
+    Region mRegionState;
+    double mStartBeat{0.0};
+    std::string mNewRegionId;
+    Region mCachedRegion;
+    bool mHasCached{false};
+};
+
+// ==========================================
+// 2.9 MIDI NOTE COMMANDS
+// ==========================================
+
+class AddMidiNoteCommand : public DescriptiveCommand {
+public:
+    AddMidiNoteCommand(std::string regionId, MidiNote note)
+        : mRegionId(regionId), mNote(note) {}
+    
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist. Available region IDs: " + getRegionIdsList(project) + ". Use the 'create_midi_region' tool to create one first.";
+            return false;
+        }
+        if (region->type != RegionType::Midi) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' is not a MIDI region.";
+            return false;
+        }
+        if (mNote.id.empty()) {
+            mNote.id = "n_" + std::to_string(project.nextNoteId++);
+        } else {
+            for (const auto& n : region->midiNotes) {
+                if (n.id == mNote.id) {
+                    mErrorMsg = "MIDI note with ID '" + mNote.id + "' already exists in region '" + mRegionId + "'.";
+                    return false;
+                }
+            }
+            updateNextNoteIdFromId(project, mNote.id);
+        }
+        region->midiNotes.push_back(mNote);
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region || region->type != RegionType::Midi) return false;
+        auto it = std::find_if(region->midiNotes.begin(), region->midiNotes.end(),
+            [this](const MidiNote& n) { return n.id == mNote.id; });
+        if (it == region->midiNotes.end()) return false;
+        region->midiNotes.erase(it);
+        return true;
+    }
+    
+    std::string getName() const override { return "Add MIDI Note"; }
+    std::string getCreatedId() const override { return mNote.id; }
+    
+private:
+    std::string mRegionId;
+    MidiNote mNote;
+};
+
+class UpdateMidiNoteCommand : public DescriptiveCommand {
+public:
+    UpdateMidiNoteCommand(std::string noteId, int pitch, double startBeat, double lengthBeats, float velocity, double pitchOffsetCents = 0.0)
+        : mNoteId(noteId), mNewPitch(pitch), mNewStartBeat(startBeat), mNewLengthBeats(lengthBeats), mNewVelocity(velocity), mNewPitchOffsetCents(pitchOffsetCents) {}
+        
+    bool execute(ProjectState& project) override {
+        auto res = findNote(project, mNoteId);
+        if (!res.note) {
+            mErrorMsg = "MIDI note with ID '" + mNoteId + "' does not exist.";
+            return false;
+        }
+        mOldPitch = res.note->pitch;
+        mOldStartBeat = res.note->startBeat;
+        mOldLengthBeats = res.note->lengthBeats;
+        mOldVelocity = res.note->velocity;
+        mOldPitchOffsetCents = res.note->pitchOffsetCents;
+        
+        res.note->pitch = mNewPitch;
+        res.note->startBeat = mNewStartBeat;
+        res.note->lengthBeats = mNewLengthBeats;
+        res.note->velocity = mNewVelocity;
+        res.note->pitchOffsetCents = mNewPitchOffsetCents;
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        auto res = findNote(project, mNoteId);
+        if (!res.note) return false;
+        res.note->pitch = mOldPitch;
+        res.note->startBeat = mOldStartBeat;
+        res.note->lengthBeats = mOldLengthBeats;
+        res.note->velocity = mOldVelocity;
+        res.note->pitchOffsetCents = mOldPitchOffsetCents;
+        return true;
+    }
+    
+    std::string getName() const override { return "Update MIDI Note"; }
+    
+private:
+    std::string mNoteId;
+    int mNewPitch;
+    double mNewStartBeat;
+    double mNewLengthBeats;
+    float mNewVelocity;
+    double mNewPitchOffsetCents;
+    
+    int mOldPitch{60};
+    double mOldStartBeat{0.0};
+    double mOldLengthBeats{1.0};
+    float mOldVelocity{0.8f};
+    double mOldPitchOffsetCents{0.0};
+};
+
+class BatchUpdateMidiNotesCommand : public Command {
+public:
+    struct NoteUpdate {
+        std::string noteId;
+        int newPitch;
+        double newStartBeat;
+        double newLengthBeats;
+        float newVelocity;
+        double newPitchOffsetCents{0.0};
+        
+        int oldPitch{60};
+        double oldStartBeat{0.0};
+        double oldLengthBeats{1.0};
+        float oldVelocity{0.8f};
+        double oldPitchOffsetCents{0.0};
+    };
+    
+    explicit BatchUpdateMidiNotesCommand(std::vector<NoteUpdate> updates) : mUpdates(updates) {}
+    
+    bool execute(ProjectState& project) override {
+        for (auto& upd : mUpdates) {
+            auto res = findNote(project, upd.noteId);
+            if (res.note) {
+                upd.oldPitch = res.note->pitch;
+                upd.oldStartBeat = res.note->startBeat;
+                upd.oldLengthBeats = res.note->lengthBeats;
+                upd.oldVelocity = res.note->velocity;
+                upd.oldPitchOffsetCents = res.note->pitchOffsetCents;
+                
+                res.note->pitch = upd.newPitch;
+                res.note->startBeat = upd.newStartBeat;
+                res.note->lengthBeats = upd.newLengthBeats;
+                res.note->velocity = upd.newVelocity;
+                res.note->pitchOffsetCents = upd.newPitchOffsetCents;
+            }
+        }
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        for (const auto& upd : mUpdates) {
+            auto res = findNote(project, upd.noteId);
+            if (res.note) {
+                res.note->pitch = upd.oldPitch;
+                res.note->startBeat = upd.oldStartBeat;
+                res.note->lengthBeats = upd.oldLengthBeats;
+                res.note->velocity = upd.oldVelocity;
+                res.note->pitchOffsetCents = upd.oldPitchOffsetCents;
+            }
+        }
+        return true;
+    }
+    
+    std::string getName() const override { return "Update MIDI Notes"; }
+    
+private:
+    std::vector<NoteUpdate> mUpdates;
+};
+
+class AddMidiControllerEventCommand : public DescriptiveCommand {
+public:
+    AddMidiControllerEventCommand(std::string regionId, MidiControllerEvent evt)
+        : mRegionId(regionId), mEvt(evt) {}
+        
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist.";
+            return false;
+        }
+        if (region->type != RegionType::Midi) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' is not a MIDI region.";
+            return false;
+        }
+        if (mEvt.id.empty()) {
+            mEvt.id = "ctrl_" + std::to_string(project.nextNoteId++);
+        }
+        region->controllerEvents.push_back(mEvt);
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region || region->type != RegionType::Midi) return false;
+        auto it = std::find_if(region->controllerEvents.begin(), region->controllerEvents.end(),
+            [this](const MidiControllerEvent& e) { return e.id == mEvt.id; });
+        if (it == region->controllerEvents.end()) return false;
+        region->controllerEvents.erase(it);
+        return true;
+    }
+    
+    std::string getName() const override { return "Add MIDI Controller Event"; }
+    std::string getCreatedId() const override { return mEvt.id; }
+    
+private:
+    std::string mRegionId;
+    MidiControllerEvent mEvt;
+};
+
+class UpdateMidiControllerEventCommand : public DescriptiveCommand {
+public:
+    UpdateMidiControllerEventCommand(std::string regionId, std::string eventId, double beat, int type, int num, float value)
+        : mRegionId(regionId), mEventId(eventId), mNewBeat(beat), mNewType(type), mNewNum(num), mNewValue(value) {}
+        
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region || region->type != RegionType::Midi) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist or is not a MIDI region.";
+            return false;
+        }
+        auto it = std::find_if(region->controllerEvents.begin(), region->controllerEvents.end(),
+            [this](const MidiControllerEvent& e) { return e.id == mEventId; });
+        if (it == region->controllerEvents.end()) {
+            mErrorMsg = "Controller event with ID '" + mEventId + "' does not exist.";
+            return false;
+        }
+        mOldBeat = it->beat;
+        mOldType = it->type;
+        mOldNum = it->num;
+        mOldValue = it->value;
+        
+        it->beat = mNewBeat;
+        it->type = mNewType;
+        it->num = mNewNum;
+        it->value = mNewValue;
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region || region->type != RegionType::Midi) return false;
+        auto it = std::find_if(region->controllerEvents.begin(), region->controllerEvents.end(),
+            [this](const MidiControllerEvent& e) { return e.id == mEventId; });
+        if (it == region->controllerEvents.end()) return false;
+        
+        it->beat = mOldBeat;
+        it->type = mOldType;
+        it->num = mOldNum;
+        it->value = mOldValue;
+        return true;
+    }
+    
+    std::string getName() const override { return "Update MIDI Controller Event"; }
+    
+private:
+    std::string mRegionId;
+    std::string mEventId;
+    double mNewBeat;
+    int mNewType;
+    int mNewNum;
+    float mNewValue;
+    
+    double mOldBeat{0.0};
+    int mOldType{0};
+    int mOldNum{0};
+    float mOldValue{0.0f};
+};
+
+class DeleteMidiControllerEventsCommand : public DescriptiveCommand {
+public:
+    DeleteMidiControllerEventsCommand(std::string regionId, std::vector<std::string> eventIds)
+        : mRegionId(regionId), mEventIds(eventIds) {}
+        
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region || region->type != RegionType::Midi) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist or is not a MIDI region.";
+            return false;
+        }
+        mOriginalEvents = region->controllerEvents;
+        std::vector<MidiControllerEvent> remaining;
+        for (const auto& e : region->controllerEvents) {
+            if (std::find(mEventIds.begin(), mEventIds.end(), e.id) == mEventIds.end()) {
+                remaining.push_back(e);
+            }
+        }
+        if (remaining.size() == region->controllerEvents.size()) {
+            mErrorMsg = "No controller events deleted. Make sure event IDs exist.";
+            return false;
+        }
+        region->controllerEvents = remaining;
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region || region->type != RegionType::Midi) return false;
+        region->controllerEvents = mOriginalEvents;
+        return true;
+    }
+    
+    std::string getName() const override { return "Delete MIDI Controller Events"; }
+    
+private:
+    std::string mRegionId;
+    std::vector<std::string> mEventIds;
+    std::vector<MidiControllerEvent> mOriginalEvents;
+};
+
+class DeleteMidiNotesCommand : public DescriptiveCommand {
+public:
+    DeleteMidiNotesCommand(std::string regionId, std::vector<std::string> noteIds)
+        : mRegionId(regionId), mNoteIds(noteIds), mUseIdFilter(true) {}
+        
+    DeleteMidiNotesCommand(std::string regionId, int pitch, double startBeat, double endBeat)
+        : mRegionId(regionId), mPitch(pitch), mStart(startBeat), mEnd(endBeat), mUseIdFilter(false) {}
+        
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist. Available region IDs: " + getRegionIdsList(project) + ".";
+            return false;
+        }
+        if (region->type != RegionType::Midi) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' is not a MIDI region.";
+            return false;
+        }
+        mOriginalNotes = region->midiNotes;
+        std::vector<MidiNote> remaining;
+        for (const auto& n : region->midiNotes) {
+            if (!shouldDeleteNote(n)) remaining.push_back(n);
+        }
+        if (remaining.size() == region->midiNotes.size()) {
+            mErrorMsg = "No MIDI notes deleted. Make sure note_ids exist or filter matches.";
+            return false;
+        }
+        region->midiNotes = remaining;
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region || region->type != RegionType::Midi) return false;
+        region->midiNotes = mOriginalNotes;
+        return true;
+    }
+    
+    std::string getName() const override { return "Delete MIDI Notes"; }
+    
+private:
+    bool shouldDeleteNote(const MidiNote& n) const {
+        if (mUseIdFilter) {
+            return std::find(mNoteIds.begin(), mNoteIds.end(), n.id) != mNoteIds.end();
+        }
+        bool pMatch = (mPitch == -1 || n.pitch == mPitch);
+        bool sMatch = (mStart < 0.0 || n.startBeat >= mStart);
+        bool eMatch = (mEnd < 0.0 || n.startBeat < mEnd);
+        return pMatch && sMatch && eMatch;
+    }
+
+    std::string mRegionId;
+    std::vector<std::string> mNoteIds;
+    int mPitch{-1};
+    double mStart{-1.0}, mEnd{-1.0};
+    bool mUseIdFilter{false};
+    std::vector<MidiNote> mOriginalNotes;
+};
+
+// ==========================================
+// 3. MIXING COMMANDS
+// ==========================================
+
+class SetVolumeCommand : public DescriptiveCommand {
+public:
+    SetVolumeCommand(std::string id, float db) : mId(id), mNewVolume(db) {}
+    
+    bool execute(ProjectState& project) override {
+        if (auto* track = findTrack(project, mId)) {
+            mOldVolume = track->volumeDb;
+            track->volumeDb = mNewVolume;
+            return true;
+        }
+        mErrorMsg = "Track with ID '" + mId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+        return false;
+    }
+    
+    bool undo(ProjectState& project) override {
+        if (auto* track = findTrack(project, mId)) {
+            track->volumeDb = mOldVolume;
+            return true;
+        }
+        return false;
+    }
+    
+    std::string getName() const override { return "Set Volume"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    std::string mId;
+    float mNewVolume;
+    float mOldVolume{0.0f};
+};
+
+class SetMasterVolumeCommand : public Command {
+public:
+    SetMasterVolumeCommand(AudioEngine& engine, float db) : mEngine(engine), mNewVolume(db) {}
+    
+    bool execute(ProjectState& project) override {
+        mOldVolume = project.masterVolumeDb;
+        project.masterVolumeDb = mNewVolume;
+        mEngine.setMasterVolumeDb(mNewVolume);
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        project.masterVolumeDb = mOldVolume;
+        mEngine.setMasterVolumeDb(mOldVolume);
+        return true;
+    }
+    
+    std::string getName() const override { return "Set Master Volume"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    AudioEngine& mEngine;
+    float mNewVolume;
+    float mOldVolume{0.0f};
+};
+
+class SetPanCommand : public DescriptiveCommand {
+public:
+    SetPanCommand(std::string id, float pan) : mId(id), mNewPan(pan) {}
+    
+    bool execute(ProjectState& project) override {
+        if (auto* track = findTrack(project, mId)) {
+            mOldPan = track->pan;
+            track->pan = std::clamp(mNewPan, -1.0f, 1.0f);
+            return true;
+        }
+        mErrorMsg = "Track with ID '" + mId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+        return false;
+    }
+    
+    bool undo(ProjectState& project) override {
+        if (auto* track = findTrack(project, mId)) {
+            track->pan = mOldPan;
+            return true;
+        }
+        return false;
+    }
+    
+    std::string getName() const override { return "Set Pan"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    std::string mId;
+    float mNewPan;
+    float mOldPan{0.0f};
+};
+
+class ToggleMuteCommand : public DescriptiveCommand {
+public:
+    explicit ToggleMuteCommand(std::string id) : mId(id) {}
+    
+    bool execute(ProjectState& project) override {
+        if (auto* track = findTrack(project, mId)) {
+            mOldMuted = track->isMuted;
+            track->isMuted = !mOldMuted;
+            return true;
+        }
+        mErrorMsg = "Track with ID '" + mId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+        return false;
+    }
+    
+    bool undo(ProjectState& project) override {
+        if (auto* track = findTrack(project, mId)) {
+            track->isMuted = mOldMuted;
+            return true;
+        }
+        return false;
+    }
+    
+    std::string getName() const override { return "Toggle Mute"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    std::string mId;
+    bool mOldMuted{false};
+};
+
+class ToggleSoloCommand : public DescriptiveCommand {
+public:
+    explicit ToggleSoloCommand(std::string id) : mId(id) {}
+    
+    bool execute(ProjectState& project) override {
+        if (auto* track = findTrack(project, mId)) {
+            mOldSoloed = track->isSoloed;
+            track->isSoloed = !mOldSoloed;
+            return true;
+        }
+        mErrorMsg = "Track with ID '" + mId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+        return false;
+    }
+    
+    bool undo(ProjectState& project) override {
+        if (auto* track = findTrack(project, mId)) {
+            track->isSoloed = mOldSoloed;
+            return true;
+        }
+        return false;
+    }
+    
+    std::string getName() const override { return "Toggle Solo"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    std::string mId;
+    bool mOldSoloed{false};
+};
+
+class SetPluginParameterCommand : public DescriptiveCommand {
+public:
+    SetPluginParameterCommand(AudioEngine& engine, std::string trackId, std::string pluginId, std::string paramId, float value)
+        : mEngine(engine), mTrackId(trackId), mPluginId(pluginId), mParamId(paramId), mNewValue(value) {}
+        
+    bool execute(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist.";
+            return false;
+        }
+        if (!mEngine.isPluginMirrorLoaded(mTrackId, mPluginId)) {
+            mErrorMsg = "Plugin insert with ID '" + mPluginId + "' is not loaded or audibly wired on track '" + mTrackId + "'.";
+            return false;
+        }
+        InsertEffect* targetFx = nullptr;
+        for (auto& fx : track->inserts) {
+            if (fx.id == mPluginId) {
+                targetFx = &fx;
+                break;
+            }
+        }
+        if (!targetFx) {
+            mErrorMsg = "Plugin insert with ID '" + mPluginId + "' not found on track '" + mTrackId + "'.";
+            return false;
+        }
+        
+        mOldValue = targetFx->parameters.count(mParamId) ? targetFx->parameters[mParamId] : 0.0f;
+        targetFx->parameters[mParamId] = mNewValue;
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (track) {
+            for (auto& fx : track->inserts) {
+                if (fx.id == mPluginId) {
+                    fx.parameters[mParamId] = mOldValue;
+                    syncEngineTracks(project, mEngine);
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    
+    std::string getName() const override { return "Set Plugin Parameter"; }
+    bool affectsMidiNotes() const override { return false; }
+    
+private:
+    AudioEngine& mEngine;
+    std::string mTrackId;
+    std::string mPluginId;
+    std::string mParamId;
+    float mNewValue;
+    float mOldValue{0.0f};
+};
+
+class ScanPluginsCommand : public DescriptiveCommand {
+public:
+    ScanPluginsCommand(AudioEngine& engine) : mEngine(engine) {}
+    
+    bool execute(ProjectState&) override {
+        mEngine.startPluginScan();
+        return true;
+    }
+    
+    bool undo(ProjectState&) override {
+        return false;
+    }
+    
+    std::string getName() const override { return "Scan Plugins"; }
+    
+private:
+    AudioEngine& mEngine;
+};
+
+class AddInsertEffectCommand : public DescriptiveCommand {
+public:
+    AddInsertEffectCommand(AudioEngine& engine, std::string trackId, InsertEffect effect)
+        : mEngine(engine), mTrackId(trackId), mEffect(effect) {}
+        
+    bool execute(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+            return false;
+        }
+        if (mEffect.type == EffectType::VstPlugin) {
+            int vstCount = 0;
+            for (const auto& fx : track->inserts) {
+                if (fx.type == EffectType::VstPlugin) {
+                    vstCount++;
+                }
+            }
+            if (vstCount >= TrackDsp::kMaxPluginsPerTrack) {
+                mErrorMsg = "Cannot add VST plugin: track exceeds the maximum limit of " + std::to_string(TrackDsp::kMaxPluginsPerTrack) + " VST plugins.";
+                return false;
+            }
+            if (!mEngine.validatePlugin(mEffect.pluginName, mEffect.pluginPath, mErrorMsg)) {
+                return false;
+            }
+        }
+        if (mEffect.id.empty()) {
+            mEffect.id = "fx_" + std::to_string(project.nextInsertId++);
+        } else {
+            updateNextInsertIdFromId(project, mEffect.id);
+        }
+        for (const auto& fx : track->inserts) {
+            if (fx.id == mEffect.id) {
+                mErrorMsg = "Insert effect with ID '" + mEffect.id + "' already exists on track '" + mTrackId + "'.";
+                return false;
+            }
+        }
+        track->inserts.push_back(mEffect);
+        if (!syncEngineTracks(project, mEngine, &mErrorMsg)) {
+            track->inserts.pop_back();
+            return false;
+        }
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        auto it = std::find_if(track->inserts.begin(), track->inserts.end(),
+            [this](const InsertEffect& fx) { return fx.id == mEffect.id; });
+        if (it == track->inserts.end()) return false;
+        InsertEffect removed = *it;
+        track->inserts.erase(it);
+        if (!syncEngineTracks(project, mEngine)) {
+            track->inserts.push_back(removed);
+            return false;
+        }
+        return true;
+    }
+    
+    std::string getName() const override { return "Add Insert Effect"; }
+    
+private:
+    AudioEngine& mEngine;
+    std::string mTrackId;
+    InsertEffect mEffect;
+};
+
+class RemoveInsertEffectCommand : public DescriptiveCommand {
+public:
+    RemoveInsertEffectCommand(AudioEngine& engine, std::string trackId, std::string effectId)
+        : mEngine(engine), mTrackId(trackId), mEffectId(effectId) {}
+        
+    bool execute(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+            return false;
+        }
+        auto it = std::find_if(track->inserts.begin(), track->inserts.end(),
+            [this](const InsertEffect& fx) { return fx.id == mEffectId; });
+        if (it == track->inserts.end()) {
+            mErrorMsg = "Insert effect with ID '" + mEffectId + "' does not exist on track '" + mTrackId + "'.";
+            return false;
+        }
+        mSavedEffect = *it;
+        track->inserts.erase(it);
+        if (!syncEngineTracks(project, mEngine, &mErrorMsg)) {
+            track->inserts.push_back(mSavedEffect);
+            return false;
+        }
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        track->inserts.push_back(mSavedEffect);
+        if (!syncEngineTracks(project, mEngine)) {
+            track->inserts.pop_back();
+            return false;
+        }
+        return true;
+    }
+    
+    std::string getName() const override { return "Remove Insert Effect"; }
+    
+private:
+    AudioEngine& mEngine;
+    std::string mTrackId;
+    std::string mEffectId;
+    InsertEffect mSavedEffect;
+};
+
+class SetTrackInsertsCommand : public DescriptiveCommand {
+public:
+    SetTrackInsertsCommand(AudioEngine& engine, std::string trackId, std::vector<InsertEffect> newInserts)
+        : mEngine(engine), mTrackId(trackId), mNewInserts(std::move(newInserts)) {}
+        
+    bool execute(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+            return false;
+        }
+        int vstCount = 0;
+        for (const auto& fx : mNewInserts) {
+            if (fx.type == EffectType::VstPlugin) {
+                vstCount++;
+            }
+        }
+        if (vstCount > TrackDsp::kMaxPluginsPerTrack) {
+            mErrorMsg = "Cannot set inserts: track exceeds the maximum limit of " + std::to_string(TrackDsp::kMaxPluginsPerTrack) + " VST plugins.";
+            return false;
+        }
+        for (const auto& fx : mNewInserts) {
+            if (fx.type == EffectType::VstPlugin) {
+                if (!mEngine.validatePlugin(fx.pluginName, fx.pluginPath, mErrorMsg)) {
+                    return false;
+                }
+            }
+        }
+        mOldInserts = track->inserts;
+        track->inserts = mNewInserts;
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        track->inserts = mOldInserts;
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+    
+    std::string getName() const override { return "Set Track Inserts"; }
+    
+private:
+    AudioEngine& mEngine;
+    std::string mTrackId;
+    std::vector<InsertEffect> mNewInserts;
+    std::vector<InsertEffect> mOldInserts;
+};
+
+class SetInsertEffectParameterCommand : public DescriptiveCommand {
+public:
+    SetInsertEffectParameterCommand(AudioEngine& engine, std::string trackId, std::string effectId, std::string paramName, float value)
+        : mEngine(engine), mTrackId(trackId), mEffectId(effectId), mParamName(paramName), mNewValue(value) {}
+        
+    bool execute(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+            return false;
+        }
+        auto it = std::find_if(track->inserts.begin(), track->inserts.end(),
+            [this](const InsertEffect& fx) { return fx.id == mEffectId; });
+        if (it == track->inserts.end()) {
+            mErrorMsg = "Insert effect with ID '" + mEffectId + "' does not exist on track '" + mTrackId + "'.";
+            return false;
+        }
+        auto pIt = it->parameters.find(mParamName);
+        mOldValue = (pIt != it->parameters.end()) ? pIt->second : 0.0f;
+        it->parameters[mParamName] = mNewValue;
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+    
+    bool undo(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        auto it = std::find_if(track->inserts.begin(), track->inserts.end(),
+            [this](const InsertEffect& fx) { return fx.id == mEffectId; });
+        if (it == track->inserts.end()) return false;
+        it->parameters[mParamName] = mOldValue;
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+    
+    std::string getName() const override { return "Set Insert Effect Parameter"; }
+    bool affectsMidiNotes() const override { return false; }
+    
+private:
+    AudioEngine& mEngine;
+    std::string mTrackId;
+    std::string mEffectId;
+    std::string mParamName;
+    float mNewValue;
+    float mOldValue{0.0f};
+};
+
+class SetTrackInstrumentCommand : public DescriptiveCommand {
+public:
+    SetTrackInstrumentCommand(std::string trackId, float attack, float decay, float sustain, float release, int waveShape)
+        : mEngine(nullptr), mTrackId(trackId), mAttack(attack), mDecay(decay), mSustain(sustain), mRelease(release), mWaveShape(waveShape), mUsePreset(false), mUsePlugin(false) {}
+
+    SetTrackInstrumentCommand(AudioEngine* engine, std::string trackId, float attack, float decay, float sustain, float release, int waveShape)
+        : mEngine(engine), mTrackId(trackId), mAttack(attack), mDecay(decay), mSustain(sustain), mRelease(release), mWaveShape(waveShape), mUsePreset(false), mUsePlugin(false) {}
+
+    SetTrackInstrumentCommand(AudioEngine* engine, std::string trackId, std::string preset)
+        : mEngine(engine), mTrackId(trackId), mPreset(preset), mUsePreset(true), mUsePlugin(false) {}
+
+    SetTrackInstrumentCommand(AudioEngine* engine, std::string trackId, std::string pluginName, std::string pluginPath)
+        : mEngine(engine), mTrackId(trackId), mPluginName(pluginName), mPluginPath(pluginPath), mUsePreset(false), mUsePlugin(true) {}
+
+    bool execute(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+            return false;
+        }
+        if (track->type != TrackType::Midi && track->type != TrackType::Drummer) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' is not a MIDI or Drummer track.";
+            return false;
+        }
+
+        mOldAttack = track->synthAttack;
+        mOldDecay = track->synthDecay;
+        mOldSustain = track->synthSustain;
+        mOldRelease = track->synthRelease;
+        mOldWaveShape = track->synthWaveShape;
+        mOldInserts = track->inserts;
+
+        if (mUsePreset) {
+            // A preset is looked up by name inside assets/presets. Reject any
+            // name carrying path separators or a parent-directory token, so a
+            // crafted preset name can't read an arbitrary .json off disk via
+            // getChildFile (defect: preset-path traversal).
+            if (mPreset.find("..") != std::string::npos
+                || mPreset.find('/') != std::string::npos
+                || mPreset.find('\\') != std::string::npos) {
+                mErrorMsg = "Security Violation: Invalid preset name '" + mPreset + "'.";
+                return false;
+            }
+            juce::File rootDir = !project.projectFilePath.empty() 
+                ? juce::File(project.projectFilePath).getParentDirectory() 
+                : juce::File::getCurrentWorkingDirectory();
+            juce::File presetDir = rootDir.getChildFile("assets").getChildFile("presets");
+            if (!presetDir.exists()) {
+                presetDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory().getChildFile("assets").getChildFile("presets");
+            }
+
+            juce::File presetFile = presetDir.getChildFile(mPreset + ".json");
+            if (!presetFile.existsAsFile()) {
+                juce::String underscoreName = juce::String(mPreset).replaceCharacter(' ', '_');
+                presetFile = presetDir.getChildFile(underscoreName + ".json");
+            }
+            if (!presetFile.existsAsFile()) {
+                juce::String lowerName = juce::String(mPreset).toLowerCase();
+                presetFile = presetDir.getChildFile(lowerName + ".json");
+                if (!presetFile.existsAsFile()) {
+                    lowerName = lowerName.replaceCharacter(' ', '_');
+                    presetFile = presetDir.getChildFile(lowerName + ".json");
+                }
+            }
+
+            if (!presetFile.existsAsFile()) {
+                mErrorMsg = "Preset '" + mPreset + "' not found in assets/presets/.";
+                return false;
+            }
+
+            juce::var parsedJson = juce::JSON::parse(presetFile);
+            if (parsedJson.isVoid()) {
+                mErrorMsg = "Failed to parse preset JSON file: '" + presetFile.getFullPathName().toStdString() + "'.";
+                return false;
+            }
+            auto* obj = parsedJson.getDynamicObject();
+            if (!obj) {
+                mErrorMsg = "Preset JSON is not a valid object: '" + presetFile.getFullPathName().toStdString() + "'.";
+                return false;
+            }
+
+            std::string type = obj->getProperty("type").toString().toStdString();
+            if (type == "synth") {
+                // Clear VST instruments
+                track->inserts.erase(
+                    std::remove_if(track->inserts.begin(), track->inserts.end(),
+                        [](const InsertEffect& fx) {
+                            return fx.type == EffectType::VstPlugin && fx.isInstrument;
+                        }),
+                    track->inserts.end()
+                );
+                
+                track->synthAttack = obj->hasProperty("attack") ? static_cast<float>(obj->getProperty("attack")) : 0.004f;
+                track->synthDecay = obj->hasProperty("decay") ? static_cast<float>(obj->getProperty("decay")) : 0.1f;
+                track->synthSustain = obj->hasProperty("sustain") ? static_cast<float>(obj->getProperty("sustain")) : 0.65f;
+                track->synthRelease = obj->hasProperty("release") ? static_cast<float>(obj->getProperty("release")) : 0.15f;
+                
+                int ws = 0;
+                if (obj->hasProperty("wave_shape")) {
+                    ws = static_cast<int>(obj->getProperty("wave_shape"));
+                } else if (obj->hasProperty("waveShape")) {
+                    ws = static_cast<int>(obj->getProperty("waveShape"));
+                }
+                track->synthWaveShape = ws;
+            } else if (type == "vst") {
+                InsertEffect fx;
+                fx.type = EffectType::VstPlugin;
+                fx.pluginName = obj->getProperty("plugin_name").toString().toStdString();
+                fx.pluginPath = obj->getProperty("plugin_path").toString().toStdString();
+                if (mEngine != nullptr) {
+                    if (!mEngine->validatePlugin(fx.pluginName, fx.pluginPath, mErrorMsg)) {
+                        return false;
+                    }
+                }
+                fx.id = "inst_" + std::to_string(project.nextInsertId++);
+                fx.isInstrument = true;
+                fx.stateBase64 = obj->getProperty("state_base64").toString().toStdString();
+
+                if (obj->hasProperty("parameters")) {
+                    auto paramsVar = obj->getProperty("parameters");
+                    if (auto* pObj = paramsVar.getDynamicObject()) {
+                        for (const auto& prop : pObj->getProperties()) {
+                            fx.parameters[prop.name.toString().toStdString()] = static_cast<float>(prop.value);
+                        }
+                    }
+                }
+
+                // Clear existing VST instruments only after validation succeeds
+                track->inserts.erase(
+                    std::remove_if(track->inserts.begin(), track->inserts.end(),
+                        [](const InsertEffect& fx) {
+                            return fx.type == EffectType::VstPlugin && fx.isInstrument;
+                        }),
+                    track->inserts.end()
+                );
+
+                // Place the instrument insert at the beginning of inserts list
+                track->inserts.insert(track->inserts.begin(), fx);
+            } else {
+                mErrorMsg = "Unknown preset type '" + type + "' in preset file.";
+                return false;
+            }
+        } else if (mUsePlugin) {
+            InsertEffect fx;
+            fx.type = EffectType::VstPlugin;
+            fx.pluginName = mPluginName;
+            fx.pluginPath = mPluginPath;
+            if (mEngine != nullptr) {
+                if (!mEngine->validatePlugin(fx.pluginName, fx.pluginPath, mErrorMsg)) {
+                    return false;
+                }
+            }
+            fx.id = "inst_" + std::to_string(project.nextInsertId++);
+            fx.isInstrument = true;
+            fx.stateBase64 = "";
+
+            // Clear existing VST instruments only after validation succeeds
+            track->inserts.erase(
+                std::remove_if(track->inserts.begin(), track->inserts.end(),
+                    [](const InsertEffect& fx) {
+                        return fx.type == EffectType::VstPlugin && fx.isInstrument;
+                    }),
+                track->inserts.end()
+            );
+
+            track->inserts.insert(track->inserts.begin(), fx);
+        } else {
+            // Apply raw parameters and clear instrument plugins
+            track->inserts.erase(
+                std::remove_if(track->inserts.begin(), track->inserts.end(),
+                    [](const InsertEffect& fx) {
+                        return fx.type == EffectType::VstPlugin && fx.isInstrument;
+                    }),
+                track->inserts.end()
+            );
+
+            track->synthAttack = mAttack;
+            track->synthDecay = mDecay;
+            track->synthSustain = mSustain;
+            track->synthRelease = mRelease;
+            track->synthWaveShape = mWaveShape;
+        }
+
+        if (mEngine != nullptr) {
+            syncEngineTracks(project, *mEngine);
+        }
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) return false;
+
+        track->synthAttack = mOldAttack;
+        track->synthDecay = mOldDecay;
+        track->synthSustain = mOldSustain;
+        track->synthRelease = mOldRelease;
+        track->synthWaveShape = mOldWaveShape;
+        track->inserts = mOldInserts;
+
+        if (mEngine != nullptr) {
+            syncEngineTracks(project, *mEngine);
+        }
+        return true;
+    }
+
+    std::string getName() const override { return "Set Track Instrument"; }
+
+private:
+    AudioEngine* mEngine{nullptr};
+    std::string mTrackId;
+    float mAttack{0.1f}, mDecay{0.1f}, mSustain{0.8f}, mRelease{0.3f};
+    int mWaveShape{0};
+    std::string mPreset;
+    std::string mPluginName;
+    std::string mPluginPath;
+    bool mUsePreset{false};
+    bool mUsePlugin{false};
+
+    float mOldAttack{0.1f}, mOldDecay{0.1f}, mOldSustain{0.8f}, mOldRelease{0.3f};
+    int mOldWaveShape{0};
+    std::vector<InsertEffect> mOldInserts;
+};
+
+class ImportFileCompositeCommand : public Command {
+public:
+    ImportFileCompositeCommand(std::string filePath, double startBeat, std::string targetTrackId, bool isMidi, std::string trackName)
+        : mFilePath(filePath), mStartBeat(startBeat), mTargetTrackId(targetTrackId), mIsMidi(isMidi), mTrackName(trackName) {}
+
+    bool execute(ProjectState& project) override {
+        mCreatedTrack = false;
+        mCreatedRegionId = "";
+        
+        std::string trackId = mTargetTrackId;
+        if (trackId.empty()) {
+            auto addCmd = std::make_unique<AddTrackCommand>("", mTrackName, mIsMidi ? TrackType::Midi : TrackType::Audio);
+            if (!addCmd->execute(project)) {
+                mErrorMsg = addCmd->getErrorMessage();
+                return false;
+            }
+            trackId = addCmd->getCreatedId();
+            mCreatedTrackCmd = std::move(addCmd);
+            mCreatedTrack = true;
+        }
+        
+        std::unique_ptr<Command> importCmd;
+        if (mIsMidi) {
+            importCmd = std::make_unique<ImportMidiFileCommand>(trackId, mFilePath, mStartBeat, "");
+        } else {
+            importCmd = std::make_unique<ImportAudioFileCommand>(trackId, mFilePath, mStartBeat, "");
+        }
+        
+        if (!importCmd->execute(project)) {
+            mErrorMsg = importCmd->getErrorMessage();
+            if (mCreatedTrack && mCreatedTrackCmd) {
+                mCreatedTrackCmd->undo(project);
+            }
+            return false;
+        }
+        
+        mCreatedRegionId = importCmd->getCreatedId();
+        mImportCmd = std::move(importCmd);
+        mResolvedTrackId = trackId;
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        if (mImportCmd) {
+            mImportCmd->undo(project);
+        }
+        if (mCreatedTrack && mCreatedTrackCmd) {
+            mCreatedTrackCmd->undo(project);
+        }
+        return true;
+    }
+
+    std::string getName() const override { return mIsMidi ? "Import MIDI File" : "Import Audio File"; }
+    std::string getErrorMessage() const override { return mErrorMsg; }
+    std::string getCreatedId() const override { return mCreatedRegionId; }
+    std::string getResolvedTrackId() const { return mResolvedTrackId; }
+
+private:
+    std::string mFilePath;
+    double mStartBeat;
+    std::string mTargetTrackId;
+    bool mIsMidi;
+    std::string mTrackName;
+    std::string mErrorMsg;
+    
+    bool mCreatedTrack{false};
+    std::unique_ptr<Command> mCreatedTrackCmd;
+    std::unique_ptr<Command> mImportCmd;
+    std::string mCreatedRegionId;
+    std::string mResolvedTrackId;
+};
+
+class NewProjectCommand : public Command {
+public:
+    bool execute(ProjectState& project) override {
+        mOldProject = project;
+        std::string sandboxRoot = project.sandboxProjectRoot;
+        project = ProjectState{};
+        project.sandboxProjectRoot = sandboxRoot;
+        return true;
+    }
+    bool undo(ProjectState& project) override {
+        project = mOldProject;
+        return true;
+    }
+    std::string getName() const override { return "New Project"; }
+
+private:
+    ProjectState mOldProject;
+};
+
+class SaveProjectCommand : public DescriptiveCommand {
+public:
+    explicit SaveProjectCommand(std::string path) : mPath(path) {}
+    
+    bool execute(ProjectState& project) override {
+        juce::File file{juce::String(mPath)};
+        // Never follow a pre-planted symlink at the output path: doing so would
+        // let the delete/overwrite land on an arbitrary file outside the folder
+        // (defect S3 / SEC4). Mirrors the guard on the recording path.
+        if (file.isSymbolicLink()) {
+            mErrorMsg = "Security Violation (S3): Project output path is a symbolic link. Save aborted.";
+            return false;
+        }
+
+        juce::File tmpFile = file.getParentDirectory().getChildFile(file.getFileName() + ".tmp");
+        if (tmpFile.isSymbolicLink()) {
+            mErrorMsg = "Security Violation (S3): Temp project file path is a symbolic link. Save aborted.";
+            return false;
+        }
+        if (tmpFile.existsAsFile()) {
+            tmpFile.deleteFile();
+        }
+
+        {
+            std::unique_ptr<juce::FileOutputStream> out(tmpFile.createOutputStream());
+            if (!out || !out->openedOk()) {
+                mErrorMsg = "Failed to create or open output stream for temp project file: '" + tmpFile.getFullPathName().toStdString() + "'.";
+                return false;
+            }
+            std::string json = serializeProject(project, 0.0, false);
+            if (!out->writeString(juce::String(json))) {
+                mErrorMsg = "Failed to write json data to temp project file.";
+                tmpFile.deleteFile();
+                return false;
+            }
+            out->flush();
+        }
+
+        if (file.existsAsFile()) {
+            // Safety net: keep a timestamped backup in .backups/
+            createBackup(file);
+            file.deleteFile(); // Delete the original file right before moving to ensure moveFileTo succeeds on Windows
+        }
+
+        if (!tmpFile.moveFileTo(file)) {
+            mErrorMsg = "Failed to replace project file with saved temp file.";
+            return false;
+        }
+        return true;
+    }
+    
+    bool undo(ProjectState&) override { return true; }
+    std::string getName() const override { return "Save Project"; }
+    bool affectsMidiNotes() const override { return false; }
+    bool affectsTracks() const override { return false; }
+
+private:
+    std::string mPath;
+};
+
+class LoadProjectCommand : public DescriptiveCommand {
+public:
+    explicit LoadProjectCommand(std::string path, AudioEngine* engine = nullptr) 
+        : mPath(path), mEngine(engine) {}
+    
+    bool execute(ProjectState& project) override {
+        juce::File file{juce::String(mPath)};
+        if (!file.existsAsFile()) {
+            mErrorMsg = "Project file does not exist: '" + mPath + "'.";
+            return false;
+        }
+        std::unique_ptr<juce::FileInputStream> in(file.createInputStream());
+        if (in && in->openedOk()) {
+            std::string json = in->readEntireStreamAsString().toStdString();
+            ProjectState tempProject;
+            bool success = deserializeProject(json, tempProject);
+            if (!success) {
+                mErrorMsg = "Failed to parse project JSON or schema mismatch for file: '" + mPath + "'.";
+                return false;
+            }
+            
+            // Set project runtime paths first so path validation below anchors correctly (S-4)
+            tempProject.projectFilePath = mPath;
+            tempProject.sandboxProjectRoot = project.sandboxProjectRoot;
+            
+            // Validate and clean each audio region file reference
+            for (auto& track : tempProject.tracks) {
+                if (track.type == TrackType::Audio) {
+                    for (auto& r : track.regions) {
+                        if (r.type == RegionType::Audio) {
+                            juce::File resolved;
+                            if (!isPathSafe(r.fileReference, tempProject, resolved, false)) {
+                                mErrorMsg = "Security Violation (SEC2): Path is outside project root or unsafe: '" + r.fileReference + "'.";
+                                return false;
+                            }
+                            r.fileReference = resolved.getFullPathName().toStdString();
+                        }
+                    }
+                }
+            }
+
+            // Validate VST3 plugins if engine is provided
+            if (mEngine != nullptr) {
+                for (const auto& track : tempProject.tracks) {
+                    for (const auto& fx : track.inserts) {
+                        if (fx.type == EffectType::VstPlugin) {
+                            if (!mEngine->validatePlugin(fx.pluginName, fx.pluginPath, mErrorMsg)) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+            
+            project = std::move(tempProject);
+            return true;
+        }
+        mErrorMsg = "Failed to open input stream for project file: '" + mPath + "'.";
+        return false;
+    }
+    
+    bool undo(ProjectState&) override { return true; }
+    std::string getName() const override { return "Load Project"; }
+    bool shouldClearUndoHistory() const override { return true; }
+    
+private:
+    std::string mPath;
+    AudioEngine* mEngine;
+};
+
+class RenderToFileCommand : public DescriptiveCommand {
+public:
+    RenderToFileCommand(std::string filePath, double startBeat, double endBeat, int sampleRate, int bitDepth)
+        : mFilePath(filePath), mStartBeat(startBeat), mEndBeat(endBeat), mSampleRate(sampleRate), mBitDepth(bitDepth) {}
+
+    bool execute(ProjectState& project) override {
+        // F15: Clamp sample rate and bit depth to standard sets, and cap render duration/beats
+        if (mSampleRate != 22050 && mSampleRate != 32000 && mSampleRate != 44100 &&
+            mSampleRate != 48000 && mSampleRate != 88200 && mSampleRate != 96000 &&
+            mSampleRate != 176400 && mSampleRate != 192000) {
+            mSampleRate = 44100;
+        }
+        if (mBitDepth != 16 && mBitDepth != 24 && mBitDepth != 32) {
+            mBitDepth = 16;
+        }
+        double bpm = project.bpm;
+        if (bpm <= 0.0) bpm = 120.0;
+        double durationSeconds = (mEndBeat - mStartBeat) * (60.0 / bpm);
+        if (durationSeconds > 1200.0) {
+            mErrorMsg = "Render duration (" + std::to_string(durationSeconds) + "s) exceeds the maximum allowed limit of 1200s.";
+            return false;
+        }
+        if ((mEndBeat - mStartBeat) > 4000.0) {
+            mErrorMsg = "Render length (" + std::to_string(mEndBeat - mStartBeat) + " beats) exceeds the maximum allowed limit of 4000 beats.";
+            return false;
+        }
+
+        if (mStartBeat >= mEndBeat) {
+            mErrorMsg = "Render start beat (" + std::to_string(mStartBeat) + ") must be less than end beat (" + std::to_string(mEndBeat) + ").";
+            return false;
+        }
+        juce::File file(mFilePath);
+        // Never follow a pre-planted symlink at the render target (defect S3 /
+        // SEC4); mirrors the recording-path and save-path guards.
+        if (file.isSymbolicLink()) {
+            mErrorMsg = "Security Violation (S3): Render output path is a symbolic link. Render aborted.";
+            return false;
+        }
+        if (file.existsAsFile()) {
+            createBackup(file);
+            file.deleteFile();
+        }
+        std::unique_ptr<juce::FileOutputStream> out(file.createOutputStream());
+        if (!out) {
+            mErrorMsg = "Failed to create or open output file stream: '" + mFilePath + "'.";
+            return false;
+        }
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> writer(
+            wav.createWriterFor(out.release(), mSampleRate, 2, mBitDepth, {}, 0)
+        );
+        if (!writer) {
+            mErrorMsg = "Failed to initialize WAV writer for file: '" + mFilePath + "'.";
+            return false;
+        }
+        AudioEngine offlineEngine;
+        int blockSize = 512;
+        offlineEngine.prepareToPlay(mSampleRate, blockSize);
+        offlineEngine.setBpm(project.bpm);
+        offlineEngine.setMasterVolumeDb(project.masterVolumeDb);
+        offlineEngine.setPlayheadBeats(mStartBeat);
+        offlineEngine.setPlaying(true);
+        syncEngineTracks(project, offlineEngine);
+        syncEngineMidiNotes(project, offlineEngine);
+        offlineEngine.setTestOscillatorFrequency(0.0f);
+        juce::AudioBuffer<float> inputBuffer(2, blockSize);
+        inputBuffer.clear();
+        juce::AudioBuffer<float> buffer(2, blockSize);
+        juce::MidiBuffer midiMessages;
+        double currentBeat = mStartBeat;
+        while (currentBeat < mEndBeat) {
+            offlineEngine.processBlock(inputBuffer, buffer, midiMessages);
+            if (!writer->writeFromAudioSampleBuffer(buffer, 0, blockSize)) {
+                mErrorMsg = "Failed to write audio data to file: '" + mFilePath + "'.";
+                return false;
+            }
+            currentBeat = offlineEngine.getPlayheadBeats();
+        }
+        return true;
+    }
+
+    bool undo(ProjectState&) override { return true; }
+    std::string getName() const override { return "Render to File"; }
+
+private:
+    std::string mFilePath;
+    double mStartBeat{0.0}, mEndBeat{4.0};
+    int mSampleRate{44100}, mBitDepth{16};
+};
+
+class ExportMidiFileCommand : public DescriptiveCommand {
+public:
+    ExportMidiFileCommand(std::string filePath)
+        : mFilePath(filePath) {}
+
+    bool execute(ProjectState& project) override {
+        juce::File file(mFilePath);
+        if (file.isSymbolicLink()) {
+            mErrorMsg = "Security Violation (S3): Export output path is a symbolic link. Export aborted.";
+            return false;
+        }
+        if (file.existsAsFile()) {
+            createBackup(file);
+            file.deleteFile();
+        }
+        
+        std::unique_ptr<juce::FileOutputStream> out(file.createOutputStream());
+        if (!out || !out->openedOk()) {
+            mErrorMsg = "Failed to create or open output file stream: '" + mFilePath + "'.";
+            return false;
+        }
+        
+        juce::MidiFile mf;
+        mf.setTicksPerQuarterNote(960);
+        
+        // Track 0 is the tempo / time signature track
+        juce::MidiMessageSequence tempoTrack;
+        tempoTrack.addEvent(juce::MidiMessage::tempoMetaEvent(60000000.0 / project.bpm), 0.0);
+        tempoTrack.addEvent(juce::MidiMessage::timeSignatureMetaEvent(project.timeSignatureNumerator, project.timeSignatureDenominator), 0.0);
+        mf.addTrack(tempoTrack);
+        
+        for (const auto& track : project.tracks) {
+            if (track.type != TrackType::Midi && track.type != TrackType::Drummer) {
+                continue;
+            }
+            
+            juce::MidiMessageSequence trackSeq;
+            trackSeq.addEvent(juce::MidiMessage::textMetaEvent(3, track.name), 0.0);
+            
+            // Map the track index/MIDI channel (e.g. channel 1)
+            int midiChannel = 1;
+            
+            for (const auto& region : track.regions) {
+                double regionStart = region.startBeat;
+                for (const auto& note : region.midiNotes) {
+                    double noteStartProject = regionStart + note.startBeat;
+                    double noteEndProject = noteStartProject + note.lengthBeats;
+                    
+                    juce::uint8 velocityByte = static_cast<juce::uint8>(juce::jlimit(0, 127, static_cast<int>(note.velocity * 127.0f)));
+                    
+                    auto noteOn = juce::MidiMessage::noteOn(midiChannel, note.pitch, velocityByte);
+                    noteOn.setTimeStamp(noteStartProject * 960.0);
+                    trackSeq.addEvent(noteOn);
+                    
+                    auto noteOff = juce::MidiMessage::noteOff(midiChannel, note.pitch);
+                    noteOff.setTimeStamp(noteEndProject * 960.0);
+                    trackSeq.addEvent(noteOff);
+                }
+                for (const auto& evt : region.controllerEvents) {
+                    double evtTimeProject = regionStart + evt.beat;
+                    if (evt.type == 0) { // CC
+                        auto msg = juce::MidiMessage::controllerEvent(midiChannel, evt.num, static_cast<int>(evt.value));
+                        msg.setTimeStamp(evtTimeProject * 960.0);
+                        trackSeq.addEvent(msg);
+                    } else if (evt.type == 1) { // PitchBend
+                        int pbVal = static_cast<int>((evt.value + 1.0f) * 8191.5f);
+                        pbVal = std::clamp(pbVal, 0, 16383);
+                        auto msg = juce::MidiMessage::pitchWheel(midiChannel, pbVal);
+                        msg.setTimeStamp(evtTimeProject * 960.0);
+                        trackSeq.addEvent(msg);
+                    }
+                }
+            }
+            
+            trackSeq.updateMatchedPairs();
+            mf.addTrack(trackSeq);
+        }
+        
+        if (!mf.writeTo(*out)) {
+            mErrorMsg = "Failed to write MIDI data to file: '" + mFilePath + "'.";
+            return false;
+        }
+        
+        return true;
+    }
+
+    bool undo(ProjectState&) override { return true; }
+    std::string getName() const override { return "Export MIDI File"; }
+
+private:
+    std::string mFilePath;
+};
+
+class SetProjectKeyCommand : public Command {
+public:
+    SetProjectKeyCommand(std::string keyRoot, std::string keyScale)
+        : mNewRoot(keyRoot), mNewScale(keyScale) {}
+
+    bool execute(ProjectState& project) override {
+        mOldRoot = project.keyRoot;
+        mOldScale = project.keyScale;
+        project.keyRoot = mNewRoot;
+        project.keyScale = mNewScale;
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        project.keyRoot = mOldRoot;
+        project.keyScale = mOldScale;
+        return true;
+    }
+
+    std::string getName() const override { return "Set Project Key"; }
+    bool affectsMidiNotes() const override { return false; }
+    bool affectsTracks() const override { return false; }
+
+private:
+    std::string mNewRoot;
+    std::string mNewScale;
+    std::string mOldRoot{"C"};
+    std::string mOldScale{"major"};
+};
+
+class ExportMusicXmlCommand : public DescriptiveCommand {
+public:
+    ExportMusicXmlCommand(std::string filePath, std::string trackId = "")
+        : mFilePath(filePath), mTrackId(trackId) {}
+
+    static std::string generateMusicXml(const ProjectState& project, const std::string& trackId, std::string& errorMsg) {
+        std::vector<const Track*> tracksToExport;
+        if (!trackId.empty()) {
+            const Track* matchedTrack = nullptr;
+            for (const auto& t : project.tracks) {
+                if (t.id == trackId) {
+                    matchedTrack = &t;
+                    break;
+                }
+            }
+            if (!matchedTrack) {
+                errorMsg = "Track with ID '" + trackId + "' does not exist.";
+                return "";
+            }
+            if (matchedTrack->type != TrackType::Midi && matchedTrack->type != TrackType::Drummer) {
+                errorMsg = "Track with ID '" + trackId + "' is not a MIDI or Drummer track.";
+                return "";
+            }
+            tracksToExport.push_back(matchedTrack);
+        } else {
+            for (const auto& t : project.tracks) {
+                if (t.type == TrackType::Midi || t.type == TrackType::Drummer) {
+                    tracksToExport.push_back(&t);
+                }
+            }
+        }
+
+        if (tracksToExport.empty()) {
+            errorMsg = "No MIDI or Drummer tracks found to export.";
+            return "";
+        }
+
+        std::unique_ptr<juce::XmlElement> score = std::make_unique<juce::XmlElement>("score-partwise");
+        score->setAttribute("version", "4.0");
+
+        juce::XmlElement* partList = score->createNewChildElement("part-list");
+        for (const auto* t : tracksToExport) {
+            juce::XmlElement* scorePart = partList->createNewChildElement("score-part");
+            scorePart->setAttribute("id", "P" + t->id);
+            juce::XmlElement* partName = scorePart->createNewChildElement("part-name");
+            partName->addTextElement(t->name);
+            
+            juce::String nameStr(t->name);
+            if (nameStr.startsWith("MIDI Track") || nameStr.startsWith("Audio Track") || 
+                nameStr.startsWith("Drummer Track") || nameStr.startsWith("Track") || nameStr.isEmpty()) {
+                partName->setAttribute("print-object", "no");
+            }
+        }
+
+        double denom = project.timeSignatureDenominator;
+        if (denom <= 0.0) denom = 4.0;
+        double beatsPerMeasure = project.timeSignatureNumerator * (4.0 / denom);
+        if (beatsPerMeasure <= 0.0) beatsPerMeasure = 4.0;
+
+        double maxEndBeat = 4.0;
+        for (const auto* t : tracksToExport) {
+            for (const auto& region : t->regions) {
+                for (const auto& note : region.midiNotes) {
+                    double end = region.startBeat + note.startBeat + note.lengthBeats;
+                    if (end > maxEndBeat) maxEndBeat = end;
+                }
+            }
+        }
+
+        double totalBeats = quantizeToGrid(maxEndBeat, beatsPerMeasure);
+        if (totalBeats < maxEndBeat) {
+            totalBeats += beatsPerMeasure;
+        }
+        
+        // Hard cap at 4000 measures to prevent infinite loop / memory exhaustion
+        const double maxAllowedBeats = 4000.0 * beatsPerMeasure;
+        if (totalBeats > maxAllowedBeats) {
+            totalBeats = maxAllowedBeats;
+        }
+
+        int fifths = getFifthsForKey(project.keyRoot, project.keyScale);
+
+        for (const auto* t : tracksToExport) {
+            juce::XmlElement* part = score->createNewChildElement("part");
+            part->setAttribute("id", "P" + t->id);
+
+            double pitchSum = 0.0;
+            int noteCount = 0;
+            for (const auto& region : t->regions) {
+                for (const auto& note : region.midiNotes) {
+                    pitchSum += note.pitch;
+                    noteCount++;
+                }
+            }
+            bool isBass = (noteCount > 0 && (pitchSum / noteCount) < 57.0);
+
+            struct LocalNote {
+                int pitch;
+                double start;
+                double end;
+                bool tieStart;
+                bool tieStop;
+            };
+
+            int measureNumber = 1;
+            double mStart = 0.0;
+            while (mStart < totalBeats && measureNumber <= 4000) {
+                double mEnd = mStart + beatsPerMeasure;
+                juce::XmlElement* measure = part->createNewChildElement("measure");
+                measure->setAttribute("number", std::to_string(measureNumber));
+
+                if (measureNumber == 1) {
+                    juce::XmlElement* attrs = measure->createNewChildElement("attributes");
+                    attrs->createNewChildElement("divisions")->addTextElement("24");
+
+                    juce::XmlElement* key = attrs->createNewChildElement("key");
+                    key->createNewChildElement("fifths")->addTextElement(std::to_string(fifths));
+                    key->createNewChildElement("mode")->addTextElement(project.keyScale);
+
+                    juce::XmlElement* time = attrs->createNewChildElement("time");
+                    time->createNewChildElement("beats")->addTextElement(std::to_string(project.timeSignatureNumerator));
+                    time->createNewChildElement("beat-type")->addTextElement(std::to_string(project.timeSignatureDenominator));
+
+                    juce::XmlElement* clef = attrs->createNewChildElement("clef");
+                    if (isBass) {
+                        clef->createNewChildElement("sign")->addTextElement("F");
+                        clef->createNewChildElement("line")->addTextElement("4");
+                    } else {
+                        clef->createNewChildElement("sign")->addTextElement("G");
+                        clef->createNewChildElement("line")->addTextElement("2");
+                    }
+                }
+
+                std::vector<LocalNote> localNotes;
+                for (const auto& region : t->regions) {
+                    for (const auto& note : region.midiNotes) {
+                        double noteStart = region.startBeat + note.startBeat;
+                        double noteEnd = noteStart + note.lengthBeats;
+
+                        double qStart = quantizeToGrid(noteStart, 0.25);
+                        double qEnd = quantizeToGrid(noteEnd, 0.25);
+                        if (qEnd <= qStart) qEnd = qStart + 0.25;
+
+                        if (qEnd > mStart && qStart < mEnd) {
+                            LocalNote ln;
+                            ln.pitch = note.pitch;
+                            ln.start = std::max(qStart - mStart, 0.0);
+                            ln.end = std::min(qEnd - mStart, beatsPerMeasure);
+                            ln.tieStop = (qStart < mStart);
+                            ln.tieStart = (qEnd > mEnd);
+                            localNotes.push_back(ln);
+                        }
+                    }
+                }
+
+                std::sort(localNotes.begin(), localNotes.end(), [](const LocalNote& a, const LocalNote& b) {
+                    if (a.start != b.start) return a.start < b.start;
+                    return a.pitch > b.pitch;
+                });
+
+                std::vector<double> uniqueStarts;
+                for (const auto& ln : localNotes) {
+                    if (uniqueStarts.empty() || uniqueStarts.back() != ln.start) {
+                        uniqueStarts.push_back(ln.start);
+                    }
+                }
+
+                double localLastEnd = 0.0;
+                for (size_t i = 0; i < uniqueStarts.size(); ++i) {
+                    double currStart = uniqueStarts[i];
+
+                    std::vector<LocalNote> group;
+                    double shortestEnd = 999999.0;
+                    for (const auto& ln : localNotes) {
+                        if (ln.start == currStart) {
+                            group.push_back(ln);
+                            if (ln.end < shortestEnd) shortestEnd = ln.end;
+                        }
+                    }
+
+                    double nextStart = (i + 1 < uniqueStarts.size()) ? uniqueStarts[i + 1] : beatsPerMeasure;
+                    double chordDur = std::min(shortestEnd - currStart, nextStart - currStart);
+                    if (chordDur < 0.25) chordDur = 0.25;
+                    if (currStart + chordDur > beatsPerMeasure) chordDur = beatsPerMeasure - currStart;
+
+                    if (currStart > localLastEnd) {
+                        double restDur = currStart - localLastEnd;
+                        int restDivs = static_cast<int>(std::round(restDur * 24.0));
+                        if (restDivs > 0) {
+                            juce::XmlElement* noteNode = measure->createNewChildElement("note");
+                            noteNode->createNewChildElement("rest");
+                            noteNode->createNewChildElement("duration")->addTextElement(std::to_string(restDivs));
+                            noteNode->createNewChildElement("type")->addTextElement(getNoteType(restDivs));
+                            if (restDivs == 9 || restDivs == 18 || restDivs == 36 || restDivs == 72 || restDivs == 144) {
+                                noteNode->createNewChildElement("dot");
+                            }
+                        }
+                    }
+
+                    int chordDivs = static_cast<int>(std::round(chordDur * 24.0));
+                    for (size_t g = 0; g < group.size(); ++g) {
+                        const auto& ln = group[g];
+                        juce::XmlElement* noteNode = measure->createNewChildElement("note");
+                        if (g > 0) {
+                            noteNode->createNewChildElement("chord");
+                        }
+
+                        juce::XmlElement* pitchNode = noteNode->createNewChildElement("pitch");
+                        std::string step;
+                        int alter = 0;
+                        int octave = 0;
+                        getPitchSpelling(ln.pitch, fifths, step, alter, octave);
+
+                        pitchNode->createNewChildElement("step")->addTextElement(step);
+                        if (alter != 0) {
+                            pitchNode->createNewChildElement("alter")->addTextElement(std::to_string(alter));
+                        }
+                        pitchNode->createNewChildElement("octave")->addTextElement(std::to_string(octave));
+
+                        noteNode->createNewChildElement("duration")->addTextElement(std::to_string(chordDivs));
+                        noteNode->createNewChildElement("voice")->addTextElement("1");
+                        noteNode->createNewChildElement("type")->addTextElement(getNoteType(chordDivs));
+                        if (chordDivs == 9 || chordDivs == 18 || chordDivs == 36 || chordDivs == 72 || chordDivs == 144) {
+                            noteNode->createNewChildElement("dot");
+                        }
+
+                        if (ln.tieStop) {
+                            juce::XmlElement* tie = noteNode->createNewChildElement("tie");
+                            tie->setAttribute("type", "stop");
+                        }
+                        if (ln.tieStart) {
+                            juce::XmlElement* tie = noteNode->createNewChildElement("tie");
+                            tie->setAttribute("type", "start");
+                        }
+
+                        if (ln.tieStop || ln.tieStart) {
+                            juce::XmlElement* notations = noteNode->createNewChildElement("notations");
+                            if (ln.tieStop) {
+                                juce::XmlElement* tied = notations->createNewChildElement("tied");
+                                tied->setAttribute("type", "stop");
+                            }
+                            if (ln.tieStart) {
+                                juce::XmlElement* tied = notations->createNewChildElement("tied");
+                                tied->setAttribute("type", "start");
+                            }
+                        }
+                    }
+
+                    localLastEnd = currStart + chordDur;
+                }
+
+                if (localLastEnd < beatsPerMeasure) {
+                    double restDur = beatsPerMeasure - localLastEnd;
+                    int restDivs = static_cast<int>(std::round(restDur * 24.0));
+                    if (restDivs > 0) {
+                        juce::XmlElement* noteNode = measure->createNewChildElement("note");
+                        noteNode->createNewChildElement("rest");
+                        noteNode->createNewChildElement("duration")->addTextElement(std::to_string(restDivs));
+                        noteNode->createNewChildElement("type")->addTextElement(getNoteType(restDivs));
+                        if (restDivs == 9 || restDivs == 18 || restDivs == 36 || restDivs == 72 || restDivs == 144) {
+                            noteNode->createNewChildElement("dot");
+                        }
+                    }
+                }
+
+                mStart = mEnd;
+                measureNumber++;
+            }
+        }
+
+        std::string xmlHeader = R"(<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE score-partwise PUBLIC
+    "-//Recordare//DTD MusicXML 4.0 Partwise//EN"
+    "http://www.musicxml.org/dtds/partwise.dtd">
+)";
+        std::string xmlBody = score->toString().toStdString();
+        return xmlHeader + xmlBody;
+    }
+
+    bool execute(ProjectState& project) override {
+        juce::File file(mFilePath);
+        if (file.isSymbolicLink()) {
+            mErrorMsg = "Security Violation (S3): Export output path is a symbolic link. Export aborted.";
+            return false;
+        }
+        if (file.existsAsFile()) {
+            createBackup(file);
+            file.deleteFile();
+        }
+
+        std::unique_ptr<juce::FileOutputStream> out(file.createOutputStream());
+        if (!out || !out->openedOk()) {
+            mErrorMsg = "Failed to create or open output file stream: '" + mFilePath + "'.";
+            return false;
+        }
+
+        std::string xml = generateMusicXml(project, mTrackId, mErrorMsg);
+        if (xml.empty()) {
+            return false;
+        }
+
+        out->writeString(xml);
+        return true;
+    }
+
+    bool undo(ProjectState&) override { return true; }
+    std::string getName() const override { return "Export MusicXML File"; }
+
+private:
+    std::string mFilePath;
+    std::string mTrackId;
+};
+
+// ==========================================
+// 8. AUTOMATION COMMANDS
+// ==========================================
+
+class AddAutomationPointCommand : public DescriptiveCommand {
+public:
+    AddAutomationPointCommand(std::string trackId, std::string parameterId, double beat, float value, std::string id = "")
+        : mTrackId(trackId), mParameterId(parameterId), mBeat(beat), mValue(value), mId(id) {}
+
+    bool execute(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+            return false;
+        }
+
+        // If ID is empty, auto-generate one
+        if (mId.empty()) {
+            mId = "ap_" + std::to_string(project.nextAutomationPointId++);
+        } else {
+            updateNextAutomationPointIdFromId(project, mId);
+        }
+
+        // Find or create lane
+        AutomationLane* targetLane = nullptr;
+        for (auto& lane : track->automationLanes) {
+            if (lane.parameterId == mParameterId) {
+                targetLane = &lane;
+                break;
+            }
+        }
+        if (!targetLane) {
+            track->automationLanes.push_back({mParameterId, {}});
+            targetLane = &track->automationLanes.back();
+            mCreatedLane = true;
+        } else {
+            mCreatedLane = false;
+        }
+
+        // Check if ID already exists in this lane
+        for (const auto& pt : targetLane->points) {
+            if (pt.id == mId) {
+                mErrorMsg = "Automation point with ID '" + mId + "' already exists.";
+                // Revert generator state if we auto-created
+                if (mId.rfind("ap_", 0) == 0) {
+                    try {
+                        int num = std::stoi(mId.substr(3));
+                        if (project.nextAutomationPointId == num + 1) {
+                            project.nextAutomationPointId--;
+                        }
+                    } catch(...) {}
+                }
+                return false;
+            }
+        }
+
+        // Insert point and sort points by beat
+        targetLane->points.push_back({mId, mBeat, mValue});
+        std::sort(targetLane->points.begin(), targetLane->points.end(), [](const AutomationPoint& a, const AutomationPoint& b) {
+            return a.beat < b.beat;
+        });
+
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) return false;
+
+        for (auto it = track->automationLanes.begin(); it != track->automationLanes.end(); ++it) {
+            if (it->parameterId == mParameterId) {
+                auto& points = it->points;
+                auto ptIt = std::find_if(points.begin(), points.end(), [this](const AutomationPoint& p) {
+                    return p.id == mId;
+                });
+                if (ptIt != points.end()) {
+                    points.erase(ptIt);
+                    if (mCreatedLane && points.empty()) {
+                        track->automationLanes.erase(it);
+                    }
+                    return true;
+                }
+                break;
+            }
+        }
+        return false;
+    }
+
+    std::string getName() const override { return "Add Automation Point"; }
+    std::string getCreatedId() const override { return mId; }
+
+private:
+    std::string mTrackId;
+    std::string mParameterId;
+    double mBeat;
+    float mValue;
+    std::string mId;
+    bool mCreatedLane{false};
+};
+
+class MoveAutomationPointCommand : public DescriptiveCommand {
+public:
+    MoveAutomationPointCommand(std::string trackId, std::string parameterId, std::string pointId, double newBeat, float newValue)
+        : mTrackId(trackId), mParameterId(parameterId), mPointId(pointId), mNewBeat(newBeat), mNewValue(newValue) {}
+
+    bool execute(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist.";
+            return false;
+        }
+
+        for (auto& lane : track->automationLanes) {
+            if (lane.parameterId == mParameterId) {
+                for (auto& pt : lane.points) {
+                    if (pt.id == mPointId) {
+                        mOldBeat = pt.beat;
+                        mOldValue = pt.value;
+                        pt.beat = mNewBeat;
+                        pt.value = mNewValue;
+
+                        // Re-sort points
+                        std::sort(lane.points.begin(), lane.points.end(), [](const AutomationPoint& a, const AutomationPoint& b) {
+                            return a.beat < b.beat;
+                        });
+                        return true;
+                    }
+                }
+                mErrorMsg = "Automation point with ID '" + mPointId + "' does not exist in lane '" + mParameterId + "'.";
+                return false;
+            }
+        }
+        mErrorMsg = "Automation lane '" + mParameterId + "' does not exist on track '" + mTrackId + "'.";
+        return false;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) return false;
+
+        for (auto& lane : track->automationLanes) {
+            if (lane.parameterId == mParameterId) {
+                for (auto& pt : lane.points) {
+                    if (pt.id == mPointId) {
+                        pt.beat = mOldBeat;
+                        pt.value = mOldValue;
+
+                        // Re-sort points
+                        std::sort(lane.points.begin(), lane.points.end(), [](const AutomationPoint& a, const AutomationPoint& b) {
+                            return a.beat < b.beat;
+                        });
+                        return true;
+                    }
+                }
+                break;
+            }
+        }
+        return false;
+    }
+
+    std::string getName() const override { return "Move Automation Point"; }
+
+private:
+    std::string mTrackId;
+    std::string mParameterId;
+    std::string mPointId;
+    double mNewBeat;
+    float mNewValue;
+    double mOldBeat{0.0};
+    float mOldValue{0.0f};
+};
+
+class DeleteAutomationPointCommand : public DescriptiveCommand {
+public:
+    DeleteAutomationPointCommand(std::string trackId, std::string parameterId, std::string pointId)
+        : mTrackId(trackId), mParameterId(parameterId), mPointId(pointId) {}
+
+    bool execute(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist.";
+            return false;
+        }
+
+        for (auto& lane : track->automationLanes) {
+            if (lane.parameterId == mParameterId) {
+                auto it = std::find_if(lane.points.begin(), lane.points.end(), [this](const AutomationPoint& p) {
+                    return p.id == mPointId;
+                });
+                if (it != lane.points.end()) {
+                    mOldBeat = it->beat;
+                    mOldValue = it->value;
+                    lane.points.erase(it);
+                    return true;
+                }
+                mErrorMsg = "Automation point with ID '" + mPointId + "' does not exist in lane '" + mParameterId + "'.";
+                return false;
+            }
+        }
+        mErrorMsg = "Automation lane '" + mParameterId + "' does not exist on track '" + mTrackId + "'.";
+        return false;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) return false;
+
+        for (auto& lane : track->automationLanes) {
+            if (lane.parameterId == mParameterId) {
+                lane.points.push_back({mPointId, mOldBeat, mOldValue});
+                std::sort(lane.points.begin(), lane.points.end(), [](const AutomationPoint& a, const AutomationPoint& b) {
+                    return a.beat < b.beat;
+                });
+                return true;
+            }
+        }
+        return false;
+    }
+
+    std::string getName() const override { return "Delete Automation Point"; }
+
+private:
+    std::string mTrackId;
+    std::string mParameterId;
+    std::string mPointId;
+    double mOldBeat{0.0};
+    float mOldValue{0.0f};
+};
+
+class SetDrummerTrackParamsCommand : public DescriptiveCommand {
+public:
+    SetDrummerTrackParamsCommand(AudioEngine* engine, std::string trackId, std::string style, float intensity, float complexity)
+        : mEngine(engine), mTrackId(trackId), mStyle(style), mIntensity(intensity), mComplexity(complexity) {}
+
+    bool execute(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track || track->type != TrackType::Drummer) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' is not a Drummer track.";
+            return false;
+        }
+        mOldStyle = track->drummerStyle;
+        mOldIntensity = track->drummerIntensity;
+        mOldComplexity = track->drummerComplexity;
+        mOldRegions = track->regions;
+        track->drummerStyle = mStyle;
+        track->drummerIntensity = std::clamp(mIntensity, 0.0f, 1.0f);
+        track->drummerComplexity = std::clamp(mComplexity, 0.0f, 1.0f);
+        regenerateTrackRegions(track, project);
+        if (mEngine != nullptr) {
+            syncEngineTracks(project, *mEngine);
+            syncEngineMidiNotes(project, *mEngine);
+        }
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        track->drummerStyle = mOldStyle;
+        track->drummerIntensity = mOldIntensity;
+        track->drummerComplexity = mOldComplexity;
+        track->regions = mOldRegions;
+        if (mEngine != nullptr) {
+            syncEngineTracks(project, *mEngine);
+            syncEngineMidiNotes(project, *mEngine);
+        }
+        return true;
+    }
+
+    std::string getName() const override { return "Set Drummer Params"; }
+
+private:
+    void regenerateTrackRegions(Track* track, ProjectState& project) {
+        for (auto& region : track->regions) {
+            if (region.type == RegionType::Midi) {
+                region.midiNotes = DrummerPatternEngine::generate(
+                    track->drummerStyle, track->drummerIntensity, track->drummerComplexity,
+                    region.lengthBeats, project.nextNoteId
+                );
+            }
+        }
+    }
+
+    AudioEngine* mEngine;
+    std::string mTrackId;
+    std::string mStyle;
+    float mIntensity;
+    float mComplexity;
+
+    std::string mOldStyle;
+    float mOldIntensity{0.5f};
+    float mOldComplexity{0.5f};
+    std::vector<Region> mOldRegions;
+};
+
+class GenerateDrummerPatternCommand : public DescriptiveCommand {
+public:
+    GenerateDrummerPatternCommand(AudioEngine* engine, std::string trackId, std::string regionId, double startBeat, double lengthBeats)
+        : mEngine(engine), mTrackId(trackId), mRegionId(regionId), mStartBeat(startBeat), mLengthBeats(lengthBeats) {}
+
+    bool execute(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track || track->type != TrackType::Drummer) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' is not a Drummer track.";
+            return false;
+        }
+        
+        if (!mRegionId.empty()) {
+            auto [foundTrack, foundRegion] = findRegion(project, mRegionId);
+            if (foundRegion != nullptr) {
+                if (foundTrack == nullptr || foundTrack->type != TrackType::Drummer) {
+                    mErrorMsg = "Cannot overwrite non-drummer region with ID '" + mRegionId + "'.";
+                    return false;
+                }
+            }
+        }
+        
+        mOldRegions = track->regions;
+        bool ok = true;
+        Region* targetRegion = findOrCreateRegion(track, project, ok);
+        if (!ok || !targetRegion) {
+            return false;
+        }
+        
+        targetRegion->midiNotes = DrummerPatternEngine::generate(
+            track->drummerStyle, track->drummerIntensity, track->drummerComplexity,
+            targetRegion->lengthBeats, project.nextNoteId
+        );
+        if (mEngine != nullptr) {
+            syncEngineTracks(project, *mEngine);
+            syncEngineMidiNotes(project, *mEngine);
+        }
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        track->regions = mOldRegions;
+        if (mEngine != nullptr) {
+            syncEngineTracks(project, *mEngine);
+            syncEngineMidiNotes(project, *mEngine);
+        }
+        return true;
+    }
+
+    std::string getName() const override { return "Generate Drum Pattern"; }
+    std::string getCreatedId() const override { return mCreatedRegionId; }
+
+private:
+    Region* findOrCreateRegion(Track* track, ProjectState& project, bool& success) {
+        success = true;
+        if (!mRegionId.empty()) {
+            for (auto& r : track->regions) {
+                if (r.id == mRegionId) return &r;
+            }
+            auto [otherTrack, otherReg] = findRegion(project, mRegionId);
+            if (otherReg != nullptr) {
+                mErrorMsg = "Region '" + mRegionId + "' exists on track '" + (otherTrack ? otherTrack->id : "") + "' (not the target track).";
+                success = false;
+                return nullptr;
+            }
+        }
+        for (auto& r : track->regions) {
+            if (std::abs(r.startBeat - mStartBeat) < 0.001) return &r;
+        }
+        std::string rId;
+        if (!mCreatedRegionId.empty()) {
+            rId = mCreatedRegionId;
+        } else {
+            rId = mRegionId.empty() ? "rgn_" + std::to_string(project.nextRegionId++) : mRegionId;
+            mCreatedRegionId = rId;
+        }
+        updateNextRegionIdFromId(project, rId);
+        Region r{ rId, RegionType::Midi, "Drum Pattern", mStartBeat, mLengthBeats, "", {} };
+        track->regions.push_back(r);
+        return &track->regions.back();
+    }
+
+    AudioEngine* mEngine;
+    std::string mTrackId;
+    std::string mRegionId;
+    double mStartBeat;
+    double mLengthBeats;
+
+    std::string mCreatedRegionId;
+    std::vector<Region> mOldRegions;
+};
+
+// ==========================================
+// 2.15 EDITING DEPTH COMMANDS (PHASE 5)
+// ==========================================
+
+class QuantizeMidiRegionCommand : public DescriptiveCommand {
+public:
+    QuantizeMidiRegionCommand(std::string regionId, double gridBeats)
+        : mRegionId(regionId), mGridBeats(gridBeats) {}
+
+    bool execute(ProjectState& project) override {
+        if (mGridBeats <= 0.0) {
+            mErrorMsg = "Grid division must be positive.";
+            return false;
+        }
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region '" + mRegionId + "' not found.";
+            return false;
+        }
+        if (region->type != RegionType::Midi) {
+            mErrorMsg = "Region '" + mRegionId + "' is not a MIDI region.";
+            return false;
+        }
+        mOldNotes = region->midiNotes;
+        for (auto& note : region->midiNotes) {
+            double snapped = std::round(note.startBeat / mGridBeats) * mGridBeats;
+            note.startBeat = std::max(0.0, snapped);
+        }
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) return false;
+        region->midiNotes = mOldNotes;
+        return true;
+    }
+
+    std::string getName() const override { return "Quantize MIDI Region"; }
+
+private:
+    std::string mRegionId;
+    double mGridBeats;
+    std::vector<MidiNote> mOldNotes;
+};
+
+class TransposeMidiRegionCommand : public DescriptiveCommand {
+public:
+    TransposeMidiRegionCommand(std::string regionId, int semitones)
+        : mRegionId(regionId), mSemitones(semitones) {}
+
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region '" + mRegionId + "' not found.";
+            return false;
+        }
+        if (region->type != RegionType::Midi) {
+            mErrorMsg = "Region '" + mRegionId + "' is not a MIDI region.";
+            return false;
+        }
+        mOldNotes = region->midiNotes;
+        for (auto& note : region->midiNotes) {
+            note.pitch = std::clamp(note.pitch + mSemitones, 0, 127);
+        }
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) return false;
+        region->midiNotes = mOldNotes;
+        return true;
+    }
+
+    std::string getName() const override { return "Transpose MIDI Region"; }
+
+private:
+    std::string mRegionId;
+    int mSemitones;
+    std::vector<MidiNote> mOldNotes;
+};
+
+class SetAudioRegionGainCommand : public DescriptiveCommand {
+public:
+    SetAudioRegionGainCommand(std::string regionId, float gain)
+        : mRegionId(regionId), mGain(gain) {}
+
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region '" + mRegionId + "' not found.";
+            return false;
+        }
+        if (region->type != RegionType::Audio) {
+            mErrorMsg = "Region '" + mRegionId + "' is not an Audio region.";
+            return false;
+        }
+        mOldGain = region->gain;
+        region->gain = std::max(0.0f, mGain);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) return false;
+        region->gain = mOldGain;
+        return true;
+    }
+
+    std::string getName() const override { return "Set Audio Region Gain"; }
+
+private:
+    std::string mRegionId;
+    float mGain;
+    float mOldGain{1.0f};
+};
+
+class SetAudioRegionFadesCommand : public DescriptiveCommand {
+public:
+    SetAudioRegionFadesCommand(std::string regionId, double fadeInBeats, double fadeOutBeats)
+        : mRegionId(regionId), mFadeInBeats(fadeInBeats), mFadeOutBeats(fadeOutBeats) {}
+
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region '" + mRegionId + "' not found.";
+            return false;
+        }
+        if (region->type != RegionType::Audio) {
+            mErrorMsg = "Region '" + mRegionId + "' is not an Audio region.";
+            return false;
+        }
+        mOldFadeIn = region->fadeInBeats;
+        mOldFadeOut = region->fadeOutBeats;
+        region->fadeInBeats = std::max(0.0, mFadeInBeats);
+        region->fadeOutBeats = std::max(0.0, mFadeOutBeats);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) return false;
+        region->fadeInBeats = mOldFadeIn;
+        region->fadeOutBeats = mOldFadeOut;
+        return true;
+    }
+
+    std::string getName() const override { return "Set Audio Region Fades"; }
+
+private:
+    std::string mRegionId;
+    double mFadeInBeats;
+    double mFadeOutBeats;
+    double mOldFadeIn{0.0};
+    double mOldFadeOut{0.0};
+};
+
+class SetRegionLoopCommand : public DescriptiveCommand {
+public:
+    SetRegionLoopCommand(std::string regionId, bool loopEnabled, double loopLengthBeats)
+        : mRegionId(regionId), mLoopEnabled(loopEnabled), mLoopLengthBeats(loopLengthBeats) {}
+
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region '" + mRegionId + "' not found.";
+            return false;
+        }
+        mOldLoopEnabled = region->loopEnabled;
+        mOldLoopLengthBeats = region->loopLengthBeats;
+        region->loopEnabled = mLoopEnabled;
+        region->loopLengthBeats = std::max(0.0, mLoopLengthBeats);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) return false;
+        region->loopEnabled = mOldLoopEnabled;
+        region->loopLengthBeats = mOldLoopLengthBeats;
+        return true;
+    }
+
+    std::string getName() const override { return "Set Region Loop"; }
+
+private:
+    std::string mRegionId;
+    bool mLoopEnabled;
+    double mLoopLengthBeats;
+    bool mOldLoopEnabled{false};
+    double mOldLoopLengthBeats{0.0};
+};
+
+// Per-track input selection (Phase 5 Session 3), the last item on the P5
+// editing-depth list. -1 means "auto" (engine falls back to track index,
+// the pre-existing behavior); any value >= -1 is otherwise accepted here,
+// since the number of physical inputs is a device fact the command layer
+// has no way to validate against.
+class SetTrackInputChannelCommand : public DescriptiveCommand {
+public:
+    SetTrackInputChannelCommand(std::string trackId, int channel, std::string deviceId = "")
+        : mTrackId(trackId), mNewChannel(channel), mNewDeviceId(deviceId) {}
+
+    bool execute(ProjectState& project) override {
+        if (mNewChannel < -1) {
+            mErrorMsg = "Input channel must be -1 (auto) or a non-negative channel index.";
+            return false;
+        }
+        if (auto* track = findTrack(project, mTrackId)) {
+            mOldChannel = track->inputChannel;
+            mOldDeviceId = track->inputDeviceId;
+            track->inputChannel = mNewChannel;
+            track->inputDeviceId = mNewDeviceId;
+            return true;
+        }
+        mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+        return false;
+    }
+
+    bool undo(ProjectState& project) override {
+        if (auto* track = findTrack(project, mTrackId)) {
+            track->inputChannel = mOldChannel;
+            track->inputDeviceId = mOldDeviceId;
+            return true;
+        }
+        return false;
+    }
+
+    std::string getName() const override { return "Set Track Input Channel"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    std::string mTrackId;
+    int mNewChannel;
+    std::string mNewDeviceId;
+    int mOldChannel{-1};
+    std::string mOldDeviceId;
+};
+
+// Row height is clamped to [kMinTrackRowHeight, kMaxTrackRowHeight] so a
+// resize drag or an MCP call can never shrink a row below the point where
+// its fixed-position header controls (arm button, meter) start overlapping,
+// or grow it enough to make the track list unusable.
+constexpr float kMinTrackRowHeight = 40.0f;
+constexpr float kMaxTrackRowHeight = 200.0f;
+
+class SetTrackRowHeightCommand : public DescriptiveCommand {
+public:
+    SetTrackRowHeightCommand(std::string trackId, float height) : mTrackId(trackId), mNewHeight(height) {}
+
+    bool execute(ProjectState& project) override {
+        if (auto* track = findTrack(project, mTrackId)) {
+            mOldHeight = track->rowHeight;
+            track->rowHeight = std::clamp(mNewHeight, kMinTrackRowHeight, kMaxTrackRowHeight);
+            return true;
+        }
+        mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+        return false;
+    }
+
+    bool undo(ProjectState& project) override {
+        if (auto* track = findTrack(project, mTrackId)) {
+            track->rowHeight = mOldHeight;
+            return true;
+        }
+        return false;
+    }
+
+    std::string getName() const override { return "Set Track Row Height"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    std::string mTrackId;
+    float mNewHeight;
+    float mOldHeight{45.0f};
+};
+
+class SetTrackColorCommand : public DescriptiveCommand {
+public:
+    SetTrackColorCommand(std::string trackId, std::string colorHex) : mTrackId(trackId), mNewColorHex(colorHex) {}
+
+    bool execute(ProjectState& project) override {
+        if (auto* track = findTrack(project, mTrackId)) {
+            mOldColorHex = track->colorHex;
+            track->colorHex = mNewColorHex;
+            return true;
+        }
+        mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+        return false;
+    }
+
+    bool undo(ProjectState& project) override {
+        if (auto* track = findTrack(project, mTrackId)) {
+            track->colorHex = mOldColorHex;
+            return true;
+        }
+        return false;
+    }
+
+    std::string getName() const override { return "Set Track Color"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    std::string mTrackId;
+    std::string mNewColorHex;
+    std::string mOldColorHex;
+};
+
+class CreateMidiRegionCommand : public DescriptiveCommand {
+public:
+    CreateMidiRegionCommand(std::string trackId, double startBeat, double lengthBeats, std::string regionId = "")
+        : mTrackId(trackId), mStartBeat(startBeat), mLengthBeats(lengthBeats), mRegionId(regionId) {}
+
+    bool execute(ProjectState& project) override {
+        Track* targetTrack = findTrack(project, mTrackId);
+        if (!targetTrack) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
+            return false;
+        }
+        if (targetTrack->type != TrackType::Midi) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' is not a MIDI track.";
+            return false;
+        }
+
+        if (mMintedRegionId.empty()) {
+            mMintedRegionId = mRegionId.empty() ? "rgn_" + std::to_string(project.nextRegionId++) : mRegionId;
+        }
+        
+        Region r;
+        r.id = mMintedRegionId;
+        r.type = RegionType::Midi;
+        r.name = "MIDI Region";
+        r.startBeat = mStartBeat;
+        r.lengthBeats = mLengthBeats;
+        
+        targetTrack->regions.push_back(r);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        Track* targetTrack = findTrack(project, mTrackId);
+        if (!targetTrack) return false;
+        
+        auto it = std::find_if(targetTrack->regions.begin(), targetTrack->regions.end(),
+                               [&](const Region& r) { return r.id == mMintedRegionId; });
+        if (it != targetTrack->regions.end()) {
+            targetTrack->regions.erase(it);
+            return true;
+        }
+        return false;
+    }
+
+    std::string getName() const override { return "Create MIDI Region"; }
+    std::string getCreatedId() const override { return mMintedRegionId; }
+
+private:
+    std::string mTrackId;
+    double mStartBeat;
+    double mLengthBeats;
+    std::string mRegionId;
+    std::string mMintedRegionId;
+};
+
+class BatchAddMidiNotesCommand : public DescriptiveCommand {
+public:
+    BatchAddMidiNotesCommand(std::string regionId, std::vector<MidiNote> notes)
+        : mRegionId(regionId), mNotes(notes) {}
+
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist. Available region IDs: " + getRegionIdsList(project) + ". Use the 'create_midi_region' tool to create one first.";
+            return false;
+        }
+        if (region->type != RegionType::Midi) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' is not a MIDI region.";
+            return false;
+        }
+
+        // 1. Validation pass
+        std::vector<MidiNote> validatedNotes = mNotes;
+        int nextIdVal = project.nextNoteId;
+        
+        for (auto& note : validatedNotes) {
+            if (note.id.empty()) {
+                note.id = "n_" + std::to_string(nextIdVal++);
+            } else {
+                for (const auto& n : region->midiNotes) {
+                    if (n.id == note.id) {
+                        mErrorMsg = "MIDI note with ID '" + note.id + "' already exists in region '" + mRegionId + "'.";
+                        return false;
+                    }
+                }
+                int matches = 0;
+                for (const auto& other : validatedNotes) {
+                    if (!other.id.empty() && other.id == note.id) {
+                        matches++;
+                    }
+                }
+                if (matches > 1) {
+                    mErrorMsg = "Duplicate MIDI note ID '" + note.id + "' in batch input.";
+                    return false;
+                }
+                
+                // Track ID updates to nextNoteId
+                if (note.id.rfind("n_", 0) == 0) {
+                    try {
+                        int num = std::stoi(note.id.substr(2));
+                        nextIdVal = std::max(nextIdVal, num + 1);
+                    } catch (...) {}
+                }
+            }
+        }
+        
+        // 2. Execution pass (cannot fail)
+        mAddedNotes = validatedNotes;
+        for (const auto& note : mAddedNotes) {
+            region->midiNotes.push_back(note);
+        }
+        project.nextNoteId = nextIdVal;
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region || region->type != RegionType::Midi) return false;
+
+        for (const auto& note : mAddedNotes) {
+            auto it = std::find_if(region->midiNotes.begin(), region->midiNotes.end(),
+                [&](const MidiNote& n) { return n.id == note.id; });
+            if (it != region->midiNotes.end()) {
+                region->midiNotes.erase(it);
+            }
+        }
+        return true;
+    }
+
+    std::string getName() const override { return "Batch Add MIDI Notes"; }
+
+private:
+    std::string mRegionId;
+    std::vector<MidiNote> mNotes;
+    std::vector<MidiNote> mAddedNotes;
+};
+
+} // namespace MusiqueBox

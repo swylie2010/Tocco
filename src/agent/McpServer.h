@@ -1,0 +1,86 @@
+/**
+ * McpServer manages the Model Context Protocol (MCP) JSON-RPC 2.0 stdio loop,
+ * mapping incoming LLM tool calls to authoritative project mutations.
+ */
+#pragma once
+#include <juce_core/juce_core.h>
+#include <state/StateModels.h>
+#include <engine/AudioEngine.h>
+#include <state/UndoStack.h>
+#include <shadow/ShadowStateBuffer.h>
+
+namespace MusiqueBox {
+
+class McpServer : public juce::Thread {
+public:
+    McpServer(ProjectState& project, AudioEngine& engine, UndoStack& undoStack, ShadowStateBuffer& shadowBuffer, bool isHeadless = false);
+    ~McpServer() override;
+
+    /**
+     * Runs the blocking stdio loop. Reads JSON-RPC packets from stdin
+     * and dispatches responses to stdout.
+     */
+    void run() override;
+
+    void startServer() { startThread(); }
+    void stopServer();
+    void processLine(const std::string& line);
+    bool mLastIpcRequestWasFile = false;
+
+private:
+    void sendResponse(const juce::var& responseObj, const std::string& projectFilePath = "");
+    void sendErrorResponse(const juce::var& reqId, int errorCode, const std::string& message, const std::string& projectFilePath = "");
+
+    // --- JSON-RPC Handlers ---
+    void handleInitialize(const juce::var& reqId);
+    void handleToolsList(const juce::var& reqId);
+    void handleToolsCall(const juce::var& reqId, const juce::var& params);
+    void handleResourcesList(const juce::var& reqId);
+    void handleResourcesRead(const juce::var& reqId, const juce::var& params);
+    std::string generateCommandReference() const;
+    std::string generateCompositionGuide() const;
+
+    // --- Tool Execution Backends ---
+    void executeGetShadowState(const juce::var& reqId);
+    void executeDispatchCommand(const juce::var& reqId, const std::string& cmdName, const juce::var& args);
+    void executeGetEngineStatus(const juce::var& reqId);
+    void executeGetMidiNotes(const juce::var& reqId, const juce::var& params);
+    void executeGetUndoHistory(const juce::var& reqId);
+    void executeAnalyzeAudioFile(const juce::var& reqId, const juce::var& params);
+    void injectResponseMeta(juce::DynamicObject* result);
+    bool parseAndExecute(const std::string& cmdName, const juce::var& args);
+
+    struct CommandInfo {
+        std::string name;
+        std::string description;
+        bool isUndoable;
+        juce::var inputSchema;
+        std::function<bool(const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string& outCreatedId)> handler;
+    };
+    std::vector<CommandInfo> mRegistry;
+    void initializeRegistry();
+
+    std::string serializeProjectStateSafe(std::string* outProjectPath = nullptr);
+    bool validateAndCleanArgs(const CommandInfo& cmd, const juce::var& inputArgs, juce::var& cleanedArgs, std::string& errorReason);
+
+    // --- State References ---
+    juce::File getAssetsDir() const;
+    ProjectState& mProject;
+    AudioEngine& mEngine;
+    UndoStack& mUndoStack;
+    ShadowStateBuffer& mShadowBuffer;
+    bool mIsHeadless;
+
+    uint64_t mLastSerializedVersion{0};
+    std::string mCachedShadowState;
+    std::string mSessionToken;
+
+    void executeGetStateDelta(const juce::var& reqId, const juce::var& params);
+
+    // --- Stdout Hardening ---
+    int mOriginalStdoutFd = -1;
+    int mPrivateStdoutFd = -1;
+    std::streambuf* mOldCoutBuffer = nullptr;
+};
+
+} // namespace MusiqueBox

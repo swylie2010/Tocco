@@ -1,0 +1,9 @@
+{
+    "name": "Square Bass",
+    "type": "synth",
+    "attack": 0.01,
+    "decay": 0.15,
+    "sustain": 0.4,
+    "release": 0.1,
+    "wave_shape": 1
+}

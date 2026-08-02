@@ -1,0 +1,9 @@
+{
+    "name": "Saw Lead",
+    "type": "synth",
+    "attack": 0.05,
+    "decay": 0.2,
+    "sustain": 0.8,
+    "release": 0.3,
+    "wave_shape": 3
+}

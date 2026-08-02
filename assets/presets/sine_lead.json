@@ -1,0 +1,9 @@
+{
+    "name": "Sine Lead",
+    "type": "synth",
+    "attack": 0.1,
+    "decay": 0.2,
+    "sustain": 0.8,
+    "release": 0.3,
+    "wave_shape": 0
+}

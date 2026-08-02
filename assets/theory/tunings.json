@@ -1,0 +1,8 @@
+{
+  "tunings": [
+    {"name": "Equal Temperament", "key": "equal_temperament", "cents": [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100], "description": "12-tone equal temperament (standard western tuning)."},
+    {"name": "Just Intonation (Major)", "key": "just_intonation_major", "cents": [0, 112, 204, 316, 386, 498, 590, 702, 814, 884, 1018, 1088], "description": "Pythagorean major scale tuned to pure integer frequency ratios."},
+    {"name": "Pythagorean", "key": "pythagorean", "cents": [0, 114, 204, 318, 408, 498, 612, 702, 816, 906, 1020, 1110], "description": "Tuning based on pure perfect fifths (ratio 3:2)."},
+    {"name": "Quarter-Tone (24-EDO)", "key": "quarter_tone_24_edo", "cents": [0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800, 850, 900, 950, 1000, 1050, 1100, 1150], "description": "24-tone equal temperament splitting each semitone in half."}
+  ]
+}

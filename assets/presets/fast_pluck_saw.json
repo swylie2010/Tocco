@@ -1,0 +1,9 @@
+{
+    "name": "Fast Pluck Saw",
+    "type": "synth",
+    "attack": 0.01,
+    "decay": 0.08,
+    "sustain": 0.0,
+    "release": 0.08,
+    "wave_shape": 3
+}

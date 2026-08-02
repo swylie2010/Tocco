@@ -1,0 +1,9 @@
+{
+    "name": "Saw Bass",
+    "type": "synth",
+    "attack": 0.02,
+    "decay": 0.25,
+    "sustain": 0.5,
+    "release": 0.15,
+    "wave_shape": 3
+}

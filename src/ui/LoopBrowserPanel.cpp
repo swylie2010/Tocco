@@ -1,0 +1,294 @@
+#include "LoopBrowserPanel.h"
+#include <state/CommandVocabulary.h>
+#include <ui/MetalLookAndFeel.h>
+
+namespace MusiqueBox {
+
+static juce::File getSavedFolderFile() {
+    return AudioEngine::getAppDataDirectory().getChildFile("loop_folder.txt");
+}
+
+LoopBrowserPanel::LoopBrowserPanel(ProjectState& project, AudioEngine& engine, juce::AudioDeviceManager& deviceManager)
+    : mProject(project), mEngine(engine), mDeviceManager(deviceManager)
+{
+    mPreviewThread.startThread();
+    mFormatManager.registerBasicFormats();
+    initLayout();
+    
+    juce::File savedFile = getSavedFolderFile();
+    juce::File folder;
+    if (savedFile.existsAsFile()) {
+        folder = juce::File(savedFile.loadFileAsString().trim());
+    }
+    
+    if (!folder.isDirectory()) {
+        folder = juce::File::getSpecialLocation(juce::File::currentExecutableFile)
+                     .getParentDirectory().getChildFile("assets").getChildFile("loops");
+    }
+    if (!folder.isDirectory()) {
+        folder = juce::File::getCurrentWorkingDirectory().getChildFile("assets").getChildFile("loops");
+    }
+    
+    if (folder.isDirectory()) {
+        setLoopsFolder(folder);
+    } else {
+        mFolderLabel.setText("No folder selected", juce::dontSendNotification);
+    }
+}
+
+LoopBrowserPanel::~LoopBrowserPanel() {
+    stopPreview();
+}
+
+void LoopBrowserPanel::initLayout() {
+    mTitleLabel.setFont(juce::FontOptions(14.0f, juce::Font::bold));
+    mTitleLabel.setColour(juce::Label::textColourId, juce::Colour(0xff00e5ff));
+    mTitleLabel.setJustificationType(juce::Justification::centred);
+    addAndMakeVisible(mTitleLabel);
+    
+    mSetFolderButton.addListener(this);
+    addAndMakeVisible(mSetFolderButton);
+    
+    mFolderLabel.setFont(10.0f);
+    mFolderLabel.setColour(juce::Label::textColourId, juce::Colours::darkgrey);
+    addAndMakeVisible(mFolderLabel);
+    
+    mSearchBox.setTextToShowWhenEmpty("Search loops...", juce::Colours::grey);
+    mSearchBox.addListener(this);
+    addAndMakeVisible(mSearchBox);
+    
+    mListBox.setModel(this);
+    mListBox.setRowHeight(24);
+    addAndMakeVisible(mListBox);
+    
+    initPreviewControls();
+}
+
+void LoopBrowserPanel::initPreviewControls() {
+    mStopPreviewButton.addListener(this);
+    mStopPreviewButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xffef4444).withAlpha(0.2f));
+    mStopPreviewButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffef4444));
+    addAndMakeVisible(mStopPreviewButton);
+
+    mVolumeSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    mVolumeSlider.setRange(0.0, 1.0, 0.01);
+    mVolumeSlider.setValue(0.8);
+    mVolumeSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    mVolumeSlider.setScrollWheelEnabled(true);
+    mVolumeSlider.setDoubleClickReturnValue(true, 0.8);
+    mVolumeSlider.setPopupDisplayEnabled(true, false, this);
+    mVolumeSlider.setTooltip("Loop preview volume");
+    mVolumeSlider.onValueChange = [this]() {
+        if (mVolumeSource != nullptr) {
+            mVolumeSource->setGain(static_cast<float>(mVolumeSlider.getValue()));
+        }
+    };
+    addAndMakeVisible(mVolumeSlider);
+    
+    mVolumeLabel.setText("Vol", juce::dontSendNotification);
+    mVolumeLabel.setFont(12.0f);
+    mVolumeLabel.setColour(juce::Label::textColourId, juce::Colours::grey);
+    addAndMakeVisible(mVolumeLabel);
+}
+
+void LoopBrowserPanel::paint(juce::Graphics& g) {
+    // README Loops panel: a brushed-metal column. Grain runs horizontally —
+    // the metal's long axis is vertical. One drawMetalPanel (skin rule S4);
+    // the colours come from whatever finish the app currently holds (S2).
+    const Finish& f = MetalLookAndFeel::activeFinish(*this);
+    MetalLookAndFeel::paintCachedPanel(g, *this, getLocalBounds(), f, true, 0.0f);
+
+    // Route text and the inset search-well colours through the active finish.
+    // setColour only repaints when the value actually changes, so this can't
+    // form a paint feedback loop.
+    mTitleLabel.setColour(juce::Label::textColourId, f.glow);
+    mFolderLabel.setColour(juce::Label::textColourId, f.ink.withAlpha(0.7f));
+    mVolumeLabel.setColour(juce::Label::textColourId, f.ink.withAlpha(0.8f));
+    mSearchBox.setColour(juce::TextEditor::backgroundColourId, kLcdWellTop);
+    mSearchBox.setColour(juce::TextEditor::textColourId, juce::Colours::white.withAlpha(0.9f));
+    mSearchBox.setColour(juce::TextEditor::outlineColourId, f.line);
+    mSearchBox.setColour(juce::TextEditor::focusedOutlineColourId, f.glow);
+}
+
+void LoopBrowserPanel::resized() {
+    auto r = getLocalBounds().reduced(8);
+    mTitleLabel.setBounds(r.removeFromTop(24));
+    r.removeFromTop(4);
+    
+    auto folderRow = r.removeFromTop(24);
+    mSetFolderButton.setBounds(folderRow.removeFromRight(100));
+    mFolderLabel.setBounds(folderRow);
+    r.removeFromTop(6);
+    
+    auto searchRow = r.removeFromTop(24);
+    mStopPreviewButton.setBounds(searchRow.removeFromRight(45));
+    searchRow.removeFromRight(5); // gap
+    mSearchBox.setBounds(searchRow);
+    r.removeFromTop(6);
+    
+    auto volumeRow = r.removeFromBottom(24);
+    mVolumeLabel.setBounds(volumeRow.removeFromLeft(30));
+    mVolumeSlider.setBounds(volumeRow);
+    r.removeFromBottom(6);
+    
+    mListBox.setBounds(r);
+}
+
+int LoopBrowserPanel::getNumRows() {
+    return mFilteredFiles.size();
+}
+
+void LoopBrowserPanel::paintListBoxItem(int rowNumber, juce::Graphics& g, int width, int height, bool rowIsSelected) {
+    if (rowNumber >= mFilteredFiles.size()) return;
+
+    const Finish& f = MetalLookAndFeel::activeFinish(*this);
+    auto file = mFilteredFiles[rowNumber];
+    bool isCurrentPreview = (file == mPreviewingFile);
+
+    // README loops list: rows sit on a dark inset; the playing row is Glow-
+    // tinted, the selected row a fainter tint.
+    if (isCurrentPreview)   g.fillAll(f.glow.withAlpha(0.30f));
+    else if (rowIsSelected) g.fillAll(f.glow.withAlpha(0.14f));
+    else                    g.fillAll(kLcdWellTop.withAlpha(0.5f));
+
+    g.setColour(juce::Colours::white.withAlpha(isCurrentPreview ? 1.0f : 0.9f));
+    g.setFont(12.0f);
+    g.drawText(file.getFileNameWithoutExtension(), 10, 0, width - 100, height, juce::Justification::left);
+
+    double bpm = detectBpmFromFilename(file.getFileNameWithoutExtension().toStdString());
+    if (bpm > 0.0) {
+        // Mono BPM chip (README "mono BPM chips"). The playing row inverts it:
+        // filled Glow with dark text, matching the README's playing-row cue.
+        juce::Rectangle<int> chip(width - 92, height / 2 - 8, 78, 16);
+        g.setColour(isCurrentPreview ? f.glow : f.glow.withAlpha(0.18f));
+        g.fillRoundedRectangle(chip.toFloat(), 4.0f);
+        g.setColour(isCurrentPreview ? kLcdWellTop : f.glow.brighter(0.2f));
+        g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::bold)));
+        g.drawText(juce::String(static_cast<int>(bpm)) + " BPM", chip, juce::Justification::centred);
+    }
+}
+
+void LoopBrowserPanel::listBoxItemDoubleClicked(int rowNumber, const juce::MouseEvent& event) {
+    juce::ignoreUnused(event);
+    if (rowNumber >= mFilteredFiles.size()) return;
+    auto file = mFilteredFiles[rowNumber];
+    if (file == mPreviewingFile) {
+        stopPreview();
+    } else {
+        previewLoop(file);
+    }
+}
+
+juce::var LoopBrowserPanel::getDragSourceDescription(const juce::SparseSet<int>& rowsToDrag) {
+    if (rowsToDrag.size() == 0) return {};
+    int row = rowsToDrag[0];
+    if (row >= 0 && row < mFilteredFiles.size()) {
+        return "loop_file:" + mFilteredFiles[row].getFullPathName();
+    }
+    return {};
+}
+
+void LoopBrowserPanel::buttonClicked(juce::Button* button) {
+    if (button == &mSetFolderButton) {
+        chooseFolder();
+    } else if (button == &mStopPreviewButton) {
+        stopPreview();
+    }
+}
+
+void LoopBrowserPanel::textEditorTextChanged(juce::TextEditor& editor) {
+    juce::ignoreUnused(editor);
+    mFilteredFiles.clear();
+    juce::String searchStr = mSearchBox.getText().toLowerCase();
+    
+    for (const auto& f : mAllFiles) {
+        if (searchStr.isEmpty() || f.getFileName().toLowerCase().contains(searchStr)) {
+            mFilteredFiles.add(f);
+        }
+    }
+    mListBox.updateContent();
+}
+
+void LoopBrowserPanel::setLoopsFolder(const juce::File& folder) {
+    mLoopsFolder = folder;
+    mFolderLabel.setText(folder.getFileName(), juce::dontSendNotification);
+    mFolderLabel.setTooltip(folder.getFullPathName());
+    
+    juce::File savedFile = getSavedFolderFile();
+    savedFile.getParentDirectory().createDirectory();
+    savedFile.replaceWithText(folder.getFullPathName());
+    
+    refreshFileList();
+}
+
+void LoopBrowserPanel::visibilityChanged() {
+    if (isVisible()) {
+        refreshFileList();
+    }
+}
+
+void LoopBrowserPanel::refreshFileList() {
+    mAllFiles.clear();
+    if (!mLoopsFolder.isDirectory()) return;
+    
+    mLoopsFolder.findChildFiles(mAllFiles, juce::File::findFiles, false, "*.wav;*.aif;*.aiff;*.mp3;*.flac;*.mid;*.midi");
+    
+    textEditorTextChanged(mSearchBox);
+}
+
+void LoopBrowserPanel::previewLoop(const juce::File& file) {
+    stopPreview();
+    std::unique_ptr<juce::AudioFormatReader> reader(mFormatManager.createReaderFor(file));
+    if (reader == nullptr) return;
+    
+    auto formatSource = std::make_unique<juce::AudioFormatReaderSource>(reader.release(), true);
+    auto bufferingSource = std::make_unique<juce::BufferingAudioSource>(formatSource.release(), mPreviewThread, true, 32768);
+    bufferingSource->setLooping(true);
+    
+    mVolumeSource = std::make_unique<VolumeAudioSource>(std::move(bufferingSource));
+    mVolumeSource->setGain(static_cast<float>(mVolumeSlider.getValue()));
+    
+    mPreviewPlayer = std::make_unique<juce::AudioSourcePlayer>();
+    mPreviewPlayer->setSource(mVolumeSource.get());
+    
+    mDeviceManager.addAudioCallback(mPreviewPlayer.get());
+    mPreviewingFile = file;
+    mListBox.updateContent();
+}
+
+void LoopBrowserPanel::stopPreview() {
+    if (mPreviewPlayer != nullptr) {
+        mDeviceManager.removeAudioCallback(mPreviewPlayer.get());
+        mPreviewPlayer->setSource(nullptr);
+        mPreviewPlayer.reset();
+    }
+    mVolumeSource.reset();
+    mPreviewingFile = juce::File();
+    mListBox.updateContent();
+}
+
+void LoopBrowserPanel::chooseFolder() {
+    mFolderChooser = std::make_unique<juce::FileChooser>(
+        "Select Loops Folder",
+        juce::File::getCurrentWorkingDirectory(),
+        "*"
+    );
+    
+    mFolderChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+        [this](const juce::FileChooser& chooser) {
+            juce::File folder = chooser.getResult();
+            if (folder.isDirectory()) {
+                setLoopsFolder(folder);
+            }
+        });
+}
+
+bool LoopBrowserPanel::isPreviewActive() const {
+    return mPreviewingFile.exists();
+}
+
+juce::File LoopBrowserPanel::getPreviewingFile() const {
+    return mPreviewingFile;
+}
+
+} // namespace MusiqueBox

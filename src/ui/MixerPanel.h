@@ -1,0 +1,115 @@
+/**
+ * MixerPanel.h — the interim docked-right-column Mixer view (M2.5 Task 6).
+ *
+ * The design's main window has ONE 280px right column that swaps between the
+ * Loops browser (default) and this Mixer panel. MixerPanel is the interim home
+ * for every control the design does NOT put in the left-column track tile:
+ *   - the selected track's volume / instrument / preset / wave / ADSR + Edit
+ *     (relocated from the retired right param strip, layoutParams), and
+ *   - the selected track's pan / insert-FX / input-routing plus master volume
+ *     (relocated from the retired bottom mixer strip, layoutMixer).
+ *
+ * It is a plain vertical stack on a brushed-metal background (skin rule S4 via
+ * MetalLookAndFeel::drawMetalPanel). This is NOT the final Mixer design — the
+ * real metal Mixer view is the deferred "second pass". What matters here is
+ * rule G2: every one of those controls stays reachable.
+ *
+ * MixerPanel positions widgets but never owns their state or listeners:
+ * MainComponent stays the juce listener and drives every value/command (rule
+ * S3). The shared "selected track" widgets are reparented in as children so
+ * that showing the panel shows them; the per-track routing controls are owned
+ * by MainComponent's mTrackMixerControls and reparented in for the selection.
+ */
+#pragma once
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <state/StateModels.h>
+#include <ui/ConsoleView.h>
+#include <functional>
+
+namespace MusiqueBox {
+
+class MixerPanel : public juce::Component {
+public:
+    // The single-instance "selected track" widgets relocated from layoutParams
+    // plus master volume from layoutMixer. Grouped so the wiring stays in
+    // MainComponent while the geometry lives here. All pointers are non-owning.
+    struct Widgets {
+        juce::Label*   volumeLabel     = nullptr; juce::Slider*   volumeSlider   = nullptr;
+        juce::Label*   instrumentLabel = nullptr; juce::ComboBox* instrumentCombo= nullptr;
+        juce::Label*   presetLabel     = nullptr; juce::ComboBox* presetCombo    = nullptr;
+        juce::Label*   waveLabel       = nullptr; juce::ComboBox* waveCombo      = nullptr;
+        juce::Label*   attackLabel     = nullptr; juce::Slider*   attackSlider   = nullptr;
+        juce::Label*   decayLabel      = nullptr; juce::Slider*   decaySlider    = nullptr;
+        juce::Label*   sustainLabel    = nullptr; juce::Slider*   sustainSlider  = nullptr;
+        juce::Label*   releaseLabel    = nullptr; juce::Slider*   releaseSlider  = nullptr;
+        juce::Button*  editRegionButton= nullptr;
+        juce::Label*   masterLabel     = nullptr; juce::Slider*   masterSlider   = nullptr;
+    };
+
+    explicit MixerPanel(const Widgets& w);
+
+    // This Track shows the shared selected-track control stack (above); All
+    // Tracks shows the ConsoleView. Toggled via the segmented tabs at the top.
+    enum class Mode { ThisTrack, AllTracks };
+    void setMode(Mode m);
+    Mode mode() const { return mMode; }
+    ConsoleView& console() { return mConsole; }
+
+    // Hide every selected-track ("This Track") widget. Called when entering All
+    // Tracks mode: those widgets are children of MixerPanel and get raised above
+    // the console when MainComponent reparents the per-track routing controls,
+    // so an opaque console fill alone can't cover them -- they must be hidden.
+    void hideThisTrackStack();
+
+    // Set by MainComponent to updateParamsPanel(): when the user returns to This
+    // Track mode, MixerPanel restores the always-visible baseline (name/volume/
+    // master) itself and calls this so MainComponent re-derives the correct
+    // per-track-type widget visibility it owns (rule S3).
+    std::function<void()> onEnterThisTrack;
+
+    void paint(juce::Graphics& g) override;
+    void resized() override;
+
+    // Reflect the selected track in the panel header and relayout. Value and
+    // visibility of the shared widgets are driven by MainComponent (S3); this
+    // only updates the header label so the user knows whose controls these are.
+    void setTrack(const Track& track, bool pluginFailed = false);
+    void clearTrack();
+
+    // The selected track's per-track routing controls, owned by MainComponent's
+    // mTrackMixerControls and reparented in as children. Pass nullptrs to show
+    // no selection. MixerPanel positions them; MainComponent keeps the wiring.
+    void setPerTrackControls(juce::Slider* pan, juce::ComboBox* insert, juce::ComboBox* input);
+
+    // Test accessor: the header text set by setTrack()/clearTrack(), so a
+    // headless test can assert the panel actually shows whose controls these
+    // are (rather than reading juce internals directly).
+    juce::String trackNameForTest() const { return mTrackNameLabel.getText(); }
+
+private:
+    Widgets mW;
+    juce::Label mTitleLabel;
+    juce::Label mTrackNameLabel;
+    juce::Label mPanLabel;
+    juce::Label mInsertLabel;
+    juce::Label mInputLabel;
+    juce::Slider*   mPan    = nullptr;
+    juce::ComboBox* mInsert = nullptr;
+    juce::ComboBox* mInput  = nullptr;
+
+    // Lay out an optional label + control pair, consuming from the top of area.
+    // Skips the row entirely when the control is null or hidden so the stack
+    // stays compact (mirrors the old layoutParams "if visible" gating).
+    void layoutPair(juce::Rectangle<int>& area, juce::Label* label,
+                    juce::Component* control, int labelH, int controlH);
+
+    Mode mMode{ Mode::ThisTrack };
+    juce::TextButton mThisTrackTab{"This Track"};
+    juce::TextButton mAllTracksTab{"All Tracks"};
+    ConsoleView mConsole;
+    void applyMode();                        // show/hide sub-views + retint tabs
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MixerPanel)
+};
+
+} // namespace MusiqueBox

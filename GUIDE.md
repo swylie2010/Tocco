@@ -1,0 +1,171 @@
+# Tocco AI Assistant Guide
+
+This document establishes the protocols, prompt packs, and worked workflows for any AI agent connecting to **Tocco** as a co-producer, diagnostic assistant, or editor. 
+
+---
+
+## 1. How an AI Attaches & Observes
+
+Tocco is designed from the ground up to be **AI-native**. It exposes two communication channels for AI agents to interact with the DAW:
+
+1.  **The Active Observation Channel (Real-Time)**:
+    -   Location: `.live/shadow_state.json` (written atomically at 10 Hz under the active project directory).
+    -   Purpose: Allows the AI to read the complete current project state (BPM, playhead, tracks, regions, MIDI notes, hosted VST3 plugins, and UI screen coordinates) without blocking the C++ message loop.
+2.  **The MCP Server Control Channel (Bidirectional)**:
+    -   Protocol: Model Context Protocol (MCP) JSON-RPC 2.0 over standard I/O streams.
+    -   Target Binary: `build/Debug/Tocco.exe --headless` (or running in GUI mode with the background MCP thread enabled).
+    -   Purpose: Provides tools to mutate state, edit regions, import audio/MIDI, tweak VST3 parameters, trigger plugin scans, and render the arrangement offline.
+
+---
+
+## 2. Reading the Shadow State & Speaking in Geometry
+
+The `.live/shadow_state.json` payload contains a `controls_geometry` dictionary and individual `geometry` objects on tracks and regions.
+
+### Screen Coordinate Layout (`screen_bbox`)
+Each bounding box is returned as a 4-element array: `[x, y, width, height]` in logical pixels.
+-   **Interactive Controls**: Stored in `project_metadata.controls_geometry` (e.g. `"play_btn"`, `"stop_btn"`, `"record_btn"`, `"volume_slider"`, `"tempo_slider"`).
+-   **Tracks**: Stored in `tracks[].geometry.screen_bbox`.
+-   **Regions**: Stored in `tracks[].regions[].geometry.screen_bbox`.
+
+### Rule: Speak to the Human in Visual/Geometry Terms
+When suggesting an edit or referencing an element, **do not** just refer to raw IDs. Translate them into relative visual terms using the bounding boxes.
+-   *Instead of:* "Double-click region `rgn_3`."
+-   *Say:* "Double-click the MIDI region titled 'Synth Lead' (located on Track 2, in the middle of the timeline)."
+-   *Instead of:* "Click `play_btn`."
+-   *Say:* "Click the Play button in the top transport bar."
+
+---
+
+## 3. Worked Workflow 1: Diagnosing a Muddy Mix
+
+### The Problem
+The user says: *"The low-end sounds cluttered and muddy. I can't hear the detail in the bass, and the kick drum has no punch."*
+This is caused by **frequency overlap** in the low end (80 Hz to 250 Hz) between kick drums, bass synths, or heavy low-mids in vocals/keys.
+
+### Diagnostic Steps
+1.  **Inspect the Track List**: Call `get_shadow_state` to see the active tracks.
+2.  **Identify Conflicts**:
+    -   `trk_1`: Audio track named "Kick Drum" (dominant frequency around 50–100 Hz).
+    -   `trk_2`: MIDI track named "Synth Bass" (dominant frequency around 40–200 Hz).
+3.  **Formulate the Clean-Up Plan**:
+    -   Insert an **EQ** on the Synth Bass (`trk_2`) to filter out sub-bass frequencies (below 80 Hz) that clash with the Kick Drum.
+    -   Perform a surgical peak dip at 200 Hz on the Bass to make room for the Kick's click and transient.
+
+### Step-by-Step Execution Sequence
+First, add an EQ insert to the Synth Bass track:
+```json
+{
+  "method": "tools/call",
+  "params": {
+    "name": "add_insert_effect",
+    "arguments": {
+      "track_id": "trk_2",
+      "effect_id": "eq_bass",
+      "effect_type": "EQ",
+      "parameters": {
+        "hp_freq": 80.0,
+        "hp_q": 0.707,
+        "peak_freq": 200.0,
+        "peak_q": 1.0,
+        "peak_gain": -3.0
+      }
+    }
+  }
+}
+```
+
+If the high-pass filter is too aggressive and cuts too much bass warmth, sweep it down to 65 Hz:
+```json
+{
+  "method": "tools/call",
+  "params": {
+    "name": "set_insert_effect_parameter",
+    "arguments": {
+      "track_id": "trk_2",
+      "effect_id": "eq_bass",
+      "parameter_name": "hp_freq",
+      "parameter_value": 65.0
+    }
+  }
+}
+```
+
+### Explaining to the User
+> *"I noticed your Kick Drum and Synth Bass overlap on the timeline and are clashing in the low frequencies. I have added an EQ insert to your Synth Bass track ('Synth Bass', row 2) and set a high-pass filter at 65Hz. This cleans up the rumble, leaving room for the Kick Drum's punch. You should see the EQ insert node light up in the right-hand panel."*
+
+---
+
+## 4. Worked Workflow 2: Tightening a Sloppy MIDI Take
+
+### The Problem
+The user recorded a synth line or beat, but the note timing is off-beat, creating a sloppy or loose feel.
+
+### Diagnostic Steps
+1.  **Inspect MIDI Notes**: Read the notes in the sloppy region (e.g. region `rgn_1` on track `trk_3`) by calling `get_shadow_state`.
+2.  **Calculate Grid Deviations**:
+    -   Let's say the project is at 120 BPM, and the grid setting is **1/4 beat** (quarter notes).
+    -   A note starting at beat `1.09` is sloppy; it should start exactly on the beat (`1.0`).
+    -   A note starting at beat `2.23` should be snapped to `2.25` (the nearest sixteenth/quarter grid subdivision depending on snap setting).
+3.  **Formulate Quantization Updates**:
+    -   Update each note's `start_beat` and `length_beats` to snap to the closest grid subdivisions.
+
+### Step-by-Step Execution Sequence
+For an off-grid note (`note_id`: `"n_1"`, `pitch`: `60` (C4), `start_beat`: `1.09`, `length_beats`: `0.92`, `velocity`: `0.75`), snap it to beat `1.0` and round length to `1.0` beats:
+```json
+{
+  "method": "tools/call",
+  "params": {
+    "name": "update_midi_note",
+    "arguments": {
+      "note_id": "n_1",
+      "pitch": 60,
+      "start_beat": 1.0,
+      "length_beats": 1.0,
+      "velocity": 0.8
+    }
+  }
+}
+```
+
+Repeat for all notes in the region. If there are many notes, you can delete them and re-add them at precise positions:
+```json
+{
+  "method": "tools/call",
+  "params": {
+    "name": "delete_midi_notes",
+    "arguments": {
+      "region_id": "rgn_1",
+      "note_ids": ["n_2", "n_3"]
+    }
+  }
+}
+```
+Then call `add_midi_note` with the precise grid alignments:
+```json
+{
+  "method": "tools/call",
+  "params": {
+    "name": "add_midi_note",
+    "arguments": {
+      "region_id": "rgn_1",
+      "note_id": "n_2",
+      "pitch": 64,
+      "start_beat": 2.0,
+      "length_beats": 0.5,
+      "velocity": 0.85
+    }
+  }
+}
+```
+
+### Explaining to the User
+> *"I've checked the MIDI region 'Lead Synth' on Track 3. The timing was slightly loose, with notes starting slightly before or after the beat divisions. I've quantized the notes to align perfectly with the timeline grids. In the piano roll editor at the bottom of the window, you should see the note blocks snapped flush to the vertical grids."*
+
+---
+
+## 5. Notation & Score View Display Quantization
+
+When rendering sheet music in the Score View (via Verovio), Tocco applies a **1/16-beat (sixteenth note) display quantization** grid. This is a deliberate design choice to ensure that raw, human-performed MIDI takes—which naturally contain minor timing imperfections and micro-deviations—render as clean, readable musical notation rather than a cluttered mess of complex ties, rests, and tuplets.
+
+If a rendered score or printout does not visually align with the exact micro-timings of the MIDI piano roll, it is a result of this display quantization and should be interpreted as a layout readability choice rather than an engine bug.

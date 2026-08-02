@@ -1,0 +1,14 @@
+{
+  "chords": [
+    {"name": "Major Triad", "key": "major_triad", "intervals": [0, 4, 7], "description": "Root, major third, perfect fifth."},
+    {"name": "Minor Triad", "key": "minor_triad", "intervals": [0, 3, 7], "description": "Root, minor third, perfect fifth."},
+    {"name": "Diminished Triad", "key": "diminished_triad", "intervals": [0, 3, 6], "description": "Root, minor third, diminished fifth."},
+    {"name": "Augmented Triad", "key": "augmented_triad", "intervals": [0, 4, 8], "description": "Root, major third, augmented fifth."},
+    {"name": "Dominant 7th", "key": "dominant_7th", "intervals": [0, 4, 7, 10], "description": "Major triad with a minor seventh."},
+    {"name": "Major 7th", "key": "major_7th", "intervals": [0, 4, 7, 11], "description": "Major triad with a major seventh."},
+    {"name": "Minor 7th", "key": "minor_7th", "intervals": [0, 3, 7, 10], "description": "Minor triad with a minor seventh."},
+    {"name": "Half-Diminished 7th", "key": "half_diminished_7th", "intervals": [0, 3, 6, 10], "description": "Diminished triad with a minor seventh."},
+    {"name": "Diminished 7th", "key": "diminished_7th", "intervals": [0, 3, 6, 9], "description": "Diminished triad with a diminished seventh."},
+    {"name": "Suspended 4th", "key": "sus4", "intervals": [0, 5, 7], "description": "Root, perfect fourth, perfect fifth."}
+  ]
+}

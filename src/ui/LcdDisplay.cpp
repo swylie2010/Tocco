@@ -1,0 +1,111 @@
+/**
+ * LcdDisplay.cpp — paints the LCD well and its glowing fields.
+ * Values come from the handoff README: well gradient #0A1411→#0E1D18,
+ * mono 700 17px digits in Glow with a soft halo, 8.5px letter-spaced labels.
+ */
+#include <ui/LcdDisplay.h>
+#include <ui/MetalLookAndFeel.h>
+
+namespace MusiqueBox {
+
+void LcdDisplay::drawWell(juce::Graphics& g, juce::Rectangle<float> r) {
+    juce::ColourGradient grad(kLcdWellTop, r.getX(), r.getY(),
+                              kLcdWellBottom, r.getX(), r.getBottom(), false);
+    g.setGradientFill(grad);
+    g.fillRoundedRectangle(r, 7.0f);
+    // Inset shadow: a dark band under the top edge sells the recessed glass.
+    g.setColour(juce::Colours::black.withAlpha(0.55f));
+    g.fillRect(r.getX() + 7.0f, r.getY() + 1.0f, r.getWidth() - 14.0f, 2.0f);
+    g.setColour(juce::Colours::black);
+    g.drawRoundedRectangle(r.reduced(0.5f), 7.0f, 1.0f);
+}
+
+void LcdDisplay::drawField(juce::Graphics& g, juce::Rectangle<float> area,
+                           const juce::String& label, const juce::String& value,
+                           juce::Colour glow, CachedField& cache) {
+    auto labelArea = area.removeFromTop(11.0f);
+    g.setColour(glow.withAlpha(0.55f));
+    g.setFont(juce::Font(juce::FontOptions(8.5f)).withExtraKerningFactor(0.18f));
+    g.drawText(label.toUpperCase(), labelArea, juce::Justification::centred, false);
+
+    juce::Font mono(juce::FontOptions("Consolas", 17.0f, juce::Font::bold));
+    g.setFont(mono);
+    
+    auto ib = area.getSmallestIntegerContainer();
+    if (! ib.isEmpty()) {
+        if (cache.cachedImage.isNull() || cache.lastValue != value || cache.lastGlow != glow
+            || cache.lastW != ib.getWidth() || cache.lastH != ib.getHeight()) {
+            
+            cache.lastValue = value;
+            cache.lastGlow = glow;
+            cache.lastW = ib.getWidth();
+            cache.lastH = ib.getHeight();
+            
+            juce::Image txt(juce::Image::ARGB, ib.getWidth(), ib.getHeight(), true);
+            {
+                juce::Graphics tg(txt);
+                tg.setFont(mono);
+                tg.setColour(glow);
+                tg.drawText(value, txt.getBounds().toFloat(),
+                            juce::Justification::centred, false);
+            }
+            cache.cachedImage = juce::Image(juce::Image::ARGB, ib.getWidth(), ib.getHeight(), true);
+            {
+                juce::Graphics fg(cache.cachedImage);
+                juce::DropShadow(glow.withAlpha(0.9f), 6, {}).drawForImage(fg, txt); // soft halo
+                fg.drawImageAt(txt, 0, 0);                                           // crisp core
+            }
+        }
+        g.drawImageAt(cache.cachedImage, ib.getX(), ib.getY());
+    }
+}
+
+void LcdDisplay::paint(juce::Graphics& g) {
+    auto r = getLocalBounds().toFloat();
+    drawWell(g, r);
+    const Finish& f = MetalLookAndFeel::activeFinish(*this);
+    auto inner = r.reduced(8.0f, 4.0f);
+    
+    juce::String pos = juce::String(mBar) + "." + juce::String(mBeat) + "."
+                       + juce::String(mTick).paddedLeft('0', 3);
+                       
+    if (mShowBpmOnly) {
+        // One field: BPM readout only
+        drawField(g, inner, "BPM", juce::String(mBpm, 1), f.glow, mBpmCache);
+    } else if (mShowSig) {
+        // Four fields: BAR.BEAT.TICK | BPM | SIG | KEY
+        drawField(g, inner.removeFromLeft(inner.getWidth() * 0.40f), "Bar.Beat.Tick",
+                  pos, f.glow, mPosCache);
+        drawField(g, inner.removeFromLeft(inner.getWidth() * 0.45f), "BPM",
+                  juce::String(mBpm, 1), f.glow, mBpmCache);
+        drawField(g, inner.removeFromLeft(inner.getWidth() * 0.50f), "Sig",
+                  mSig, f.glow, mSigCache);
+        drawField(g, inner, "Key", mKey, f.glow, mKeyCache);
+    } else {
+        // Two fields: BAR.BEAT.TICK | BPM
+        drawField(g, inner.removeFromLeft(inner.getWidth() * 0.65f), "Bar.Beat.Tick",
+                  pos, f.glow, mPosCache);
+        drawField(g, inner, "BPM",
+                  juce::String(mBpm, 1), f.glow, mBpmCache);
+    }
+}
+void LcdDisplay::mouseDown(const juce::MouseEvent& event) {
+    if (event.mods.isPopupMenu() || event.mods.isLeftButtonDown()) {
+        float w = getLocalBounds().toFloat().getWidth() - 16.0f;
+        float xVal = event.position.x - 8.0f;
+        if (w > 0.0f) {
+            float pct = xVal / w;
+            if (mShowSig) {
+                if (pct >= 0.67f && pct < 0.835f) {
+                    if (onSigClicked) onSigClicked();
+                } else if (pct >= 0.835f) {
+                    if (onKeyClicked) onKeyClicked();
+                } else if (pct >= 0.40f && pct < 0.67f) {
+                    if (onBpmClicked) onBpmClicked();
+                }
+            }
+        }
+    }
+}
+
+} // namespace MusiqueBox

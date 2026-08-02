@@ -1,0 +1,42 @@
+# Build directories
+build/
+build-asan/
+bin/
+out/
+x64/
+x86/
+dist/
+
+# IDE / Editor configuration
+.vs/
+.vscode/
+*.user
+*.suo
+*.sln
+*.vcxproj
+*.filters
+*.dir
+CMakeUserPresets.json
+
+# Local files & backups
+*.log
+.DS_Store
+.venv/
+.env
+
+# Recording & live session outputs
+recorded_audio/
+.live/
+
+# Python & scratch
+**/__pycache__/
+scratch/
+
+# delivered archives / patch files (extracted or applied content is committed instead)
+Design/*.zip
+*.patch
+
+# Sowily's loop library - user content, never committed
+Loops/
+Beats/
+

@@ -1,0 +1,9 @@
+{
+    "name": "Vital Default",
+    "type": "vst",
+    "plugin_name": "Vital",
+    "plugin_path": "Vital.vst3",
+    "is_instrument": true,
+    "state_base64": "",
+    "parameters": {}
+}

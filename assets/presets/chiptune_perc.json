@@ -1,0 +1,9 @@
+{
+    "name": "Chiptune Perc",
+    "type": "synth",
+    "attack": 0.01,
+    "decay": 0.04,
+    "sustain": 0.0,
+    "release": 0.04,
+    "wave_shape": 1
+}

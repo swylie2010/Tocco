@@ -1,0 +1,9 @@
+{
+    "name": "Triangle Lead",
+    "type": "synth",
+    "attack": 0.15,
+    "decay": 0.3,
+    "sustain": 0.9,
+    "release": 0.4,
+    "wave_shape": 2
+}

@@ -1,0 +1,7 @@
+* text=auto
+
+# Binary assets - do not attempt to normalize line endings
+*.png -text
+*.ico -text
+*.wav -text
+*.zip -text

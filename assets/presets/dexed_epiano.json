@@ -1,0 +1,9 @@
+{
+    "name": "Dexed E-Piano",
+    "type": "vst",
+    "plugin_name": "Dexed",
+    "plugin_path": "Dexed.vst3",
+    "is_instrument": true,
+    "state_base64": "",
+    "parameters": {}
+}

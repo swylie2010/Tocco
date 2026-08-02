@@ -1,0 +1,70 @@
+# NOTE: This CI configuration is dormant because Tocco has no remote repository (local-only F3 compliance).
+# If a remote is ever configured, this workflow will validate builds on Windows.
+name: Tocco CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.10'
+
+    - name: Configure CMake
+      run: cmake -B build
+
+    - name: Build Project (Debug)
+      run: cmake --build build --config Debug
+
+    - name: Run Unit Tests (Debug)
+      run: build/Debug/unit_tests.exe -w NoAssertions
+
+    - name: Run MCP E2E Tests
+      run: python tests/e2e/test_mcp_e2e.py
+
+    - name: Run VST3 E2E Tests
+      run: python tests/e2e/test_vst3_e2e.py
+
+    - name: Run E2E Abuse Tests
+      run: python tests/e2e/test_abuse.py
+
+    - name: Build Project (Release)
+      run: cmake --build build --config Release
+
+    - name: Run Unit Tests (Release)
+      run: build/Release/unit_tests.exe -w NoAssertions
+
+  build-asan:
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.10'
+
+    - name: Configure CMake with ASan
+      run: cmake -B build -DENABLE_ASAN=ON
+
+    - name: Build Project
+      run: cmake --build build --config Debug
+
+    - name: Run Concurrency Tests with ASan (20 iterations)
+      shell: pwsh
+      run: |
+        1..20 | % { build/Debug/unit_tests.exe "[concurrency]" -w NoAssertions --rng-seed time }
+

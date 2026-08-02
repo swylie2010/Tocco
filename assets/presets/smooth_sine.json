@@ -1,0 +1,9 @@
+{
+    "name": "Smooth Sine",
+    "type": "synth",
+    "attack": 0.2,
+    "decay": 0.2,
+    "sustain": 1.0,
+    "release": 0.4,
+    "wave_shape": 0
+}

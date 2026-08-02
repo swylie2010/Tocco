@@ -1,0 +1,9 @@
+{
+    "name": "Saw Brass",
+    "type": "synth",
+    "attack": 0.25,
+    "decay": 0.3,
+    "sustain": 0.7,
+    "release": 0.35,
+    "wave_shape": 3
+}

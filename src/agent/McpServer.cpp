@@ -1,0 +1,3061 @@
+/**
+ * McpServer implementation handling JSON-RPC 2.0 stdio stream processing
+ * and routing incoming tool actions to core DAW commands.
+ */
+#include <agent/McpServer.h>
+#include <state/CommandVocabulary.h>
+#include <state/PathUtils.h>
+#include <shadow/ShadowState.h>
+#include <common/Version.h>
+#include <iostream>
+#include <filesystem>
+
+#ifdef _WIN32
+#include <io.h>
+#include <fcntl.h>
+#include <windows.h>
+#include <conio.h>
+#else
+#include <unistd.h>
+#include <poll.h>
+#endif
+
+namespace MusiqueBox {
+
+namespace {
+
+bool isStdinReady() {
+#ifdef _WIN32
+    HANDLE hStdin = GetStdHandle(STD_INPUT_HANDLE);
+    if (hStdin == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    DWORD fileType = GetFileType(hStdin);
+    if (fileType == FILE_TYPE_CHAR) {
+        return _kbhit() != 0;
+    } else if (fileType == FILE_TYPE_PIPE) {
+        DWORD bytesAvail = 0;
+        if (PeekNamedPipe(hStdin, NULL, 0, NULL, &bytesAvail, NULL)) {
+            return bytesAvail > 0;
+        }
+    }
+    DWORD waitResult = WaitForSingleObject(hStdin, 0);
+    return (waitResult == WAIT_OBJECT_0);
+#else
+    struct pollfd pfd;
+    pfd.fd = 0;
+    pfd.events = POLLIN;
+    int ret = poll(&pfd, 1, 0);
+    return (ret > 0 && (pfd.revents & POLLIN));
+#endif
+}
+
+bool readCharFromStdin(char& c) {
+#ifdef _WIN32
+    return _read(0, &c, 1) > 0;
+#else
+    return read(0, &c, 1) > 0;
+#endif
+}
+
+juce::var makeSchema(const std::vector<std::pair<std::string, juce::var>>& properties, const std::vector<std::string>& requiredFields = {}) {
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty("type", "object");
+    if (!properties.empty()) {
+        auto* propsObj = new juce::DynamicObject();
+        for (const auto& p : properties) {
+            propsObj->setProperty(juce::Identifier(p.first), p.second);
+        }
+        obj->setProperty("properties", juce::var(propsObj));
+    }
+    if (!requiredFields.empty()) {
+        juce::Array<juce::var> reqArr;
+        for (const auto& r : requiredFields) {
+            reqArr.add(juce::var(juce::String(r)));
+        }
+        obj->setProperty("required", juce::var(reqArr));
+    }
+    return juce::var(obj);
+}
+
+juce::var makeProp(const std::string& type, const std::string& desc) {
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty("type", juce::var(juce::String(type)));
+    obj->setProperty("description", juce::var(juce::String(desc)));
+    return juce::var(obj);
+}
+
+juce::var makeEnumProp(const std::string& type, const std::string& desc, const std::vector<std::string>& enumValues) {
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty("type", juce::var(juce::String(type)));
+    obj->setProperty("description", juce::var(juce::String(desc)));
+    juce::Array<juce::var> arr;
+    for (const auto& val : enumValues) {
+        arr.add(juce::var(juce::String(val)));
+    }
+    obj->setProperty("enum", arr);
+    return juce::var(obj);
+}
+
+juce::var makeArrayProp(const std::string& itemType, const std::string& desc) {
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty("type", "array");
+    obj->setProperty("description", juce::var(juce::String(desc)));
+    auto* items = new juce::DynamicObject();
+    items->setProperty("type", juce::var(juce::String(itemType)));
+    obj->setProperty("items", juce::var(items));
+    return juce::var(obj);
+}
+
+} // namespace
+
+
+// ==========================================
+// DECOUPLED COMMAND PARSING HELPERS (each <= 25 lines)
+// ==========================================
+
+// ==========================================
+// DECOUPLED COMMAND PARSING HELPERS (each <= 25 lines)
+// ==========================================
+
+inline bool parseAddInsertEffect(const juce::var& args, AudioEngine& eng, ProjectState& proj, UndoStack& stack) {
+    auto* obj = args.getDynamicObject();
+    if (!obj) return false;
+    std::string trackId = obj->getProperty("track_id").toString().toStdString();
+    std::string fxId = obj->getProperty("effect_id").toString().toStdString();
+    std::string typeStr = obj->hasProperty("effect_type") ? 
+        obj->getProperty("effect_type").toString().toStdString() : 
+        obj->getProperty("type").toString().toStdString();
+    for (auto& c : typeStr) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    EffectType fxType = (typeStr == "eq") ? EffectType::EQ :
+                        ((typeStr == "compressor") ? EffectType::Compressor :
+                         ((typeStr == "vst_plugin" || typeStr == "vst3") ? EffectType::VstPlugin : EffectType::Reverb));
+    InsertEffect fx{ fxId, fxType, {} };
+    if (fxType == EffectType::VstPlugin) {
+        fx.pluginPath = obj->getProperty("plugin_path").toString().toStdString();
+        fx.pluginName = obj->getProperty("plugin_name").toString().toStdString();
+        fx.isInstrument = static_cast<bool>(obj->getProperty("is_instrument"));
+        fx.stateBase64 = obj->getProperty("state_base64").toString().toStdString();
+    }
+    if (auto* paramsObj = obj->getProperty("parameters").getDynamicObject()) {
+        for (const auto& entry : paramsObj->getProperties()) {
+            fx.parameters[entry.name.toString().toStdString()] = static_cast<float>(entry.value);
+        }
+    }
+    return stack.executeCommand(std::make_unique<AddInsertEffectCommand>(eng, trackId, fx), proj);
+}
+
+inline bool parseRemoveInsertEffect(const juce::var& args, AudioEngine& eng, ProjectState& proj, UndoStack& stack) {
+    auto* obj = args.getDynamicObject();
+    if (!obj) return false;
+    std::string trackId = obj->getProperty("track_id").toString().toStdString();
+    std::string fxId = obj->getProperty("effect_id").toString().toStdString();
+    return stack.executeCommand(std::make_unique<RemoveInsertEffectCommand>(eng, trackId, fxId), proj);
+}
+
+inline bool parseSetInsertEffectParameter(const juce::var& args, AudioEngine& eng, ProjectState& proj, UndoStack& stack) {
+    auto* obj = args.getDynamicObject();
+    if (!obj) return false;
+    std::string trackId = obj->getProperty("track_id").toString().toStdString();
+    std::string fxId = obj->getProperty("effect_id").toString().toStdString();
+    std::string paramName = obj->getProperty("parameter_name").toString().toStdString();
+    float value = obj->hasProperty("parameter_value") ? 
+        static_cast<float>(obj->getProperty("parameter_value")) : 
+        static_cast<float>(obj->getProperty("value"));
+    return stack.executeCommand(std::make_unique<SetInsertEffectParameterCommand>(eng, trackId, fxId, paramName, value), proj);
+}
+
+// ==========================================
+// MCPSERVER CORE CLASS METHODS
+// ==========================================
+
+McpServer::McpServer(ProjectState& project, AudioEngine& engine, UndoStack& undoStack, ShadowStateBuffer& shadowBuffer, bool isHeadless)
+    : juce::Thread("McpServerThread"), mProject(project), mEngine(engine), mUndoStack(undoStack), mShadowBuffer(shadowBuffer), mIsHeadless(isHeadless) {
+    mSessionToken = juce::String(juce::Random::getSystemRandom().nextInt64()).toStdString();
+    
+    // --- STDOUT HARDENING FOR HEADLESS MCP ---
+    std::cout.flush();
+    fflush(stdout);
+
+#ifdef _WIN32
+    mOriginalStdoutFd = _dup(1);
+    if (_dup2(2, 1) != 0) {
+        std::cerr << "Warning: Failed to redirect stdout to stderr on Windows.\n";
+    }
+#else
+    mOriginalStdoutFd = dup(1);
+    if (dup2(2, 1) != 0) {
+        std::cerr << "Warning: Failed to redirect stdout to stderr on POSIX.\n";
+    }
+#endif
+
+    mPrivateStdoutFd = mOriginalStdoutFd;
+    mOldCoutBuffer = std::cout.rdbuf(std::cerr.rdbuf());
+
+    initializeRegistry();
+}
+
+McpServer::~McpServer() {
+    stopServer();
+
+    if (mOldCoutBuffer != nullptr) {
+        std::cout.rdbuf(mOldCoutBuffer);
+    }
+    
+    if (mOriginalStdoutFd != -1) {
+        std::cout.flush();
+        fflush(stdout);
+#ifdef _WIN32
+        _dup2(mOriginalStdoutFd, 1);
+        _close(mOriginalStdoutFd);
+#else
+        dup2(mOriginalStdoutFd, 1);
+        close(mOriginalStdoutFd);
+#endif
+    }
+}
+
+void McpServer::stopServer() {
+    if (isThreadRunning()) {
+        signalThreadShouldExit();
+        stopThread(1000);
+    }
+}
+
+juce::File McpServer::getAssetsDir() const {
+    juce::File assetDir = juce::File::getCurrentWorkingDirectory().getChildFile("assets");
+    if (!assetDir.exists() || !assetDir.isDirectory()) {
+        assetDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile)
+                       .getParentDirectory()
+                       .getChildFile("assets");
+    }
+    return assetDir;
+}
+
+std::string McpServer::serializeProjectStateSafe(std::string* outProjectPath) {
+    uint64_t currentVersion = mUndoStack.getVersion();
+    if (currentVersion == mLastSerializedVersion && !mCachedShadowState.empty()) {
+        return mCachedShadowState;
+    }
+
+    std::string currentJson;
+    if (auto* messageManager = juce::MessageManager::getInstanceWithoutCreating()) {
+        if (messageManager->isThisTheMessageThread()) {
+            currentJson = serializeProject(mProject, mEngine.getPlayheadBeats(), mEngine.isPlaying(),
+                                           mEngine.isRecording(), mEngine.getManualLatencyOffsetMs(),
+                                           mEngine.getInputLatency(), mEngine.getOutputLatency(),
+                                           "", "", {}, mEngine.getPluginScanStatus(), mEngine.getScannedPluginsVar(),
+                                           mEngine.getMirrorDesyncCount());
+            if (outProjectPath != nullptr) {
+                *outProjectPath = mProject.projectFilePath;
+            }
+        } else {
+            struct SerializeContext {
+                McpServer* server;
+                std::string json;
+                std::string projectFilePath;
+                juce::WaitableEvent finishedEvent { false };
+            };
+            auto context = std::make_shared<SerializeContext>();
+            context->server = this;
+
+            juce::MessageManager::getInstance()->callAsync([context]() {
+                context->json = serializeProject(context->server->mProject, 
+                                                context->server->mEngine.getPlayheadBeats(), 
+                                                context->server->mEngine.isPlaying(),
+                                                context->server->mEngine.isRecording(), 
+                                                context->server->mEngine.getManualLatencyOffsetMs(),
+                                                context->server->mEngine.getInputLatency(), 
+                                                context->server->mEngine.getOutputLatency(),
+                                                "", "", {}, 
+                                                context->server->mEngine.getPluginScanStatus(), 
+                                                context->server->mEngine.getScannedPluginsVar(),
+                                                context->server->mEngine.getMirrorDesyncCount());
+                context->projectFilePath = context->server->mProject.projectFilePath;
+                context->finishedEvent.signal();
+            });
+
+            while (!threadShouldExit() && !context->finishedEvent.wait(50)) {}
+            currentJson = std::move(context->json);
+            if (outProjectPath != nullptr) {
+                *outProjectPath = context->projectFilePath;
+            }
+        }
+    } else {
+        currentJson = serializeProject(mProject, mEngine.getPlayheadBeats(), mEngine.isPlaying(),
+                                       mEngine.isRecording(), mEngine.getManualLatencyOffsetMs(),
+                                       mEngine.getInputLatency(), mEngine.getOutputLatency(),
+                                       "", "", {}, mEngine.getPluginScanStatus(), mEngine.getScannedPluginsVar(),
+                                       mEngine.getMirrorDesyncCount());
+        if (outProjectPath != nullptr) {
+            *outProjectPath = mProject.projectFilePath;
+        }
+    }
+    mCachedShadowState = currentJson;
+    mLastSerializedVersion = currentVersion;
+    return currentJson;
+}
+
+void McpServer::initializeRegistry() {
+    // Helper schema creation functions have been moved to the anonymous namespace.
+
+    // 1. play
+    mRegistry.push_back({
+        "play",
+        "Start audio playback.",
+        false,
+        makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return stack.executeDirect(std::make_unique<TransportPlayCommand>(eng), proj);
+        }
+    });
+
+    // 2. stop
+    mRegistry.push_back({
+        "stop",
+        "Stop audio playback.",
+        false,
+        makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            bool wasRecording = eng.isRecording();
+            bool success = stack.executeDirect(std::make_unique<TransportStopCommand>(eng), proj);
+            if (success && wasRecording) {
+                std::vector<AudioEngine::RecordedAudioFile> recordedFiles;
+                eng.stopAudioRecording(recordedFiles);
+                std::vector<RecordedMidiNote> recordedMidi;
+                eng.stopMidiRecording(recordedMidi);
+                if (!recordedFiles.empty() || !recordedMidi.empty()) {
+                    stack.executeCommand(std::make_unique<CommitRecordingCommand>(recordedMidi, recordedFiles, &eng), proj);
+                }
+            }
+            return success;
+        }
+    });
+
+    // 3. seek
+    mRegistry.push_back({
+        "seek",
+        "Seek the playhead to a specific position in beats.",
+        false,
+        makeSchema({
+            {"position_beats", makeProp("number", "Target position in beats.")}
+        }, {"position_beats"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            double beats = static_cast<double>(obj->getProperty("position_beats"));
+            bool wasRecording = eng.isRecording();
+            bool success = stack.executeDirect(std::make_unique<TransportSeekCommand>(eng, beats), proj);
+            if (success && wasRecording) {
+                std::vector<AudioEngine::RecordedAudioFile> recordedFiles;
+                eng.stopAudioRecording(recordedFiles);
+                std::vector<RecordedMidiNote> recordedMidi;
+                eng.stopMidiRecording(recordedMidi);
+                if (!recordedFiles.empty() || !recordedMidi.empty()) {
+                    stack.executeCommand(std::make_unique<CommitRecordingCommand>(recordedMidi, recordedFiles, &eng), proj);
+                }
+            }
+            return success;
+        }
+    });
+
+    // 4. toggle_record
+    mRegistry.push_back({
+        "toggle_record",
+        "Start or stop recording on armed tracks.",
+        true,
+        makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            bool wasRecording = eng.isRecording();
+            if (!wasRecording) {
+                bool anyArmed = false;
+                for (const auto& track : proj.tracks) {
+                    if (track.isArmed) {
+                        anyArmed = true;
+                        break;
+                    }
+                }
+                if (!anyArmed) {
+                    Track* target = nullptr;
+                    for (auto& track : proj.tracks) {
+                        if (track.type == TrackType::Midi || track.type == TrackType::Drummer) {
+                            target = &track;
+                            break;
+                        }
+                    }
+                    if (!target && !proj.tracks.empty()) {
+                        target = &proj.tracks.front();
+                    }
+                    if (target) {
+                        stack.executeCommand(std::make_unique<ArmTrackCommand>(target->id, true), proj);
+                    } else {
+                        auto addCmd = std::make_unique<AddTrackCommand>("", "", TrackType::Midi);
+                        auto* rawAddCmd = addCmd.get();
+                        stack.executeCommand(std::move(addCmd), proj);
+                        std::string newTrackId = rawAddCmd->getCreatedId();
+                        if (!newTrackId.empty()) {
+                            stack.executeCommand(std::make_unique<ArmTrackCommand>(newTrackId, true), proj);
+                        }
+                    }
+                }
+            }
+            
+            bool success = stack.executeDirect(std::make_unique<ToggleRecordingCommand>(eng), proj);
+            
+            if (success && wasRecording) {
+                std::vector<AudioEngine::RecordedAudioFile> recordedFiles;
+                eng.stopAudioRecording(recordedFiles);
+                std::vector<RecordedMidiNote> recordedMidi;
+                eng.stopMidiRecording(recordedMidi);
+                if (!recordedFiles.empty() || !recordedMidi.empty()) {
+                    stack.executeCommand(std::make_unique<CommitRecordingCommand>(recordedMidi, recordedFiles, &eng), proj);
+                }
+            }
+            return success;
+        }
+    });
+
+    // 5. set_tempo
+    mRegistry.push_back({
+        "set_tempo",
+        "Set the project tempo.",
+        true,
+        makeSchema({
+            {"bpm", makeProp("number", "Beats per minute.")}
+        }, {"bpm"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            double bpm = static_cast<double>(obj->getProperty("bpm"));
+            return stack.executeCommand(std::make_unique<SetTempoCommand>(eng, bpm), proj);
+        }
+    });
+
+    // 6. set_time_signature
+    mRegistry.push_back({
+        "set_time_signature",
+        "Set the project time signature.",
+        true,
+        makeSchema({
+            {"numerator", makeProp("integer", "Time signature numerator.")},
+            {"denominator", makeProp("integer", "Time signature denominator.")}
+        }, {"numerator", "denominator"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            int num = static_cast<int>(obj->getProperty("numerator"));
+            int den = static_cast<int>(obj->getProperty("denominator"));
+            return stack.executeCommand(std::make_unique<SetTimeSignatureCommand>(num, den), proj);
+        }
+    });
+
+
+    // 7. set_metronome
+    mRegistry.push_back({
+        "set_metronome",
+        "Enable or disable the metronome audio click.",
+        true,
+        makeSchema({
+            {"enabled", makeProp("boolean", "Metronome status.")}
+        }, {"enabled"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            bool enabled = static_cast<bool>(obj->getProperty("enabled"));
+            return stack.executeCommand(std::make_unique<SetMetronomeCommand>(eng, enabled), proj);
+        }
+    });
+
+    // 8. set_count_in
+    mRegistry.push_back({
+        "set_count_in",
+        "Enable or disable the 1-bar pre-roll count-in.",
+        true,
+        makeSchema({
+            {"enabled", makeProp("boolean", "Count-in status.")}
+        }, {"enabled"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            bool enabled = static_cast<bool>(obj->getProperty("enabled"));
+            return stack.executeCommand(std::make_unique<SetCountInCommand>(eng, enabled), proj);
+        }
+    });
+
+    // 9. add_track
+    mRegistry.push_back({
+        "add_track",
+        "Add a new track to the project.",
+        true,
+        makeSchema({
+            {"id", makeProp("string", "Unique ID. If empty, a monotonic trk_N ID will be generated.")},
+            {"name", makeProp("string", "Friendly name. If empty, a default name will be generated.")},
+            {"type", makeEnumProp("string", "Track type.", {"audio", "midi", "drummer"})}
+        }, {"type"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string id = obj->getProperty("id").toString().toStdString();
+            std::string nameStr = obj->getProperty("name").toString().toStdString();
+            std::string typeStr = obj->getProperty("type").toString().toStdString();
+            TrackType type = (typeStr == "audio") ? TrackType::Audio : 
+                             ((typeStr == "midi") ? TrackType::Midi : TrackType::Drummer);
+            return stack.executeCommand(std::make_unique<AddTrackCommand>(id, nameStr, type), proj, &outCreatedId);
+        }
+    });
+
+    // 10. delete_track
+    mRegistry.push_back({
+        "delete_track",
+        "Delete an existing track.",
+        true,
+        makeSchema({
+            {"id", makeProp("string", "The ID of the track to delete.")},
+            {"confirm", makeProp("boolean", "Confirm deletion of the track.")},
+            {"requestState", makeProp("string", "State token from input_required response.")}
+        }, {"id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string id = obj->getProperty("id").toString().toStdString();
+            return stack.executeCommand(std::make_unique<DeleteTrackCommand>(id), proj);
+        }
+    });
+
+    // 11. rename_track
+    mRegistry.push_back({
+        "rename_track",
+        "Rename a track.",
+        true,
+        makeSchema({
+            {"id", makeProp("string", "The track ID.")},
+            {"new_name", makeProp("string", "The new name.")}
+        }, {"id", "new_name"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string id = obj->getProperty("id").toString().toStdString();
+            std::string name = obj->getProperty("new_name").toString().toStdString();
+            return stack.executeCommand(std::make_unique<RenameTrackCommand>(id, name), proj);
+        }
+    });
+
+    // 12. arm_track
+    mRegistry.push_back({
+        "arm_track",
+        "Arm or disarm a track for recording.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "The track ID.")},
+            {"arm", makeProp("boolean", "Armed status.")}
+        }, {"track_id", "arm"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string id = obj->getProperty("track_id").toString().toStdString();
+            bool arm = static_cast<bool>(obj->getProperty("arm"));
+            return stack.executeCommand(std::make_unique<ArmTrackCommand>(id, arm), proj);
+        }
+    });
+
+    // 13. import_audio_file
+    mRegistry.push_back({
+        "import_audio_file",
+        "Import an audio file into a track. Supports optional loop_original_bpm for tempo-matching.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Target track ID.")},
+            {"file_path", makeProp("string", "Absolute path to the audio file.")},
+            {"start_beat", makeProp("number", "Start position in beats.")},
+            {"region_id", makeProp("string", "Optional custom region ID.")},
+            {"loop_original_bpm", makeProp("number", "Optional original BPM for tempo-matching resampling. If <= 0 or omitted, auto-detection from filename is performed.")}
+        }, {"track_id", "file_path", "start_beat"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            std::string filePath = obj->getProperty("file_path").toString().toStdString();
+            juce::File resolvedFile;
+            if (!isPathSafe(filePath, proj, resolvedFile, false)) {
+                stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + filePath + "'.");
+                return false;
+            }
+            double startBeat = static_cast<double>(obj->getProperty("start_beat"));
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            double loopOriginalBpm = obj->hasProperty("loop_original_bpm") ? static_cast<double>(obj->getProperty("loop_original_bpm")) : 0.0;
+            return stack.executeCommand(std::make_unique<ImportAudioFileCommand>(trackId, resolvedFile.getFullPathName().toStdString(), startBeat, regionId, loopOriginalBpm), proj, &outCreatedId);
+        }
+    });
+
+    // 14. import_midi_file
+    mRegistry.push_back({
+        "import_midi_file",
+        "Import a Standard MIDI File (.mid) into a MIDI track.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Target track ID.")},
+            {"file_path", makeProp("string", "Absolute path to the MIDI file.")},
+            {"start_beat", makeProp("number", "Start position in beats.")},
+            {"region_id", makeProp("string", "Optional custom region ID.")}
+        }, {"track_id", "file_path", "start_beat"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            std::string filePath = obj->getProperty("file_path").toString().toStdString();
+            juce::File resolvedFile;
+            if (!isPathSafe(filePath, proj, resolvedFile, false)) {
+                stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + filePath + "'.");
+                return false;
+            }
+            double startBeat = static_cast<double>(obj->getProperty("start_beat"));
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            return stack.executeCommand(std::make_unique<ImportMidiFileCommand>(trackId, resolvedFile.getFullPathName().toStdString(), startBeat, regionId), proj, &outCreatedId);
+        }
+    });
+
+    // 15. move_region
+    mRegistry.push_back({
+        "move_region",
+        "Move a region to a new track or start beat.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "Region ID.")},
+            {"track_id", makeProp("string", "Destination track ID.")},
+            {"start_beat", makeProp("number", "Destination start beat.")}
+        }, {"region_id", "track_id", "start_beat"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regId = obj->getProperty("region_id").toString().toStdString();
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            double startBeat = static_cast<double>(obj->getProperty("start_beat"));
+            return stack.executeCommand(std::make_unique<MoveRegionCommand>(regId, trackId, startBeat), proj);
+        }
+    });
+
+    // 16. delete_region
+    mRegistry.push_back({
+        "delete_region",
+        "Delete a region.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "The ID of the region to delete.")}
+        }, {"region_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regId = obj->getProperty("region_id").toString().toStdString();
+            return stack.executeCommand(std::make_unique<DeleteRegionCommand>(regId), proj);
+        }
+    });
+
+    // 17. split_region
+    mRegistry.push_back({
+        "split_region",
+        "Split a region at a specific timeline beat position.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "Region ID to split.")},
+            {"at_beat", makeProp("number", "Split position in timeline beats.")},
+            {"new_region_id", makeProp("string", "Optional ID for the new region created.")}
+        }, {"region_id", "at_beat"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regId = obj->getProperty("region_id").toString().toStdString();
+            double atBeat = static_cast<double>(obj->getProperty("at_beat"));
+            std::string newRegId = obj->getProperty("new_region_id").toString().toStdString();
+            return stack.executeCommand(std::make_unique<SplitRegionCommand>(regId, atBeat, newRegId), proj, &outCreatedId);
+        }
+    });
+
+    // 18. trim_region
+    mRegistry.push_back({
+        "trim_region",
+        "Resize a region by trimming its start and end beats.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "Region ID.")},
+            {"start_beat", makeProp("number", "New start beat.")},
+            {"end_beat", makeProp("number", "New end beat.")}
+        }, {"region_id", "start_beat", "end_beat"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regId = obj->getProperty("region_id").toString().toStdString();
+            double startBeat = static_cast<double>(obj->getProperty("start_beat"));
+            double endBeat = static_cast<double>(obj->getProperty("end_beat"));
+            return stack.executeCommand(std::make_unique<TrimRegionCommand>(regId, startBeat, endBeat), proj);
+        }
+    });
+
+    // 19. duplicate_region
+    mRegistry.push_back({
+        "duplicate_region",
+        "Duplicate a region at a specific timeline position.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "Region ID to duplicate.")},
+            {"new_region_id", makeProp("string", "Optional ID for the duplicate region.")},
+            {"start_beat", makeProp("number", "Start position in beats for the duplicate.")}
+        }, {"region_id", "start_beat"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regId = obj->getProperty("region_id").toString().toStdString();
+            std::string newRegId = obj->getProperty("new_region_id").toString().toStdString();
+            double start = static_cast<double>(obj->getProperty("start_beat"));
+            return stack.executeCommand(std::make_unique<DuplicateRegionCommand>(regId, newRegId, start), proj, &outCreatedId);
+        }
+    });
+
+    // 20. add_midi_note
+    mRegistry.push_back({
+        "add_midi_note",
+        "Add a note to a MIDI region. Note: For bulk note insertion, prefer the batch 'add_notes' tool to save tokens and improve sync performance.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "Target MIDI region ID.")},
+            {"note_id", makeProp("string", "Optional custom note ID.")},
+            {"pitch", makeProp("integer", "MIDI pitch (0-127).")},
+            {"start_beat", makeProp("number", "Start position relative to the region start.")},
+            {"length_beats", makeProp("number", "Note length in beats.")},
+            {"velocity", makeProp("number", "Optional velocity (0.0-1.0, default 0.8).")},
+            {"pitch_offset_cents", makeProp("number", "Optional pitch offset in cents (default 0.0).")}
+        }, {"region_id", "pitch", "start_beat", "length_beats"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            MidiNote note;
+            note.id = obj->getProperty("note_id").toString().toStdString();
+            note.pitch = static_cast<int>(obj->getProperty("pitch"));
+            note.startBeat = static_cast<double>(obj->getProperty("start_beat"));
+            note.lengthBeats = static_cast<double>(obj->getProperty("length_beats"));
+            note.velocity = obj->hasProperty("velocity") ? static_cast<float>(obj->getProperty("velocity")) : 0.8f;
+            note.pitchOffsetCents = obj->hasProperty("pitch_offset_cents") ? static_cast<double>(obj->getProperty("pitch_offset_cents")) : 0.0;
+            return stack.executeCommand(std::make_unique<AddMidiNoteCommand>(regionId, note), proj, &outCreatedId);
+        }
+    });
+
+    // 21. update_midi_note
+    mRegistry.push_back({
+        "update_midi_note",
+        "Update properties of a MIDI note.",
+        true,
+        makeSchema({
+            {"note_id", makeProp("string", "Note ID.")},
+            {"pitch", makeProp("integer", "New pitch (0-127).")},
+            {"start_beat", makeProp("number", "New start position relative to region start.")},
+            {"length_beats", makeProp("number", "New length in beats.")},
+            {"velocity", makeProp("number", "New velocity (0.0-1.0).")},
+            {"pitch_offset_cents", makeProp("number", "Optional new pitch offset in cents.")}
+        }, {"note_id", "pitch", "start_beat", "length_beats", "velocity"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string noteId = obj->getProperty("note_id").toString().toStdString();
+            int pitch = static_cast<int>(obj->getProperty("pitch"));
+            double start = static_cast<double>(obj->getProperty("start_beat"));
+            double len = static_cast<double>(obj->getProperty("length_beats"));
+            float vel = static_cast<float>(obj->getProperty("velocity"));
+            double cents = 0.0;
+            if (obj->hasProperty("pitch_offset_cents")) {
+                cents = static_cast<double>(obj->getProperty("pitch_offset_cents"));
+            } else {
+                auto res = findNote(proj, noteId);
+                if (res.note) {
+                    cents = res.note->pitchOffsetCents;
+                }
+            }
+            return stack.executeCommand(std::make_unique<UpdateMidiNoteCommand>(noteId, pitch, start, len, vel, cents), proj);
+        }
+    });
+
+    mRegistry.push_back({
+        "add_midi_controller_event",
+        "Add a MIDI controller event (CC or PitchBend) to a MIDI region.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "Target MIDI region ID.")},
+            {"type", makeProp("integer", "Event type (0: CC, 1: PitchBend).")},
+            {"beat", makeProp("number", "Position in beats relative to the region start.")},
+            {"num", makeProp("integer", "Optional CC number (e.g. 64 for sustain, default 0).")},
+            {"value", makeProp("number", "Value (0-127 for CC; -1.0 to 1.0 for PitchBend).")}
+        }, {"region_id", "type", "beat", "value"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            MidiControllerEvent evt;
+            evt.type = static_cast<int>(obj->getProperty("type"));
+            evt.beat = static_cast<double>(obj->getProperty("beat"));
+            evt.num = obj->hasProperty("num") ? static_cast<int>(obj->getProperty("num")) : 0;
+            evt.value = static_cast<float>(obj->getProperty("value"));
+            return stack.executeCommand(std::make_unique<AddMidiControllerEventCommand>(regionId, evt), proj, &outCreatedId);
+        }
+    });
+
+    mRegistry.push_back({
+        "update_midi_controller_event",
+        "Update an existing MIDI controller event in a MIDI region.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "Target MIDI region ID.")},
+            {"event_id", makeProp("string", "The ID of the event to update.")},
+            {"type", makeProp("integer", "New event type (0: CC, 1: PitchBend).")},
+            {"beat", makeProp("number", "New position in beats relative to the region start.")},
+            {"num", makeProp("integer", "New CC number.")},
+            {"value", makeProp("number", "New value (0-127 for CC; -1.0 to 1.0 for PitchBend).")}
+        }, {"region_id", "event_id", "type", "beat", "num", "value"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            std::string eventId = obj->getProperty("event_id").toString().toStdString();
+            int type = static_cast<int>(obj->getProperty("type"));
+            double beat = static_cast<double>(obj->getProperty("beat"));
+            int num = static_cast<int>(obj->getProperty("num"));
+            float value = static_cast<float>(obj->getProperty("value"));
+            return stack.executeCommand(std::make_unique<UpdateMidiControllerEventCommand>(regionId, eventId, beat, type, num, value), proj);
+        }
+    });
+
+    mRegistry.push_back({
+        "delete_midi_controller_events",
+        "Delete one or more controller events from a MIDI region.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "MIDI region ID.")},
+            {"event_ids", makeArrayProp("string", "Specific event IDs to delete.")}
+        }, {"region_id", "event_ids"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            std::vector<std::string> eventIds;
+            if (auto* arr = obj->getProperty("event_ids").getArray()) {
+                for (int i = 0; i < arr->size(); ++i) {
+                    eventIds.push_back(arr->getReference(i).toString().toStdString());
+                }
+            }
+            return stack.executeCommand(std::make_unique<DeleteMidiControllerEventsCommand>(regionId, eventIds), proj);
+        }
+    });
+
+    // 22. delete_midi_notes
+    mRegistry.push_back({
+        "delete_midi_notes",
+        "Delete one or more notes from a MIDI region.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "MIDI region ID.")},
+            {"note_ids", makeArrayProp("string", "Optional specific note IDs to delete.")},
+            {"pitch", makeProp("integer", "Optional filter pitch.")},
+            {"start_beat", makeProp("number", "Optional range start beat.")},
+            {"end_beat", makeProp("number", "Optional range end beat.")}
+        }, {"region_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            if (obj->hasProperty("note_ids")) {
+                std::vector<std::string> noteIds;
+                if (auto* arr = obj->getProperty("note_ids").getArray()) {
+                    for (int i = 0; i < arr->size(); ++i) {
+                        noteIds.push_back(arr->getReference(i).toString().toStdString());
+                    }
+                }
+                return stack.executeCommand(std::make_unique<DeleteMidiNotesCommand>(regionId, noteIds), proj);
+            }
+            int pitch = obj->hasProperty("pitch") ? static_cast<int>(obj->getProperty("pitch")) : -1;
+            double start = obj->hasProperty("start_beat") ? static_cast<double>(obj->getProperty("start_beat")) : -1.0;
+            double end = obj->hasProperty("end_beat") ? static_cast<double>(obj->getProperty("end_beat")) : -1.0;
+            return stack.executeCommand(std::make_unique<DeleteMidiNotesCommand>(regionId, pitch, start, end), proj);
+        }
+    });
+
+    mRegistry.push_back({
+        "quantize_midi_region",
+        "Quantize all MIDI notes in a region to a grid division.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "MIDI region ID.")},
+            {"grid_beats", makeProp("number", "Grid division in beats (e.g., 0.25 for 1/16 note, 1.0 for 1/4 note).")}
+        }, {"region_id", "grid_beats"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            double grid = static_cast<double>(obj->getProperty("grid_beats"));
+            return stack.executeCommand(std::make_unique<QuantizeMidiRegionCommand>(regionId, grid), proj);
+        }
+    });
+
+    mRegistry.push_back({
+        "transpose_midi_region",
+        "Transpose all MIDI notes in a region by a semitone offset.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "MIDI region ID.")},
+            {"semitones", makeProp("integer", "Semitone offset (positive or negative integer).")}
+        }, {"region_id", "semitones"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            int semitones = static_cast<int>(obj->getProperty("semitones"));
+            return stack.executeCommand(std::make_unique<TransposeMidiRegionCommand>(regionId, semitones), proj);
+        }
+    });
+
+    mRegistry.push_back({
+        "set_audio_region_gain",
+        "Set the linear gain factor for an audio region.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "Audio region ID.")},
+            {"gain", makeProp("number", "Linear gain multiplier (e.g., 1.0 is unity, 0.5 is half amplitude).")}
+        }, {"region_id", "gain"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            float gain = static_cast<float>(obj->getProperty("gain"));
+            return stack.executeCommand(std::make_unique<SetAudioRegionGainCommand>(regionId, gain), proj);
+        }
+    });
+
+    mRegistry.push_back({
+        "set_audio_region_fades",
+        "Set the fade-in and fade-out durations in beats for an audio region.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "Audio region ID.")},
+            {"fade_in_beats", makeProp("number", "Fade-in duration in beats.")},
+            {"fade_out_beats", makeProp("number", "Fade-out duration in beats.")}
+        }, {"region_id", "fade_in_beats", "fade_out_beats"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            double fin = static_cast<double>(obj->getProperty("fade_in_beats"));
+            double fout = static_cast<double>(obj->getProperty("fade_out_beats"));
+            return stack.executeCommand(std::make_unique<SetAudioRegionFadesCommand>(regionId, fin, fout), proj);
+        }
+    });
+
+    mRegistry.push_back({
+        "set_region_loop",
+        "Configure looping parameters for a region.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "Region ID.")},
+            {"loop_enabled", makeProp("boolean", "Whether looping is enabled.")},
+            {"loop_length_beats", makeProp("number", "Loop cycle duration in beats (0.0 to match region length).")}
+        }, {"region_id", "loop_enabled", "loop_length_beats"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            bool loop = static_cast<bool>(obj->getProperty("loop_enabled"));
+            double len = static_cast<double>(obj->getProperty("loop_length_beats"));
+            return stack.executeCommand(std::make_unique<SetRegionLoopCommand>(regionId, loop, len), proj);
+        }
+    });
+
+    mRegistry.push_back({
+        "set_track_input_channel",
+        "Select which physical audio input channel a track records from. Pass -1 for auto (falls back to the track's position in the project).",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Track ID.")},
+            {"channel", makeProp("integer", "Zero-based input channel index, or -1 for auto.")}
+        }, {"track_id", "channel"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            int channel = static_cast<int>(obj->getProperty("channel"));
+            return stack.executeCommand(std::make_unique<SetTrackInputChannelCommand>(trackId, channel), proj);
+        }
+    });
+
+    mRegistry.push_back({
+        "set_track_row_height",
+        "Set a track's display row height in pixels, clamped to [40, 200].",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Track ID.")},
+            {"height", makeProp("number", "Row height in pixels (clamped to 40-200).")}
+        }, {"track_id", "height"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            float height = static_cast<float>(obj->getProperty("height"));
+            return stack.executeCommand(std::make_unique<SetTrackRowHeightCommand>(trackId, height), proj);
+        }
+    });
+
+    mRegistry.push_back({
+        "set_track_color",
+        "Set a track's display color as a hex string (e.g. '#ff8844'), or empty to reset to the default palette color.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Track ID.")},
+            {"color_hex", makeProp("string", "Hex color string ('#rrggbb'), or empty for default.")}
+        }, {"track_id", "color_hex"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            std::string colorHex = obj->getProperty("color_hex").toString().toStdString();
+            return stack.executeCommand(std::make_unique<SetTrackColorCommand>(trackId, colorHex), proj);
+        }
+    });
+
+    // 23. set_volume
+    mRegistry.push_back({
+        "set_volume",
+        "Set volume level in dB for a track.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Track ID.")},
+            {"volume_db", makeProp("number", "Volume in dB.")}
+        }, {"track_id", "volume_db"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string id = obj->getProperty("track_id").toString().toStdString();
+            float vol = static_cast<float>(obj->getProperty("volume_db"));
+            return stack.executeCommand(std::make_unique<SetVolumeCommand>(id, vol), proj);
+        }
+    });
+
+    // 24. set_master_volume
+    mRegistry.push_back({
+        "set_master_volume",
+        "Set master volume level in dB.",
+        true,
+        makeSchema({
+            {"volume_db", makeProp("number", "Volume in dB.")}
+        }, {"volume_db"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            float vol = static_cast<float>(obj->getProperty("volume_db"));
+            return stack.executeCommand(std::make_unique<SetMasterVolumeCommand>(eng, vol), proj);
+        }
+    });
+
+    // 25. set_pan
+    mRegistry.push_back({
+        "set_pan",
+        "Set panning value for a track.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Track ID.")},
+            {"pan", makeProp("number", "Panning value (-1.0 to 1.0).")}
+        }, {"track_id", "pan"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string id = obj->getProperty("track_id").toString().toStdString();
+            float pan = static_cast<float>(obj->getProperty("pan"));
+            return stack.executeCommand(std::make_unique<SetPanCommand>(id, pan), proj);
+        }
+    });
+
+    // 25.5. set_track_instrument
+    mRegistry.push_back({
+        "set_track_instrument",
+        "Set the instrument (preset, plugin, or built-in ADSR/waveshape) for a MIDI track.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Track ID.")},
+            {"preset", makeProp("string", "Preset name (e.g. 'Sine Bass', 'Square Lead', 'Mock strings', etc.). Optional if raw parameters or plugin are provided.")},
+            {"plugin_name", makeProp("string", "Optional VST3 instrument plugin name (if raw plugin setting wanted).")},
+            {"plugin_path", makeProp("string", "Optional VST3 instrument plugin path/identifier.")},
+            {"attack", makeProp("number", "Attack time in seconds (0.01 to 2.0). Optional if preset or plugin is provided.")},
+            {"decay", makeProp("number", "Decay time in seconds (0.01 to 2.0). Optional if preset or plugin is provided.")},
+            {"sustain", makeProp("number", "Sustain level (0.0 to 1.0). Optional if preset or plugin is provided.")},
+            {"release", makeProp("number", "Release time in seconds (0.01 to 2.0). Optional if preset or plugin is provided.")},
+            {"wave_shape", makeProp("integer", "Waveshape type (0: Sine, 1: Square, 2: Triangle, 3: Sawtooth). Optional if preset or plugin is provided.")}
+        }, {"track_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& engine, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            if (obj->hasProperty("preset")) {
+                std::string preset = obj->getProperty("preset").toString().toStdString();
+                return stack.executeCommand(std::make_unique<SetTrackInstrumentCommand>(&engine, trackId, preset), proj);
+            } else if (obj->hasProperty("plugin_name") && obj->hasProperty("plugin_path")) {
+                std::string pluginName = obj->getProperty("plugin_name").toString().toStdString();
+                std::string pluginPath = obj->getProperty("plugin_path").toString().toStdString();
+                return stack.executeCommand(std::make_unique<SetTrackInstrumentCommand>(&engine, trackId, pluginName, pluginPath), proj);
+            } else {
+                float attack = static_cast<float>(obj->getProperty("attack"));
+                float decay = static_cast<float>(obj->getProperty("decay"));
+                float sustain = static_cast<float>(obj->getProperty("sustain"));
+                float release = static_cast<float>(obj->getProperty("release"));
+                int waveShape = static_cast<int>(obj->getProperty("wave_shape"));
+                return stack.executeCommand(std::make_unique<SetTrackInstrumentCommand>(&engine, trackId, attack, decay, sustain, release, waveShape), proj);
+            }
+        }
+    });
+
+    // 26. toggle_mute
+    mRegistry.push_back({
+        "toggle_mute",
+        "Toggle mute status for a track.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Track ID.")}
+        }, {"track_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string id = obj->getProperty("track_id").toString().toStdString();
+            return stack.executeCommand(std::make_unique<ToggleMuteCommand>(id), proj);
+        }
+    });
+
+    // 27. toggle_solo
+    mRegistry.push_back({
+        "toggle_solo",
+        "Toggle solo status for a track.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Track ID.")}
+        }, {"track_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string id = obj->getProperty("track_id").toString().toStdString();
+            return stack.executeCommand(std::make_unique<ToggleSoloCommand>(id), proj);
+        }
+    });
+
+    // 28. add_insert_effect
+    mRegistry.push_back({
+        "add_insert_effect",
+        "Add an insert effect (EQ, Compressor, Reverb, vst_plugin) to a track.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Track ID.")},
+            {"effect_id", makeProp("string", "Effect ID.")},
+            {"effect_type", makeEnumProp("string", "Effect type.", {"EQ", "Compressor", "Reverb", "vst_plugin"})},
+            {"parameters", makeProp("object", "Optional initial parameters.")},
+            {"plugin_path", makeProp("string", "Optional VST3 plugin path.")},
+            {"plugin_name", makeProp("string", "Optional VST3 plugin name.")},
+            {"is_instrument", makeProp("boolean", "Optional VST3 instrument flag.")},
+            {"state_base64", makeProp("string", "Optional VST3 base64 state chunk.")}
+        }, {"track_id", "effect_id", "effect_type"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return parseAddInsertEffect(args, eng, proj, stack);
+        }
+    });
+
+    // 29. remove_insert_effect
+    mRegistry.push_back({
+        "remove_insert_effect",
+        "Remove an insert effect from a track.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Track ID.")},
+            {"effect_id", makeProp("string", "Effect ID.")}
+        }, {"track_id", "effect_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return parseRemoveInsertEffect(args, eng, proj, stack);
+        }
+    });
+
+    // 30. set_insert_effect_parameter
+    mRegistry.push_back({
+        "set_insert_effect_parameter",
+        "Set parameter value of an insert effect.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Track ID.")},
+            {"effect_id", makeProp("string", "Effect ID.")},
+            {"parameter_name", makeProp("string", "Parameter name.")},
+            {"parameter_value", makeProp("number", "Parameter value.")}
+        }, {"track_id", "effect_id", "parameter_name", "parameter_value"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return parseSetInsertEffectParameter(args, eng, proj, stack);
+        }
+    });
+
+    // 31. new_project
+    mRegistry.push_back({
+        "new_project",
+        "Clear current project and create a new project state.",
+        true,
+        makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            bool success = stack.executeCommand(std::make_unique<NewProjectCommand>(), proj);
+            if (success) {
+                eng.setBpm(proj.bpm);
+                eng.setMasterVolumeDb(proj.masterVolumeDb);
+                eng.setMetronomeEnabled(proj.metronomeEnabled);
+                eng.setCountInEnabled(proj.countInEnabled);
+            }
+            return success;
+        }
+    });
+
+    // 32. save_project
+    mRegistry.push_back({
+        "save_project",
+        "Save project state to file.",
+        false,
+        makeSchema({
+            {"path", makeProp("string", "Target file path.")}
+        }, {"path"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string path = obj->getProperty("path").toString().toStdString();
+            juce::File resolvedFile;
+            if (!isPathSafe(path, proj, resolvedFile, false)) {
+                stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + path + "'.");
+                return false;
+            }
+            return stack.executeDirect(std::make_unique<SaveProjectCommand>(resolvedFile.getFullPathName().toStdString()), proj);
+        }
+    });
+
+    // 33. load_project
+    mRegistry.push_back({
+        "load_project",
+        "Load project state from file.",
+        true,
+        makeSchema({
+            {"path", makeProp("string", "Project file path.")}
+        }, {"path"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string path = obj->getProperty("path").toString().toStdString();
+            juce::File resolvedFile;
+            if (!isPathSafe(path, proj, resolvedFile, true)) {
+                stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + path + "'.");
+                return false;
+            }
+            bool success = stack.executeCommand(std::make_unique<LoadProjectCommand>(resolvedFile.getFullPathName().toStdString(), &eng), proj);
+            if (success) {
+                eng.setBpm(proj.bpm);
+                eng.setMasterVolumeDb(proj.masterVolumeDb);
+                eng.setMetronomeEnabled(proj.metronomeEnabled);
+                eng.setCountInEnabled(proj.countInEnabled);
+                syncEngineTracks(proj, eng);
+                syncEngineMidiNotes(proj, eng);
+            }
+            return success;
+        }
+    });
+
+    // 34. render_to_file
+    mRegistry.push_back({
+        "render_to_file",
+        "Render project audio offline to a WAV file.",
+        true,
+        makeSchema({
+            {"file_path", makeProp("string", "Output WAV file path.")},
+            {"start_beat", makeProp("number", "Timeline start beat.")},
+            {"end_beat", makeProp("number", "Timeline end beat.")},
+            {"sample_rate", makeProp("integer", "Optional sample rate (default 44100).")},
+            {"bit_depth", makeProp("integer", "Optional bit depth (default 16).")}
+        }, {"file_path", "start_beat", "end_beat"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string path = obj->getProperty("file_path").toString().toStdString();
+            juce::File resolvedFile;
+            if (!isPathSafe(path, proj, resolvedFile, false)) {
+                stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + path + "'.");
+                return false;
+            }
+            double startBeat = static_cast<double>(obj->getProperty("start_beat"));
+            double endBeat = static_cast<double>(obj->getProperty("end_beat"));
+            int sampleRate = static_cast<int>(obj->getProperty("sample_rate"));
+            int bitDepth = static_cast<int>(obj->getProperty("bit_depth"));
+            if (sampleRate <= 0) sampleRate = 44100;
+            if (bitDepth <= 0) bitDepth = 16;
+            // Rendering changes no project state, so dispatch it directly:
+            // executeDirect does not push an undo entry, clear the redo stack, or
+            // flag unsaved changes -- mirroring the GUI export path (defect D1).
+            return stack.executeDirect(std::make_unique<RenderToFileCommand>(resolvedFile.getFullPathName().toStdString(), startBeat, endBeat, sampleRate, bitDepth), proj);
+        }
+    });
+
+    // 35. undo
+    mRegistry.push_back({
+        "undo",
+        "Undo the last executed command.",
+        false,
+        makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            return stack.undo(proj);
+        }
+    });
+
+    // 36. redo
+    mRegistry.push_back({
+        "redo",
+        "Redo the last undone command.",
+        false,
+        makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            return stack.redo(proj);
+        }
+    });
+
+    // 37. set_plugin_parameter
+    mRegistry.push_back({
+        "set_plugin_parameter",
+        "Set a parameter on a hosted plugin.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Target track ID.")},
+            {"plugin_id", makeProp("string", "Target plugin ID.")},
+            {"parameter_name", makeProp("string", "Name of the parameter.")},
+            {"value", makeProp("number", "Normalized float value between 0.0 and 1.0.")}
+        }, {"track_id", "plugin_id", "parameter_name", "value"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            std::string pluginId = obj->getProperty("plugin_id").toString().toStdString();
+            std::string paramName = obj->getProperty("parameter_name").toString().toStdString();
+            float val = static_cast<float>(obj->getProperty("value"));
+            return stack.executeCommand(std::make_unique<SetPluginParameterCommand>(eng, trackId, pluginId, paramName, val), proj);
+        }
+    });
+
+    // 38. scan_plugins
+    mRegistry.push_back({
+        "scan_plugins",
+        "Scan system folders for installed VST3 plugins.",
+        false,
+        makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return stack.executeDirect(std::make_unique<ScanPluginsCommand>(eng), proj);
+        }
+    });
+
+    // 39. add_automation_point
+    mRegistry.push_back({
+        "add_automation_point",
+        "Add a new automation point to a track parameter lane.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Target track ID.")},
+            {"parameter_id", makeProp("string", "Target parameter ID (e.g. 'volume', 'pan', or custom effect param).")},
+            {"beat", makeProp("number", "Timeline position in beats.")},
+            {"value", makeProp("number", "Parameter value at this beat.")},
+            {"id", makeProp("string", "Optional explicit point ID. If empty, a monotonic ID (ap_N) is generated.")}
+        }, {"track_id", "parameter_id", "beat", "value"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            std::string paramId = obj->getProperty("parameter_id").toString().toStdString();
+            double beat = static_cast<double>(obj->getProperty("beat"));
+            float val = static_cast<float>(obj->getProperty("value"));
+            std::string id = obj->getProperty("id").toString().toStdString();
+            return stack.executeCommand(std::make_unique<AddAutomationPointCommand>(trackId, paramId, beat, val, id), proj, &outCreatedId);
+        }
+    });
+
+    // 40. move_automation_point
+    mRegistry.push_back({
+        "move_automation_point",
+        "Move or edit an existing automation point's beat and value.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Target track ID.")},
+            {"parameter_id", makeProp("string", "Target parameter ID.")},
+            {"point_id", makeProp("string", "Target automation point ID (e.g. 'ap_1').")},
+            {"beat", makeProp("number", "New timeline position in beats.")},
+            {"value", makeProp("number", "New parameter value.")}
+        }, {"track_id", "parameter_id", "point_id", "beat", "value"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            std::string paramId = obj->getProperty("parameter_id").toString().toStdString();
+            std::string pointId = obj->getProperty("point_id").toString().toStdString();
+            double beat = static_cast<double>(obj->getProperty("beat"));
+            float val = static_cast<float>(obj->getProperty("value"));
+            return stack.executeCommand(std::make_unique<MoveAutomationPointCommand>(trackId, paramId, pointId, beat, val), proj);
+        }
+    });
+
+    // 41. delete_automation_point
+    mRegistry.push_back({
+        "delete_automation_point",
+        "Delete an existing automation point.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Target track ID.")},
+            {"parameter_id", makeProp("string", "Target parameter ID.")},
+            {"point_id", makeProp("string", "Target automation point ID to delete.")}
+        }, {"track_id", "parameter_id", "point_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            std::string paramId = obj->getProperty("parameter_id").toString().toStdString();
+            std::string pointId = obj->getProperty("point_id").toString().toStdString();
+            return stack.executeCommand(std::make_unique<DeleteAutomationPointCommand>(trackId, paramId, pointId), proj);
+        }
+    });
+
+    // 42. set_drummer_params
+    mRegistry.push_back({
+        "set_drummer_params",
+        "Set Drummer track parameters: style, intensity, and complexity.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Target Drummer track ID.")},
+            {"style", makeEnumProp("string", "Drum style: Rock, Pop, Electronic, Jazz.", {"Rock", "Pop", "Electronic", "Jazz"})},
+            {"intensity", makeProp("number", "Drum intensity (0.0 to 1.0).")},
+            {"complexity", makeProp("number", "Drum complexity (0.0 to 1.0).")}
+        }, {"track_id", "style", "intensity", "complexity"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            std::string style = obj->getProperty("style").toString().toStdString();
+            float intensity = static_cast<float>(obj->getProperty("intensity"));
+            float complexity = static_cast<float>(obj->getProperty("complexity"));
+            return stack.executeCommand(std::make_unique<SetDrummerTrackParamsCommand>(&eng, trackId, style, intensity, complexity), proj);
+        }
+    });
+
+    // 43. generate_drum_pattern
+    mRegistry.push_back({
+        "generate_drum_pattern",
+        "Generate or regenerate a drum pattern region.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Target Drummer track ID.")},
+            {"region_id", makeProp("string", "Optional target region ID. If omitted, finds or creates one.")},
+            {"start_beat", makeProp("number", "Optional start beat position (default 0.0).")},
+            {"length_beats", makeProp("number", "Optional length in beats (default 16.0).")}
+        }, {"track_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string& outCreatedId) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            std::string regionId = obj->hasProperty("region_id") ? obj->getProperty("region_id").toString().toStdString() : "";
+            double startBeat = obj->hasProperty("start_beat") ? static_cast<double>(obj->getProperty("start_beat")) : 0.0;
+            double lengthBeats = obj->hasProperty("length_beats") ? static_cast<double>(obj->getProperty("length_beats")) : 16.0;
+            return stack.executeCommand(std::make_unique<GenerateDrummerPatternCommand>(&eng, trackId, regionId, startBeat, lengthBeats), proj, &outCreatedId);
+        }
+    });
+
+    // 44. set_region_loop_bpm
+    mRegistry.push_back({
+        "set_region_loop_bpm",
+        "Set the original loop BPM for an audio region to enable tempo-matching resampling.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Target audio track ID.")},
+            {"region_id", makeProp("string", "Target region ID.")},
+            {"loop_original_bpm", makeProp("number", "Original loop BPM (e.g. 120.0). Set to 0.0 to disable tempo matching.")}
+        }, {"track_id", "region_id", "loop_original_bpm"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            double loopBpm = static_cast<double>(obj->getProperty("loop_original_bpm"));
+            return stack.executeCommand(std::make_unique<SetRegionLoopBpmCommand>(trackId, regionId, loopBpm), proj);
+        }
+    });
+
+    // 45. export_midi_file
+    mRegistry.push_back({
+        "export_midi_file",
+        "Export the project MIDI notes offline to a standard multitrack MIDI file (.mid).",
+        true,
+        makeSchema({
+            {"file_path", makeProp("string", "Output MIDI file path (.mid).")}
+        }, {"file_path"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string path = obj->getProperty("file_path").toString().toStdString();
+            juce::File resolvedFile;
+            if (!isPathSafe(path, proj, resolvedFile, false)) {
+                stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + path + "'.");
+                return false;
+            }
+            return stack.executeDirect(std::make_unique<ExportMidiFileCommand>(resolvedFile.getFullPathName().toStdString()), proj);
+        }
+    });
+
+    // 46. set_project_key
+    mRegistry.push_back({
+        "set_project_key",
+        "Set the project key signature.",
+        true,
+        makeSchema({
+            {"key", makeProp("string", "Key signature (e.g., 'C', 'Am', 'F# major', 'Eb minor').")}
+        }, {"key"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string keyStr = obj->getProperty("key").toString().toStdString();
+            std::string root, scale;
+            if (!parseKeySignature(keyStr, root, scale)) {
+                stack.setLastErrorMsg("Invalid key signature format: '" + keyStr + "'.");
+                return false;
+            }
+            return stack.executeCommand(std::make_unique<SetProjectKeyCommand>(root, scale), proj);
+        }
+    });
+
+    // 47. export_musicxml
+    mRegistry.push_back({
+        "export_musicxml",
+        "Export MIDI track(s) to a MusicXML sheet music file (.musicxml).",
+        true,
+        makeSchema({
+            {"file_path", makeProp("string", "Output MusicXML file path (.musicxml).")},
+            {"track_id", makeProp("string", "Optional track ID to export. If omitted, exports all tracks.")}
+        }, {"file_path"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string path = obj->getProperty("file_path").toString().toStdString();
+            std::string trackId = obj->hasProperty("track_id") ? obj->getProperty("track_id").toString().toStdString() : "";
+            juce::File resolvedFile;
+            if (!isPathSafe(path, proj, resolvedFile, false)) {
+                stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + path + "'.");
+                return false;
+            }
+            return stack.executeDirect(std::make_unique<ExportMusicXmlCommand>(resolvedFile.getFullPathName().toStdString(), trackId), proj);
+        }
+    });
+
+    // 48. create_midi_region
+    mRegistry.push_back({
+        "create_midi_region",
+        "Create an empty MIDI region on a MIDI track.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "The ID of the track to add the region to.")},
+            {"start_beat", makeProp("number", "Start position of the region in beats.")},
+            {"length_beats", makeProp("number", "Length of the region in beats.")},
+            {"region_id", makeProp("string", "Optional custom region ID.")}
+        }, {"track_id", "start_beat", "length_beats"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            double start = static_cast<double>(obj->getProperty("start_beat"));
+            double length = static_cast<double>(obj->getProperty("length_beats"));
+            std::string regionId = obj->hasProperty("region_id") ? obj->getProperty("region_id").toString().toStdString() : "";
+            return stack.executeCommand(std::make_unique<CreateMidiRegionCommand>(trackId, start, length, regionId), proj, &outCreatedId);
+        }
+    });
+
+    // 49. add_notes
+    auto* notesProps = new juce::DynamicObject();
+    notesProps->setProperty("note_id", makeProp("string", "Optional custom note ID."));
+    notesProps->setProperty("pitch", makeProp("integer", "MIDI pitch (0-127)."));
+    notesProps->setProperty("start_beat", makeProp("number", "Start position relative to the region start."));
+    notesProps->setProperty("length_beats", makeProp("number", "Note length in beats."));
+    notesProps->setProperty("velocity", makeProp("number", "Optional velocity (0.0-1.0, default 0.8)."));
+    notesProps->setProperty("pitch_offset_cents", makeProp("number", "Optional pitch offset in cents (default 0.0)."));
+    
+    juce::Array<juce::var> notesRequired;
+    notesRequired.add("pitch");
+    notesRequired.add("start_beat");
+    notesRequired.add("length_beats");
+
+    auto* itemsObj = new juce::DynamicObject();
+    itemsObj->setProperty("type", "object");
+    itemsObj->setProperty("properties", juce::var(notesProps));
+    itemsObj->setProperty("required", notesRequired);
+
+    auto* notesArrayProp = new juce::DynamicObject();
+    notesArrayProp->setProperty("type", "array");
+    notesArrayProp->setProperty("description", "Array of MIDI notes to add.");
+    notesArrayProp->setProperty("items", juce::var(itemsObj));
+
+    auto* addNotesSchema = new juce::DynamicObject();
+    addNotesSchema->setProperty("type", "object");
+    auto* addNotesProps = new juce::DynamicObject();
+    addNotesProps->setProperty("region_id", makeProp("string", "Target MIDI region ID."));
+    addNotesProps->setProperty("notes", juce::var(notesArrayProp));
+    addNotesSchema->setProperty("properties", juce::var(addNotesProps));
+
+    juce::Array<juce::var> addNotesRequired;
+    addNotesRequired.add("region_id");
+    addNotesRequired.add("notes");
+    addNotesSchema->setProperty("required", addNotesRequired);
+
+    mRegistry.push_back({
+        "add_notes",
+        "Batch add an array of notes to a MIDI region.",
+        true,
+        juce::var(addNotesSchema),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            
+            juce::var notesVar = obj->getProperty("notes");
+            auto* notesArray = notesVar.getArray();
+            if (!notesArray) {
+                stack.setLastErrorMsg("Invalid notes array");
+                return false;
+            }
+            
+            std::vector<MidiNote> notes;
+            notes.reserve(notesArray->size());
+            
+            for (int i = 0; i < notesArray->size(); ++i) {
+                auto noteVar = notesArray->getReference(i);
+                auto* noteObj = noteVar.getDynamicObject();
+                if (!noteObj) continue;
+                
+                MidiNote note;
+                note.id = noteObj->getProperty("note_id").toString().toStdString();
+                note.pitch = static_cast<int>(noteObj->getProperty("pitch"));
+                note.startBeat = static_cast<double>(noteObj->getProperty("start_beat"));
+                note.lengthBeats = static_cast<double>(noteObj->getProperty("length_beats"));
+                note.velocity = noteObj->hasProperty("velocity") ? static_cast<float>(noteObj->getProperty("velocity")) : 0.8f;
+                note.pitchOffsetCents = noteObj->hasProperty("pitch_offset_cents") ? static_cast<double>(noteObj->getProperty("pitch_offset_cents")) : 0.0;
+                notes.push_back(note);
+            }
+            return stack.executeCommand(std::make_unique<BatchAddMidiNotesCommand>(regionId, notes), proj);
+        }
+    });
+}
+
+bool McpServer::validateAndCleanArgs(const CommandInfo& cmd, const juce::var& inputArgs, juce::var& cleanedArgs, std::string& errorReason) {
+    auto* schemaObj = cmd.inputSchema.getDynamicObject();
+    if (!schemaObj) {
+        cleanedArgs = inputArgs;
+        return true;
+    }
+
+    auto* inputObj = inputArgs.getDynamicObject();
+    auto* propsObj = schemaObj->getProperty("properties").getDynamicObject();
+    if (!propsObj || propsObj->getProperties().size() == 0) {
+        cleanedArgs = new juce::DynamicObject();
+        return true;
+    }
+
+    if (!inputObj) {
+        if (schemaObj->hasProperty("required")) {
+            auto* reqArr = schemaObj->getProperty("required").getArray();
+            if (reqArr && reqArr->size() > 0) {
+                errorReason = "Arguments must be a JSON object, but none was provided.";
+                return false;
+            }
+        }
+        cleanedArgs = new juce::DynamicObject();
+        return true;
+    }
+
+    auto* cleanedObj = new juce::DynamicObject();
+    cleanedArgs = juce::var(cleanedObj);
+
+    // 1. Check required fields
+    if (schemaObj->hasProperty("required")) {
+        auto* reqArr = schemaObj->getProperty("required").getArray();
+        if (reqArr) {
+            for (int i = 0; i < reqArr->size(); ++i) {
+                juce::String reqName = reqArr->getReference(i).toString();
+                if (!inputObj->hasProperty(reqName)) {
+                    errorReason = "Missing required argument: '" + reqName.toStdString() + "'";
+                    return false;
+                }
+            }
+        }
+    }
+
+    // 2. Validate and clean each property
+    for (const auto& prop : propsObj->getProperties()) {
+        juce::String propName = prop.name.toString();
+        juce::var propDef = prop.value;
+        auto* propDefObj = propDef.getDynamicObject();
+        if (!propDefObj) continue;
+
+        juce::String expectedType = propDefObj->getProperty("type").toString();
+
+        if (inputObj->hasProperty(propName)) {
+            juce::var val = inputObj->getProperty(propName);
+
+            if (expectedType == "integer") {
+                double dVal = static_cast<double>(val);
+                if (std::isnan(dVal) || std::isinf(dVal)) {
+                    errorReason = "Invalid numeric value for '" + propName.toStdString() + "': NaN or Infinity is not allowed.";
+                    return false;
+                }
+                int intVal = static_cast<int>(val);
+                
+                if (propName == "pitch") {
+                    if (intVal < 0 || intVal > 127) {
+                        errorReason = "Pitch must be between 0 and 127, got " + std::to_string(intVal);
+                        return false;
+                    }
+                } else if (propName == "numerator") {
+                    if (intVal < 1 || intVal > 32) {
+                        errorReason = "Time signature numerator must be between 1 and 32, got " + std::to_string(intVal);
+                        return false;
+                    }
+                } else if (propName == "denominator") {
+                    if (intVal != 1 && intVal != 2 && intVal != 4 && intVal != 8 && intVal != 16 && intVal != 32) {
+                        errorReason = "Time signature denominator must be a power of 2 between 1 and 32, got " + std::to_string(intVal);
+                        return false;
+                    }
+                }
+                cleanedObj->setProperty(propName, intVal);
+            }
+            else if (expectedType == "number") {
+                double dVal = static_cast<double>(val);
+                if (std::isnan(dVal) || std::isinf(dVal)) {
+                    errorReason = "Invalid numeric value for '" + propName.toStdString() + "': NaN or Infinity is not allowed.";
+                    return false;
+                }
+
+                if (propName == "bpm") {
+                    if (dVal < 10.0 || dVal > 999.0) {
+                        dVal = std::clamp(dVal, 10.0, 999.0);
+                    }
+                } else if (propName == "start_beat" || propName == "end_beat" || propName == "length_beats" || propName == "position_beats" || propName == "at_beat" || propName == "loop_original_bpm") {
+                    if (dVal < 0.0) {
+                        errorReason = propName.toStdString() + " cannot be negative, got " + std::to_string(dVal);
+                        return false;
+                    }
+                    if (dVal > 100000.0) {
+                        errorReason = propName.toStdString() + " exceeds maximum allowed beats (100000), got " + std::to_string(dVal);
+                        return false;
+                    }
+                } else if (propName == "velocity" || propName == "intensity" || propName == "complexity") {
+                    dVal = std::clamp(dVal, 0.0, 1.0);
+                } else if (propName == "volume_db" || propName == "volume") {
+                    dVal = std::clamp(dVal, -100.0, 12.0);
+                } else if (propName == "pan") {
+                    dVal = std::clamp(dVal, -1.0, 1.0);
+                }
+
+                cleanedObj->setProperty(propName, dVal);
+            }
+            else if (expectedType == "string") {
+                std::string strVal = val.toString().toStdString();
+                
+                if (propName == "state_base64") {
+                    if (strVal.length() > 1048576) {
+                        errorReason = "Plugin state base64 string exceeds maximum size limit (1 MB).";
+                        return false;
+                    }
+                } else if (propName == "file_path" || propName == "path") {
+                    juce::File resolved;
+                    bool allowOutside = (cmd.name == "load_project");
+                    if (!isPathSafe(strVal, mProject, resolved, allowOutside)) {
+                        errorReason = "Security Violation (SEC2): Path is invalid or outside project root: '" + strVal + "'.";
+                        return false;
+                    }
+                    cleanedObj->setProperty(propName, juce::var(resolved.getFullPathName()));
+                    continue;
+                }
+                
+                cleanedObj->setProperty(propName, val);
+            }
+            else if (expectedType == "boolean") {
+                cleanedObj->setProperty(propName, static_cast<bool>(val));
+            }
+            else if (expectedType == "array") {
+                if (!val.isArray()) {
+                    errorReason = "Argument '" + propName.toStdString() + "' must be an array.";
+                    return false;
+                }
+                auto* valArr = val.getArray();
+                auto* itemsDefObj = propDefObj->getProperty("items").getDynamicObject();
+                if (valArr && itemsDefObj) {
+                    juce::Array<juce::var> cleanedArr;
+                    for (int i = 0; i < valArr->size(); ++i) {
+                        juce::var item = valArr->getReference(i);
+                        auto* itemObj = item.getDynamicObject();
+                        if (itemObj) {
+                            auto* cleanedItemObj = new juce::DynamicObject();
+                            auto* itemsPropsObj = itemsDefObj->getProperty("properties").getDynamicObject();
+                            if (itemsPropsObj) {
+                                for (const auto& itemProp : itemsPropsObj->getProperties()) {
+                                    juce::String itemPropName = itemProp.name.toString();
+                                    juce::var itemPropDef = itemProp.value;
+                                    auto* itemPropDefObj = itemPropDef.getDynamicObject();
+                                    if (!itemPropDefObj) continue;
+                                    
+                                    juce::String itemExpectedType = itemPropDefObj->getProperty("type").toString();
+                                    if (itemObj->hasProperty(itemPropName)) {
+                                        juce::var itemVal = itemObj->getProperty(itemPropName);
+                                        
+                                        if (itemExpectedType == "integer") {
+                                            double dVal = static_cast<double>(itemVal);
+                                            if (std::isnan(dVal) || std::isinf(dVal)) {
+                                                errorReason = "Invalid numeric value for nested property '" + itemPropName.toStdString() + "': NaN or Infinity is not allowed.";
+                                                return false;
+                                            }
+                                            int intVal = static_cast<int>(itemVal);
+                                            if (itemPropName == "pitch") {
+                                                if (intVal < 0 || intVal > 127) {
+                                                    errorReason = "Pitch must be between 0 and 127, got " + std::to_string(intVal);
+                                                    return false;
+                                                }
+                                            }
+                                            cleanedItemObj->setProperty(itemPropName, intVal);
+                                        }
+                                        else if (itemExpectedType == "number") {
+                                            double dVal = static_cast<double>(itemVal);
+                                            if (std::isnan(dVal) || std::isinf(dVal)) {
+                                                errorReason = "Invalid numeric value for nested property '" + itemPropName.toStdString() + "': NaN or Infinity is not allowed.";
+                                                return false;
+                                            }
+                                            if (itemPropName == "start_beat" || itemPropName == "end_beat" || itemPropName == "length_beats" || itemPropName == "position_beats" || itemPropName == "at_beat" || itemPropName == "loop_original_bpm" || itemPropName == "pitch_offset_cents") {
+                                                if (dVal < 0.0 && itemPropName != "pitch_offset_cents") {
+                                                    errorReason = itemPropName.toStdString() + " cannot be negative, got " + std::to_string(dVal);
+                                                    return false;
+                                                }
+                                                if (itemPropName == "pitch_offset_cents") {
+                                                    dVal = std::clamp(dVal, -1200.0, 1200.0);
+                                                } else if (dVal > 100000.0) {
+                                                    errorReason = itemPropName.toStdString() + " exceeds maximum allowed beats (100000), got " + std::to_string(dVal);
+                                                    return false;
+                                                }
+                                            } else if (itemPropName == "velocity") {
+                                                dVal = std::clamp(dVal, 0.0, 1.0);
+                                            }
+                                            cleanedItemObj->setProperty(itemPropName, dVal);
+                                        }
+                                        else if (itemExpectedType == "string") {
+                                            cleanedItemObj->setProperty(itemPropName, itemVal);
+                                        }
+                                        else if (itemExpectedType == "boolean") {
+                                            cleanedItemObj->setProperty(itemPropName, static_cast<bool>(itemVal));
+                                        }
+                                    }
+                                }
+                            }
+                            cleanedArr.add(juce::var(cleanedItemObj));
+                        } else {
+                            cleanedArr.add(item);
+                        }
+                    }
+                    cleanedObj->setProperty(propName, cleanedArr);
+                } else {
+                    cleanedObj->setProperty(propName, val);
+                }
+            }
+            else {
+                cleanedObj->setProperty(propName, val);
+            }
+        }
+    }
+
+    return true;
+}
+
+void McpServer::run() {
+    std::string lineBuffer;
+    
+    juce::File projectFolder;
+    if (!mProject.projectFilePath.empty()) {
+        projectFolder = juce::File(mProject.projectFilePath).getParentDirectory();
+    } else {
+        projectFolder = juce::File::getCurrentWorkingDirectory();
+    }
+    juce::File ipcDir = projectFolder.getChildFile("mcp_ipc");
+    
+    bool allowFileIpc = false;
+    const char* envVal = std::getenv("TOCCO_ENABLE_FILE_IPC");
+    allowFileIpc = (envVal != nullptr && std::string(envVal) == "1");
+
+    if (allowFileIpc) {
+        if (!ipcDir.exists()) {
+            ipcDir.createDirectory();
+        }
+        juce::File tokenFile = ipcDir.getChildFile("token");
+        tokenFile.replaceWithText(mSessionToken);
+    }
+    
+    bool stdinClosed = false;
+    juce::uint32 lastReclaimTime = juce::Time::getMillisecondCounter();
+
+    while (!threadShouldExit()) {
+        // --- FILE-BASED IPC FALLBACK ---
+        if (allowFileIpc) {
+            juce::File reqFile = ipcDir.getChildFile("request.json");
+            if (reqFile.existsAsFile()) {
+                if (reqFile.isSymbolicLink()) {
+                    std::cerr << "Security Violation: request.json is a symbolic link. Refusing to process.\n";
+                    std::error_code ec;
+                    for (int i = 0; i < 10; ++i) {
+                        if (std::filesystem::remove(reqFile.getFullPathName().toStdString(), ec)) {
+                            break;
+                        }
+                        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    }
+                } else {
+                    juce::String content = reqFile.loadFileAsString();
+                    reqFile.deleteFile(); // Delete immediately to avoid duplicate processing
+                    
+                    auto reqParsed = juce::JSON::parse(content);
+                    if (!reqParsed.isVoid() && reqParsed.getDynamicObject()) {
+                        auto* reqObj = reqParsed.getDynamicObject();
+                        std::string reqToken = reqObj->getProperty("token").toString().toStdString();
+                        if (reqToken != mSessionToken) {
+                            std::cerr << "Security Violation: File IPC request token mismatch.\n";
+                            juce::var reqId = reqObj->getProperty("id");
+                            sendErrorResponse(reqId, -32000, "Security Violation: File IPC token mismatch");
+                        } else {
+                            std::string reqLine = content.trim().toStdString();
+                            if (!reqLine.empty()) {
+                                mLastIpcRequestWasFile = true;
+                                processLine(reqLine);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!stdinClosed && isStdinReady()) {
+            char buffer[4096];
+#ifdef _WIN32
+            int bytesRead = _read(0, buffer, sizeof(buffer));
+#else
+            int bytesRead = read(0, buffer, sizeof(buffer));
+#endif
+            if (bytesRead > 0) {
+                for (int i = 0; i < bytesRead; ++i) {
+                    char c = buffer[i];
+                    if (c == '\n' || c == '\r') {
+                        if (!lineBuffer.empty()) {
+                            processLine(lineBuffer);
+                            lineBuffer.clear();
+                        }
+                    } else {
+                        lineBuffer.push_back(c);
+                        // Hard cap at 10 MB to prevent allocation bombs
+                        if (lineBuffer.size() > 10 * 1024 * 1024) {
+                            std::cerr << "Error: Stdin line exceeds 10 MB limit. Truncating.\n";
+                            lineBuffer.clear();
+                        }
+                    }
+                }
+            } else {
+                stdinClosed = true; // Stdin reached EOF or error, stop checking it
+            }
+        } else {
+            wait(10); // Polling timeout
+        }
+
+        auto now = juce::Time::getMillisecondCounter();
+        if (now - lastReclaimTime >= 100) {
+            lastReclaimTime = now;
+            mEngine.reclaimSnapshots();
+        }
+    }
+
+    if (mIsHeadless) {
+        if (auto* messageManager = juce::MessageManager::getInstanceWithoutCreating()) {
+            messageManager->stopDispatchLoop();
+        }
+    }
+}
+
+void McpServer::sendResponse(const juce::var& responseObj, const std::string& projectFilePath) {
+    juce::String responseJson = juce::JSON::toString(responseObj, true);
+    std::string responseStr = responseJson.toStdString() + "\n";
+    
+    if (mLastIpcRequestWasFile) {
+        mLastIpcRequestWasFile = false; // Reset the flag
+        
+        std::string resolvedPath = projectFilePath;
+        if (resolvedPath.empty()) {
+            resolvedPath = mProject.projectFilePath;
+        }
+
+        juce::File projectFolder;
+        if (!resolvedPath.empty()) {
+            projectFolder = juce::File(resolvedPath).getParentDirectory();
+        } else {
+            projectFolder = juce::File::getCurrentWorkingDirectory();
+        }
+        juce::File ipcDir = projectFolder.getChildFile("mcp_ipc");
+        juce::File respFile = ipcDir.getChildFile("response.json");
+        
+        if (respFile.isSymbolicLink()) {
+            std::cerr << "Security Violation: response.json is a symbolic link. Refusing to write.\n";
+            std::error_code ec;
+            for (int i = 0; i < 10; ++i) {
+                if (std::filesystem::remove(respFile.getFullPathName().toStdString(), ec)) {
+                    break;
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
+            return;
+        }
+        
+        respFile.replaceWithText(responseJson);
+        return;
+    }
+    
+    if (mPrivateStdoutFd != -1) {
+#ifdef _WIN32
+        _write(mPrivateStdoutFd, responseStr.c_str(), static_cast<unsigned int>(responseStr.size()));
+#else
+        write(mPrivateStdoutFd, responseStr.c_str(), responseStr.size());
+#endif
+    } else {
+        std::cerr << "Error: Private stdout FD is not valid.\n";
+    }
+}
+
+void McpServer::sendErrorResponse(const juce::var& reqId, int errorCode, const std::string& message, const std::string& projectFilePath) {
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    
+    auto* error = new juce::DynamicObject();
+    error->setProperty("code", errorCode);
+    error->setProperty("message", juce::String(message));
+    root->setProperty("error", juce::var(error));
+    
+    sendResponse(juce::var(root), projectFilePath);
+}
+
+void McpServer::processLine(const std::string& line) {
+    auto parsed = juce::JSON::parse(juce::String(line));
+    if (parsed.isVoid() || !parsed.getDynamicObject()) {
+        sendErrorResponse(juce::var(), -32700, "Parse error");
+        return;
+    }
+    
+    auto* obj = parsed.getDynamicObject();
+    juce::var reqId = obj->getProperty("id");
+    std::string method = obj->getProperty("method").toString().toStdString();
+    juce::var params = obj->getProperty("params");
+    
+    juce::var metaVar;
+    if (obj->hasProperty("_meta")) {
+        metaVar = obj->getProperty("_meta");
+    } else if (params.getDynamicObject() && params.getDynamicObject()->hasProperty("_meta")) {
+        metaVar = params.getDynamicObject()->getProperty("_meta");
+    }
+    
+    if (auto* metaObj = metaVar.getDynamicObject()) {
+        if (metaObj->hasProperty("io.modelcontextprotocol/protocolVersion")) {
+            std::string ver = metaObj->getProperty("io.modelcontextprotocol/protocolVersion").toString().toStdString();
+            std::cerr << "Stateless request protocol version: " << ver << "\n";
+        }
+    }
+    
+    if (method == "initialize") {
+        handleInitialize(reqId);
+    } else if (method == "tools/list") {
+        handleToolsList(reqId);
+    } else if (method == "tools/call") {
+        handleToolsCall(reqId, params);
+    } else if (method == "resources/list") {
+        handleResourcesList(reqId);
+    } else if (method == "resources/read") {
+        handleResourcesRead(reqId, params);
+    } else {
+        sendErrorResponse(reqId, -32601, "Method not found");
+    }
+}
+
+void McpServer::handleInitialize(const juce::var& reqId) {
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    
+    auto* result = new juce::DynamicObject();
+    result->setProperty("protocolVersion", "2024-11-05");
+    
+    auto* capabilities = new juce::DynamicObject();
+    auto* toolsCap = new juce::DynamicObject();
+    capabilities->setProperty("tools", juce::var(toolsCap));
+    auto* resourcesCap = new juce::DynamicObject();
+    capabilities->setProperty("resources", juce::var(resourcesCap));
+    result->setProperty("capabilities", juce::var(capabilities));
+    
+    auto* serverInfo = new juce::DynamicObject();
+    serverInfo->setProperty("name", "ToccoHeadlessAgent");
+    serverInfo->setProperty("version", juce::String(getVersion()));
+    result->setProperty("serverInfo", juce::var(serverInfo));
+    
+    root->setProperty("result", juce::var(result));
+    sendResponse(juce::var(root));
+}
+
+void McpServer::handleToolsList(const juce::var& reqId) {
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    
+    auto* result = new juce::DynamicObject();
+    juce::Array<juce::var> tools;
+    
+    // get_shadow_state
+    auto* tool1 = new juce::DynamicObject();
+    tool1->setProperty("name", "get_shadow_state");
+    tool1->setProperty("description", "Get the complete current project shadow state, including all tracks, regions, and playback parameters.");
+    tool1->setProperty("inputSchema", juce::var(new juce::DynamicObject()));
+    tools.add(juce::var(tool1));
+    
+    // dispatch_command
+    auto* tool2 = new juce::DynamicObject();
+    tool2->setProperty("name", "dispatch_command");
+    tool2->setProperty("description", "Dispatch a command to mutate project state or transport.");
+    
+    auto* schema = new juce::DynamicObject();
+    schema->setProperty("type", "object");
+    
+    auto* properties = new juce::DynamicObject();
+    auto* cmdNameProp = new juce::DynamicObject();
+    cmdNameProp->setProperty("type", "string");
+    cmdNameProp->setProperty("description", "The name of the command to execute. See the docs/command_reference resource for full list.");
+    properties->setProperty("command_name", juce::var(cmdNameProp));
+    
+    auto* argsProp = new juce::DynamicObject();
+    argsProp->setProperty("type", "object");
+    argsProp->setProperty("description", "A key-value arguments object for the command.");
+    properties->setProperty("arguments", juce::var(argsProp));
+    
+    schema->setProperty("properties", juce::var(properties));
+    juce::Array<juce::var> required;
+    required.add("command_name");
+    schema->setProperty("required", required);
+    
+    tool2->setProperty("inputSchema", juce::var(schema));
+    tools.add(juce::var(tool2));
+    
+    // Individual command registry tools!
+    for (const auto& cmd : mRegistry) {
+        auto* tool = new juce::DynamicObject();
+        tool->setProperty("name", juce::var(juce::String(cmd.name)));
+        tool->setProperty("description", juce::var(juce::String(cmd.description)));
+        tool->setProperty("inputSchema", cmd.inputSchema);
+        tools.add(juce::var(tool));
+    }
+    
+    // get_engine_status
+    auto* toolEngineStatus = new juce::DynamicObject();
+    toolEngineStatus->setProperty("name", "get_engine_status");
+    toolEngineStatus->setProperty("description", "Fetch current audio engine status (sample rate, buffer size, latency, active callback status, CPU load).");
+    toolEngineStatus->setProperty("inputSchema", makeSchema({}));
+    tools.add(juce::var(toolEngineStatus));
+
+    // get_midi_notes
+    auto* toolMidiNotes = new juce::DynamicObject();
+    toolMidiNotes->setProperty("name", "get_midi_notes");
+    toolMidiNotes->setProperty("description", "Fetch a paginated list of MIDI notes from a specific track's regions.");
+    toolMidiNotes->setProperty("inputSchema", makeSchema({
+        {"track_id", makeProp("string", "The ID of the MIDI track to query.")},
+        {"start_beat", makeProp("number", "Optional: start of timeline beat range to filter notes.")},
+        {"end_beat", makeProp("number", "Optional: end of timeline beat range to filter notes.")},
+        {"limit", makeProp("integer", "Optional: maximum number of notes to return (default 100).")},
+        {"offset", makeProp("integer", "Optional: number of notes to skip (default 0).")}
+    }, {"track_id"}));
+    tools.add(juce::var(toolMidiNotes));
+
+    // get_undo_history
+    auto* toolUndoHistory = new juce::DynamicObject();
+    toolUndoHistory->setProperty("name", "get_undo_history");
+    toolUndoHistory->setProperty("description", "Query the size and state of the undo/redo history stacks.");
+    toolUndoHistory->setProperty("inputSchema", makeSchema({}));
+    tools.add(juce::var(toolUndoHistory));
+
+    // analyze_audio_file
+    auto* toolAnalyzeAudio = new juce::DynamicObject();
+    toolAnalyzeAudio->setProperty("name", "analyze_audio_file");
+    toolAnalyzeAudio->setProperty("description", "Analyze a local audio file within the project sandbox and return statistics (duration, sample rate, peak amplitude, RMS).");
+    toolAnalyzeAudio->setProperty("inputSchema", makeSchema({
+        {"file_path", makeProp("string", "The relative path to the audio file within the project directory.")}
+    }, {"file_path"}));
+    tools.add(juce::var(toolAnalyzeAudio));
+
+    // get_state_delta
+    auto* toolStateDelta = new juce::DynamicObject();
+    toolStateDelta->setProperty("name", "get_state_delta");
+    toolStateDelta->setProperty("description", "Fetch changes (executed commands and version info) since a specific version token to avoid re-reading the entire project shadow state.");
+    toolStateDelta->setProperty("inputSchema", makeSchema({
+        {"since_version", makeProp("integer", "Optional: only return changes after this project version. If omitted or older than history limits, returns current version with full_state_required=true.")}
+    }));
+    tools.add(juce::var(toolStateDelta));
+
+    result->setProperty("tools", tools);
+    injectResponseMeta(result);
+    root->setProperty("result", juce::var(result));
+    sendResponse(juce::var(root));
+}
+
+void McpServer::handleToolsCall(const juce::var& reqId, const juce::var& params) {
+    auto* paramsObj = params.getDynamicObject();
+    if (!paramsObj) {
+        sendErrorResponse(reqId, -32602, "Invalid params");
+        return;
+    }
+    
+    std::string toolName = paramsObj->getProperty("name").toString().toStdString();
+    juce::var toolArgs = paramsObj->getProperty("arguments");
+    
+    if (toolName == "get_shadow_state") {
+        executeGetShadowState(reqId);
+    } else if (toolName == "get_state_delta") {
+        executeGetStateDelta(reqId, toolArgs);
+    } else if (toolName == "get_engine_status") {
+        executeGetEngineStatus(reqId);
+    } else if (toolName == "get_midi_notes") {
+        executeGetMidiNotes(reqId, toolArgs);
+    } else if (toolName == "get_undo_history") {
+        executeGetUndoHistory(reqId);
+    } else if (toolName == "analyze_audio_file") {
+        executeAnalyzeAudioFile(reqId, toolArgs);
+    } else if (toolName == "delete_track") {
+        executeDispatchCommand(reqId, "delete_track", toolArgs);
+    } else if (toolName == "dispatch_command") {
+        auto* argsObj = toolArgs.getDynamicObject();
+        if (!argsObj) {
+            sendErrorResponse(reqId, -32602, "Invalid arguments object");
+            return;
+        }
+        std::string cmdName = argsObj->getProperty("command_name").toString().toStdString();
+        juce::var cmdArgs = argsObj->getProperty("arguments");
+        executeDispatchCommand(reqId, cmdName, cmdArgs);
+    } else {
+        auto it = std::find_if(mRegistry.begin(), mRegistry.end(),
+            [&toolName](const CommandInfo& info) { return info.name == toolName; });
+        if (it != mRegistry.end()) {
+            executeDispatchCommand(reqId, toolName, toolArgs);
+        } else {
+            sendErrorResponse(reqId, -32601, "Tool not found");
+        }
+    }
+}
+
+void McpServer::injectResponseMeta(juce::DynamicObject* result) {
+    if (!result) return;
+    auto* meta = new juce::DynamicObject();
+    auto* serverInfo = new juce::DynamicObject();
+    serverInfo->setProperty("name", "ToccoHeadlessAgent");
+    serverInfo->setProperty("version", juce::String(getVersion()));
+    meta->setProperty("io.modelcontextprotocol/serverInfo", juce::var(serverInfo));
+    result->setProperty("_meta", juce::var(meta));
+}
+
+void McpServer::executeGetShadowState(const juce::var& reqId) {
+    std::string projectPath;
+    std::string currentJson = serializeProjectStateSafe(&projectPath);
+    mShadowBuffer.updateState(currentJson);
+    
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    
+    auto* result = new juce::DynamicObject();
+    juce::Array<juce::var> contentList;
+    auto* contentBlock = new juce::DynamicObject();
+    contentBlock->setProperty("type", "text");
+    contentBlock->setProperty("text", juce::String(*mShadowBuffer.readState()));
+    contentList.add(juce::var(contentBlock));
+    
+    result->setProperty("content", contentList);
+    injectResponseMeta(result);
+    root->setProperty("result", juce::var(result));
+    sendResponse(juce::var(root), projectPath);
+}
+
+void McpServer::executeGetStateDelta(const juce::var& reqId, const juce::var& params) {
+    if (auto* messageManager = juce::MessageManager::getInstanceWithoutCreating()) {
+        if (!messageManager->isThisTheMessageThread()) {
+            struct Context {
+                McpServer* server;
+                juce::var reqId;
+                juce::var params;
+                juce::WaitableEvent finished { false };
+            };
+            auto context = std::make_shared<Context>();
+            context->server = this;
+            context->reqId = reqId;
+            context->params = params;
+
+            messageManager->callAsync([context]() {
+                context->server->executeGetStateDelta(context->reqId, context->params);
+                context->finished.signal();
+            });
+            while (!threadShouldExit() && !context->finished.wait(50)) {}
+            return;
+        }
+    }
+
+    uint64_t currentVersion = mUndoStack.getVersion();
+    
+    int sinceVersion = 0;
+    auto* paramsObj = params.getDynamicObject();
+    if (paramsObj && paramsObj->hasProperty("since_version")) {
+        sinceVersion = static_cast<int>(paramsObj->getProperty("since_version"));
+    }
+    
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    
+    auto* result = new juce::DynamicObject();
+    result->setProperty("current_version", static_cast<double>(currentVersion));
+    
+    bool fullStateRequired = true;
+    juce::Array<juce::var> commandsArr;
+    
+    if (sinceVersion > 0 && sinceVersion <= (int)currentVersion) {
+        size_t historySize = mUndoStack.getUndoSize();
+        uint64_t oldestStoredVersion = historySize > 0 ? mUndoStack.getCommandVersionAt(0) : 0;
+        if (historySize == 0 || (sinceVersion >= (int)oldestStoredVersion - 1)) {
+            fullStateRequired = false;
+            for (size_t i = 0; i < historySize; ++i) {
+                uint64_t ver = mUndoStack.getCommandVersionAt(i);
+                if (ver > (uint64_t)sinceVersion) {
+                    std::string cmdName = mUndoStack.getCommandNameAt(i);
+                    commandsArr.add(juce::var(juce::String(cmdName)));
+                }
+            }
+        }
+    }
+    
+    result->setProperty("since_version", sinceVersion);
+    result->setProperty("full_state_required", fullStateRequired);
+    result->setProperty("commands", commandsArr);
+    
+    injectResponseMeta(result);
+    root->setProperty("result", juce::var(result));
+    sendResponse(juce::var(root));
+}
+
+void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string& cmdName, const juce::var& args) {
+    if (cmdName == "delete_track") {
+        auto* argsObj = args.getDynamicObject();
+        if (argsObj && !argsObj->hasProperty("confirm")) {
+            std::string trackId = argsObj->getProperty("id").toString().toStdString();
+            auto* root = new juce::DynamicObject();
+            root->setProperty("jsonrpc", "2.0");
+            root->setProperty("id", reqId);
+            auto* result = new juce::DynamicObject();
+            result->setProperty("resultType", "input_required");
+            result->setProperty("requestState", juce::var(juce::String("confirm_delete_track_" + trackId)));
+            auto* inputSchema = new juce::DynamicObject();
+            inputSchema->setProperty("type", "object");
+            auto* properties = new juce::DynamicObject();
+            auto* confirmProp = new juce::DynamicObject();
+            confirmProp->setProperty("type", "boolean");
+            confirmProp->setProperty("description", juce::var(juce::String("Confirm deletion of track '" + trackId + "'")));
+            properties->setProperty("confirm", juce::var(confirmProp));
+            inputSchema->setProperty("properties", juce::var(properties));
+            juce::Array<juce::var> requiredArr;
+            requiredArr.add(juce::var(juce::String("confirm")));
+            inputSchema->setProperty("required", requiredArr);
+            result->setProperty("inputSchema", juce::var(inputSchema));
+            injectResponseMeta(result);
+            root->setProperty("result", juce::var(result));
+            sendResponse(juce::var(root));
+            return;
+        } else if (argsObj && argsObj->hasProperty("confirm") && !static_cast<bool>(argsObj->getProperty("confirm"))) {
+            auto* root = new juce::DynamicObject();
+            root->setProperty("jsonrpc", "2.0");
+            root->setProperty("id", reqId);
+            auto* result = new juce::DynamicObject();
+            result->setProperty("success", false);
+            result->setProperty("status", "cancelled");
+            result->setProperty("reason", "user_cancelled");
+            result->setProperty("detail", "Track deletion cancelled by user.");
+            juce::Array<juce::var> contentList;
+            auto* contentBlock = new juce::DynamicObject();
+            contentBlock->setProperty("type", "text");
+            contentBlock->setProperty("text", "Track deletion cancelled.");
+            contentList.add(juce::var(contentBlock));
+            result->setProperty("content", contentList);
+            injectResponseMeta(result);
+            root->setProperty("result", juce::var(result));
+            sendResponse(juce::var(root));
+            return;
+        }
+    }
+
+    std::string createdId;
+    std::string errMsg;
+    bool success = false;
+    std::string projectFilePath;
+    if (auto* mm = juce::MessageManager::getInstanceWithoutCreating()) {
+        if (mm->isThisTheMessageThread()) {
+            projectFilePath = mProject.projectFilePath;
+        }
+    }
+    
+    auto it = std::find_if(mRegistry.begin(), mRegistry.end(),
+        [&cmdName](const CommandInfo& info) { return info.name == cmdName; });
+        
+    if (it != mRegistry.end()) {
+        juce::var cleanedArgs;
+        std::string valError;
+        if (!validateAndCleanArgs(*it, args, cleanedArgs, valError)) {
+            auto* root = new juce::DynamicObject();
+            root->setProperty("jsonrpc", "2.0");
+            root->setProperty("id", reqId);
+            
+            auto* result = new juce::DynamicObject();
+            result->setProperty("success", false);
+            result->setProperty("isError", true);
+            result->setProperty("status", "error");
+            result->setProperty("reason", "validation_failed");
+            result->setProperty("detail", juce::String(valError));
+            
+            juce::Array<juce::var> contentList;
+            auto* contentBlock = new juce::DynamicObject();
+            contentBlock->setProperty("type", "text");
+            contentBlock->setProperty("text", juce::String("Error: " + valError));
+            contentList.add(juce::var(contentBlock));
+            result->setProperty("content", contentList);
+            injectResponseMeta(result);
+            root->setProperty("result", juce::var(result));
+            sendResponse(juce::var(root));
+            return;
+        }
+
+        if (auto* messageManager = juce::MessageManager::getInstanceWithoutCreating()) {
+            if (messageManager->isThisTheMessageThread()) {
+                try {
+                    success = it->handler(cleanedArgs, mProject, mEngine, mUndoStack, createdId);
+                    if (!success) {
+                        errMsg = mUndoStack.getLastErrorMsg();
+                        if (errMsg.empty()) {
+                            errMsg = "Command execution returned false.";
+                        }
+                    } else {
+                        if (mUndoStack.isMidiNotesDirty()) {
+                            syncEngineMidiNotes(mProject, mEngine);
+                            mUndoStack.clearMidiNotesDirty();
+                        }
+                        if (mUndoStack.isTracksDirty()) {
+                            syncEngineTracks(mProject, mEngine);
+                            mUndoStack.clearTracksDirty();
+                        }
+                    }
+                } catch (const std::exception& e) {
+                    success = false;
+                    errMsg = "Exception occurred: " + std::string(e.what());
+                } catch (...) {
+                    success = false;
+                    errMsg = "Unknown exception occurred.";
+                }
+            } else {
+                struct DispatchContext {
+                    McpServer* server = nullptr;
+                    const CommandInfo* info = nullptr;
+                    juce::var args;
+                    std::string projectFilePath;
+                    
+                    bool success = false;
+                    std::string createdId;
+                    std::string errMsg;
+                    juce::WaitableEvent finishedEvent { false };
+                };
+                auto context = std::make_shared<DispatchContext>();
+                context->server = this;
+                context->info = &(*it);
+                context->args = cleanedArgs;
+
+                juce::MessageManager::getInstance()->callAsync([context]() {
+                    try {
+                        context->success = context->info->handler(context->args, context->server->mProject, context->server->mEngine, context->server->mUndoStack, context->createdId);
+                        if (!context->success) {
+                            context->errMsg = context->server->mUndoStack.getLastErrorMsg();
+                            if (context->errMsg.empty()) {
+                                context->errMsg = "Command execution returned false.";
+                            }
+                        } else {
+                            if (context->server->mUndoStack.isMidiNotesDirty()) {
+                                syncEngineMidiNotes(context->server->mProject, context->server->mEngine);
+                                context->server->mUndoStack.clearMidiNotesDirty();
+                            }
+                            if (context->server->mUndoStack.isTracksDirty()) {
+                                syncEngineTracks(context->server->mProject, context->server->mEngine);
+                                context->server->mUndoStack.clearTracksDirty();
+                            }
+                        }
+                        context->projectFilePath = context->server->mProject.projectFilePath;
+                    } catch (const std::exception& e) {
+                        context->success = false;
+                        context->errMsg = "Exception occurred: " + std::string(e.what());
+                    } catch (...) {
+                        context->success = false;
+                        context->errMsg = "Unknown exception occurred.";
+                    }
+                    context->finishedEvent.signal();
+                });
+
+                while (!threadShouldExit() && !context->finishedEvent.wait(50)) {}
+                
+                success = context->success;
+                createdId = context->createdId;
+                errMsg = context->errMsg;
+                projectFilePath = context->projectFilePath;
+            }
+        } else {
+            try {
+                success = it->handler(cleanedArgs, mProject, mEngine, mUndoStack, createdId);
+                if (!success) {
+                    errMsg = mUndoStack.getLastErrorMsg();
+                    if (errMsg.empty()) {
+                        errMsg = "Command execution returned false.";
+                    }
+                } else {
+                    if (mUndoStack.isMidiNotesDirty()) {
+                        syncEngineMidiNotes(mProject, mEngine);
+                        mUndoStack.clearMidiNotesDirty();
+                    }
+                }
+            } catch (const std::exception& e) {
+                success = false;
+                errMsg = "Exception occurred: " + std::string(e.what());
+            } catch (...) {
+                success = false;
+                errMsg = "Unknown exception occurred.";
+            }
+        }
+    } else {
+        std::string validNames;
+        for (size_t i = 0; i < mRegistry.size(); ++i) {
+            validNames += mRegistry[i].name;
+            if (i < mRegistry.size() - 1) validNames += ", ";
+        }
+        errMsg = "Unknown command name '" + cmdName + "'. Valid commands: " + validNames;
+    }
+    
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    
+    auto* result = new juce::DynamicObject();
+    result->setProperty("success", success);
+    
+    juce::Array<juce::var> contentList;
+    auto* contentBlock = new juce::DynamicObject();
+    contentBlock->setProperty("type", "text");
+    if (success) {
+        std::string msg = "Command executed successfully.";
+        if (cmdName == "play" && !mEngine.isAudioCallbackActive()) {
+            msg += " Warning: Transport play was triggered in headless mode with no realtime audio device running. The playhead will not automatically advance.";
+        }
+        contentBlock->setProperty("text", juce::String(msg));
+        result->setProperty("isError", false);
+        if (!createdId.empty()) {
+            result->setProperty("created_id", juce::String(createdId));
+        }
+    } else {
+        contentBlock->setProperty("text", juce::String("Error: " + errMsg));
+        result->setProperty("isError", true);
+    }
+    contentList.add(juce::var(contentBlock));
+    result->setProperty("content", contentList);
+    injectResponseMeta(result);
+    root->setProperty("result", juce::var(result));
+    sendResponse(juce::var(root), projectFilePath);
+}
+
+void McpServer::handleResourcesList(const juce::var& reqId) {
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    
+    auto* result = new juce::DynamicObject();
+    juce::Array<juce::var> resourcesList;
+    
+    auto* res1 = new juce::DynamicObject();
+    res1->setProperty("uri", "tocco://project/shadow_state");
+    res1->setProperty("name", "Project Shadow State");
+    res1->setProperty("description", "The complete current project shadow state, including all tracks, regions, and playback parameters.");
+    res1->setProperty("mimeType", "application/json");
+    resourcesList.add(juce::var(res1));
+    
+    auto* res2 = new juce::DynamicObject();
+    res2->setProperty("uri", "tocco://docs/command_reference");
+    res2->setProperty("name", "Command Reference");
+    res2->setProperty("description", "Documentation listing all available commands and schemas.");
+    res2->setProperty("mimeType", "text/markdown");
+    resourcesList.add(juce::var(res2));
+    
+    auto* res3 = new juce::DynamicObject();
+    res3->setProperty("uri", "tocco://theory/scales");
+    res3->setProperty("name", "Theory Scales");
+    res3->setProperty("description", "A reference database of musical scales and their step intervals.");
+    res3->setProperty("mimeType", "application/json");
+    resourcesList.add(juce::var(res3));
+
+    auto* res4 = new juce::DynamicObject();
+    res4->setProperty("uri", "tocco://theory/chords");
+    res4->setProperty("name", "Theory Chords");
+    res4->setProperty("description", "A reference database of musical chords and their semitone offsets.");
+    res4->setProperty("mimeType", "application/json");
+    resourcesList.add(juce::var(res4));
+
+    auto* res5 = new juce::DynamicObject();
+    res5->setProperty("uri", "tocco://theory/rhythms");
+    res5->setProperty("name", "Theory Rhythms");
+    res5->setProperty("description", "A reference database of standard rhythm patterns.");
+    res5->setProperty("mimeType", "application/json");
+    resourcesList.add(juce::var(res5));
+
+    auto* res6 = new juce::DynamicObject();
+    res6->setProperty("uri", "tocco://theory/tunings");
+    res6->setProperty("name", "Theory Tunings");
+    res6->setProperty("description", "A reference database of tuning systems and cents offsets.");
+    res6->setProperty("mimeType", "application/json");
+    resourcesList.add(juce::var(res6));
+
+    auto* res7 = new juce::DynamicObject();
+    res7->setProperty("uri", "tocco://docs/how_to_compose");
+    res7->setProperty("name", "How to Compose Guide");
+    res7->setProperty("description", "A guide for AI agents on how to compose music inside Tocco using MCP.");
+    res7->setProperty("mimeType", "text/markdown");
+    resourcesList.add(juce::var(res7));
+
+    result->setProperty("resources", resourcesList);
+    injectResponseMeta(result);
+    root->setProperty("result", juce::var(result));
+    sendResponse(juce::var(root));
+}
+
+void McpServer::handleResourcesRead(const juce::var& reqId, const juce::var& params) {
+    if (!params.getDynamicObject() || !params.getDynamicObject()->hasProperty("uri")) {
+        sendErrorResponse(reqId, -32602, "Missing uri parameter");
+        return;
+    }
+    
+    juce::String uri = params.getDynamicObject()->getProperty("uri").toString();
+    
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    
+    auto* result = new juce::DynamicObject();
+    juce::Array<juce::var> contents;
+    
+    if (uri == "tocco://project/shadow_state") {
+        auto* content = new juce::DynamicObject();
+        content->setProperty("uri", uri);
+        content->setProperty("mimeType", "application/json");
+        std::string currentJson = serializeProjectStateSafe();
+        mShadowBuffer.updateState(currentJson);
+        content->setProperty("text", juce::String(*mShadowBuffer.readState()));
+        contents.add(juce::var(content));
+    } else if (uri == "tocco://docs/command_reference") {
+        auto* content = new juce::DynamicObject();
+        content->setProperty("uri", uri);
+        content->setProperty("mimeType", "text/markdown");
+        content->setProperty("text", juce::String(generateCommandReference()));
+        contents.add(juce::var(content));
+    } else if (uri == "tocco://docs/how_to_compose") {
+        auto* content = new juce::DynamicObject();
+        content->setProperty("uri", uri);
+        content->setProperty("mimeType", "text/markdown");
+        content->setProperty("text", juce::String(generateCompositionGuide()));
+        contents.add(juce::var(content));
+    } else if (uri.startsWith ("tocco://theory/")) {
+        juce::String resourceName = uri.substring (15);
+        if (resourceName != "scales" && resourceName != "chords" && 
+            resourceName != "rhythms" && resourceName != "tunings") {
+            sendErrorResponse(reqId, -32602, "Resource not found");
+            delete root;
+            delete result;
+            return;
+        }
+        
+        juce::File theoryDir = getAssetsDir().getChildFile("theory");
+        juce::File theoryFile = theoryDir.getChildFile(resourceName + ".json");
+        
+        if (!theoryFile.isAChildOf(theoryDir)) {
+            sendErrorResponse(reqId, -32602, "Resource not found");
+            delete root;
+            delete result;
+            return;
+        }
+        
+        if (theoryFile.existsAsFile()) {
+            auto* content = new juce::DynamicObject();
+            content->setProperty ("uri", uri);
+            content->setProperty ("mimeType", "application/json");
+            content->setProperty ("text", theoryFile.loadFileAsString());
+            contents.add (juce::var (content));
+        } else {
+            sendErrorResponse (reqId, -32602, "Theory resource file not found");
+            delete root;
+            delete result;
+            return;
+        }
+    } else {
+        sendErrorResponse(reqId, -32602, "Resource not found");
+        delete root;
+        delete result;
+        return;
+    }
+    
+    result->setProperty("contents", contents);
+    injectResponseMeta(result);
+    root->setProperty("result", juce::var(result));
+    sendResponse(juce::var(root));
+}
+
+std::string McpServer::generateCommandReference() const {
+    std::string ref = "# Tocco Command Reference\n\n";
+    ref += "This reference is dynamically generated from the command registry to prevent documentation drift.\n\n";
+    
+    for (const auto& cmd : mRegistry) {
+        ref += "### " + cmd.name + "\n";
+        ref += cmd.description + "\n";
+        ref += "- **Undoable:** " + std::string(cmd.isUndoable ? "Yes" : "No") + "\n";
+        
+        // Document the arguments
+        if (auto* schemaObj = cmd.inputSchema.getDynamicObject()) {
+            if (auto* propsObj = schemaObj->getProperty("properties").getDynamicObject()) {
+                ref += "- **Arguments:**\n";
+                for (const auto& entry : propsObj->getProperties()) {
+                    std::string argName = entry.name.toString().toStdString();
+                    juce::var argDef = entry.value;
+                    std::string argType = "unknown";
+                    std::string argDesc = "";
+                    if (auto* argObj = argDef.getDynamicObject()) {
+                        argType = argObj->getProperty("type").toString().toStdString();
+                        argDesc = argObj->getProperty("description").toString().toStdString();
+                    }
+                    bool isRequired = false;
+                    if (schemaObj->hasProperty("required")) {
+                        if (auto* reqArr = schemaObj->getProperty("required").getArray()) {
+                            for (int i = 0; i < reqArr->size(); ++i) {
+                                if (reqArr->getReference(i).toString().toStdString() == argName) {
+                                    isRequired = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    ref += "  - `" + argName + "` (" + argType + (isRequired ? ", required" : ", optional") + "): " + argDesc + "\n";
+                }
+            } else {
+                ref += "- **Arguments:** None\n";
+            }
+        }
+        ref += "\n";
+    }
+    return ref;
+}
+
+std::string McpServer::generateCompositionGuide() const {
+    std::string guide = "# Tocco Composition Guide for AI Agents\n\n";
+    guide += "This guide outlines the optimal workflow for composing music inside Tocco to maximize token economy and engine performance.\n\n";
+    guide += "## 1. The Region-First Rule\n";
+    guide += "To place MIDI notes or automation, a track must contain a MIDI Region.\n";
+    guide += "- **Add Track first:** Use `add_track` with type `midi` to create a MIDI track.\n";
+    guide += "- **Create Region:** Use `create_midi_region` to create an empty region on that track (specifying `track_id`, `start_beat`, and `length_beats`).\n";
+    guide += "- Note: You cannot place notes directly on a track without a region.\n\n";
+    guide += "## 2. The Batch Notes Rule (Token Economy)\n";
+    guide += "Placing notes one-by-one is highly inefficient and creates an O(N^2) token cost in your conversation history.\n";
+    guide += "- **Always Use `add_notes`:** Use the `add_notes` tool to add an array of notes to a region in a single JSON-RPC call.\n";
+    guide += "- Avoid calling `add_midi_note` in a loop.\n";
+    guide += "- **Scale Shading/Snapping:** Out-of-key note rows are dimmed in the UI. If Scale Snap is enabled (`mScaleSnapButton`), notes are quantized to the active project scale.\n\n";
+    guide += "## 3. Exporting the Composition\n";
+    guide += "- **Export MIDI:** Use `export_midi_file` to export the project tracks to a `.mid` file.\n";
+    guide += "- **Export Sheet Music:** Use `export_musicxml` to bounce the notation to a `.musicxml` file.\n";
+    guide += "- **Render Audio:** Use `render_to_file` to export a high-quality mix to a `.wav` file.\n";
+    return guide;
+}
+
+bool McpServer::parseAndExecute(const std::string& cmdName, const juce::var& args) {
+    auto it = std::find_if(mRegistry.begin(), mRegistry.end(),
+        [&cmdName](const CommandInfo& info) { return info.name == cmdName; });
+    if (it != mRegistry.end()) {
+        std::string dummyId;
+        return it->handler(args, mProject, mEngine, mUndoStack, dummyId);
+    }
+    return false;
+}
+
+void McpServer::executeGetEngineStatus(const juce::var& reqId) {
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    
+    auto* result = new juce::DynamicObject();
+    result->setProperty("sampleRate", mEngine.getSampleRate());
+    result->setProperty("bufferSize", mEngine.getBlockSize());
+    result->setProperty("isCallbackActive", mEngine.isAudioCallbackActive());
+    result->setProperty("inputLatency", mEngine.getInputLatency());
+    result->setProperty("outputLatency", mEngine.getOutputLatency());
+    result->setProperty("manualLatencyOffsetMs", mEngine.getManualLatencyOffsetMs());
+    result->setProperty("cpuLoad", mEngine.getCpuLoad());
+    
+    injectResponseMeta(result);
+    
+    root->setProperty("result", juce::var(result));
+    sendResponse(juce::var(root));
+}
+
+void McpServer::executeGetMidiNotes(const juce::var& reqId, const juce::var& params) {
+    if (auto* messageManager = juce::MessageManager::getInstanceWithoutCreating()) {
+        if (!messageManager->isThisTheMessageThread()) {
+            struct Context {
+                McpServer* server;
+                juce::var reqId;
+                juce::var params;
+                juce::WaitableEvent finished { false };
+            };
+            auto context = std::make_shared<Context>();
+            context->server = this;
+            context->reqId = reqId;
+            context->params = params;
+
+            messageManager->callAsync([context]() {
+                context->server->executeGetMidiNotes(context->reqId, context->params);
+                context->finished.signal();
+            });
+            while (!threadShouldExit() && !context->finished.wait(50)) {}
+            return;
+        }
+    }
+
+    auto* paramsObj = params.getDynamicObject();
+    if (!paramsObj || !paramsObj->hasProperty("track_id")) {
+        sendErrorResponse(reqId, -32602, "Missing track_id parameter");
+        return;
+    }
+    
+    std::string trackId = paramsObj->getProperty("track_id").toString().toStdString();
+    
+    const Track* targetTrack = nullptr;
+    for (const auto& track : mProject.tracks) {
+        if (track.id == trackId) {
+            targetTrack = &track;
+            break;
+        }
+    }
+    
+    if (!targetTrack) {
+        sendErrorResponse(reqId, -32602, "Track not found: " + trackId);
+        return;
+    }
+    
+    double queryStartBeat = paramsObj->hasProperty("start_beat") ? static_cast<double>(paramsObj->getProperty("start_beat")) : -1.0;
+    double queryEndBeat = paramsObj->hasProperty("end_beat") ? static_cast<double>(paramsObj->getProperty("end_beat")) : -1.0;
+    int limit = paramsObj->hasProperty("limit") ? static_cast<int>(paramsObj->getProperty("limit")) : 100;
+    int offset = paramsObj->hasProperty("offset") ? static_cast<int>(paramsObj->getProperty("offset")) : 0;
+    
+    if (limit <= 0) limit = 100;
+    if (offset < 0) offset = 0;
+    
+    juce::Array<juce::var> noteList;
+    int notesCount = 0;
+    int notesSkipped = 0;
+    
+    for (const auto& region : targetTrack->regions) {
+        if (region.type != RegionType::Midi) continue;
+        
+        for (const auto& note : region.midiNotes) {
+            double absoluteStartBeat = region.startBeat + note.startBeat;
+            
+            if (queryStartBeat >= 0.0 && absoluteStartBeat < queryStartBeat) continue;
+            if (queryEndBeat >= 0.0 && absoluteStartBeat >= queryEndBeat) continue;
+            
+            if (notesSkipped < offset) {
+                notesSkipped++;
+                continue;
+            }
+            
+            if (notesCount >= limit) {
+                break;
+            }
+            
+            auto* noteObj = new juce::DynamicObject();
+            noteObj->setProperty("id", juce::String(note.id));
+            noteObj->setProperty("region_id", juce::String(region.id));
+            noteObj->setProperty("pitch", note.pitch);
+            noteObj->setProperty("start_beat", absoluteStartBeat);
+            noteObj->setProperty("length_beats", note.lengthBeats);
+            noteObj->setProperty("velocity", note.velocity);
+            
+            noteList.add(juce::var(noteObj));
+            notesCount++;
+        }
+        
+        if (notesCount >= limit) {
+            break;
+        }
+    }
+    
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    
+    auto* result = new juce::DynamicObject();
+    result->setProperty("notes", noteList);
+    result->setProperty("count", notesCount);
+    result->setProperty("track_id", juce::String(trackId));
+    
+    injectResponseMeta(result);
+    
+    root->setProperty("result", juce::var(result));
+    sendResponse(juce::var(root));
+}
+
+void McpServer::executeGetUndoHistory(const juce::var& reqId) {
+    if (auto* messageManager = juce::MessageManager::getInstanceWithoutCreating()) {
+        if (!messageManager->isThisTheMessageThread()) {
+            struct Context {
+                McpServer* server;
+                juce::var reqId;
+                juce::WaitableEvent finished { false };
+            };
+            auto context = std::make_shared<Context>();
+            context->server = this;
+            context->reqId = reqId;
+
+            messageManager->callAsync([context]() {
+                context->server->executeGetUndoHistory(context->reqId);
+                context->finished.signal();
+            });
+            while (!threadShouldExit() && !context->finished.wait(50)) {}
+            return;
+        }
+    }
+
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    
+    auto* result = new juce::DynamicObject();
+    result->setProperty("undo_history_size", static_cast<int>(mUndoStack.getUndoSize()));
+    result->setProperty("redo_history_size", static_cast<int>(mUndoStack.getRedoSize()));
+    result->setProperty("can_undo", mUndoStack.canUndo());
+    result->setProperty("can_redo", mUndoStack.canRedo());
+    
+    injectResponseMeta(result);
+    
+    root->setProperty("result", juce::var(result));
+    sendResponse(juce::var(root));
+}
+
+void McpServer::executeAnalyzeAudioFile(const juce::var& reqId, const juce::var& params) {
+    if (auto* messageManager = juce::MessageManager::getInstanceWithoutCreating()) {
+        if (!messageManager->isThisTheMessageThread()) {
+            struct Context {
+                McpServer* server;
+                juce::var reqId;
+                juce::var params;
+                juce::WaitableEvent finished { false };
+            };
+            auto context = std::make_shared<Context>();
+            context->server = this;
+            context->reqId = reqId;
+            context->params = params;
+
+            messageManager->callAsync([context]() {
+                context->server->executeAnalyzeAudioFile(context->reqId, context->params);
+                context->finished.signal();
+            });
+            while (!threadShouldExit() && !context->finished.wait(50)) {}
+            return;
+        }
+    }
+
+    auto* paramsObj = params.getDynamicObject();
+    if (!paramsObj || !paramsObj->hasProperty("file_path")) {
+        sendErrorResponse(reqId, -32602, "Missing file_path parameter");
+        return;
+    }
+    
+    std::string relativePath = paramsObj->getProperty("file_path").toString().toStdString();
+    juce::File wavFile;
+    if (!isPathSafe(relativePath, mProject, wavFile, false)) {
+        sendErrorResponse(reqId, -32602, "Path is not safe or lies outside the sandbox: " + relativePath);
+        return;
+    }
+    
+    if (!wavFile.existsAsFile()) {
+        sendErrorResponse(reqId, -32602, "File not found: " + relativePath);
+        return;
+    }
+    
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(wavFile));
+    if (reader == nullptr) {
+        sendErrorResponse(reqId, -32602, "Failed to read audio file format: " + relativePath);
+        return;
+    }
+    
+    double duration = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
+    int numChannels = static_cast<int>(reader->numChannels);
+    juce::int64 lengthInSamples = reader->lengthInSamples;
+    
+    float maxPeak = 0.0f;
+    double sumSquared = 0.0;
+    juce::int64 totalSamplesAnalyzed = 0;
+    
+    int channelsToRead = (std::min)(numChannels, 2);
+    juce::AudioBuffer<float> tempBuffer(channelsToRead, 4096);
+    
+    juce::int64 samplesRead = 0;
+    while (samplesRead < lengthInSamples) {
+        int numToRead = static_cast<int>((std::min)(static_cast<juce::int64>(4096), lengthInSamples - samplesRead));
+        reader->read(&tempBuffer, 0, numToRead, samplesRead, true, true);
+        
+        for (int c = 0; c < channelsToRead; ++c) {
+            auto* channelData = tempBuffer.getReadPointer(c);
+            for (int s = 0; s < numToRead; ++s) {
+                float sample = channelData[s];
+                float absSample = std::abs(sample);
+                if (absSample > maxPeak) {
+                    maxPeak = absSample;
+                }
+                sumSquared += static_cast<double>(sample * sample);
+                totalSamplesAnalyzed++;
+            }
+        }
+        samplesRead += numToRead;
+    }
+    
+    double rms = 0.0;
+    if (totalSamplesAnalyzed > 0) {
+        rms = std::sqrt(sumSquared / static_cast<double>(totalSamplesAnalyzed));
+    }
+    
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    
+    auto* result = new juce::DynamicObject();
+    result->setProperty("file_path", juce::String(relativePath));
+    result->setProperty("duration_seconds", duration);
+    result->setProperty("sample_rate", reader->sampleRate);
+    result->setProperty("channels", numChannels);
+    result->setProperty("length_samples", lengthInSamples);
+    result->setProperty("peak_amplitude", maxPeak);
+    result->setProperty("rms_value", rms);
+    
+    injectResponseMeta(result);
+    
+    root->setProperty("result", juce::var(result));
+    sendResponse(juce::var(root));
+}
+
+} // namespace MusiqueBox

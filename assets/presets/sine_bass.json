@@ -1,0 +1,9 @@
+{
+    "name": "Sine Bass",
+    "type": "synth",
+    "attack": 0.05,
+    "decay": 0.1,
+    "sustain": 0.5,
+    "release": 0.2,
+    "wave_shape": 0
+}

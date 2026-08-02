@@ -1,0 +1,9 @@
+{
+    "name": "Bright Pad",
+    "type": "synth",
+    "attack": 0.6,
+    "decay": 0.4,
+    "sustain": 0.8,
+    "release": 0.8,
+    "wave_shape": 3
+}

@@ -1,0 +1,9 @@
+{
+    "name": "Pluck Synth",
+    "type": "synth",
+    "attack": 0.01,
+    "decay": 0.1,
+    "sustain": 0.0,
+    "release": 0.1,
+    "wave_shape": 1
+}

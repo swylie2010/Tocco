@@ -1,0 +1,106 @@
+/**
+ * TrackHeaderComponent.h -- one track's header tile (M2.5 Task 2).
+ *
+ * Before this, the left-column track header was painted pixels inside
+ * MainComponent, hit-tested by x-coordinate math -- the main source of
+ * "interrupting errors" (a click landing on the wrong control). This tile
+ * OWNS its hit-testing instead: mute/solo/arm are real juce::TextButtons
+ * and the fader a real juce::Slider, each firing its own callback when
+ * clicked/dragged. The parent (Task 3) only wires the std::function
+ * callbacks -- it never inspects a click coordinate again (skin rule G1).
+ *
+ * This component is deliberately standalone: it knows nothing about
+ * MainComponent, AudioEngine, or UndoStack (S3 -- UI layer only). It reads
+ * display fields off a Track snapshot via setTrack() and reports user
+ * intent back through callbacks; the parent decides what those intents mean
+ * (issue a command, update selection, etc).
+ */
+#pragma once
+#include <juce_gui_basics/juce_gui_basics.h>
+#include <state/StateModels.h>
+#include <ui/Finish.h>
+#include <functional>
+#include <string>
+
+namespace MusiqueBox {
+
+class TrackHeaderComponent : public juce::Component {
+public:
+    TrackHeaderComponent();
+
+    /** Copies display fields off the track snapshot: id, name, type (for the
+        sub-type label), colorHex, muted/soloed/armed, volumeDb. Does NOT
+        hold a reference to the Track -- the parent owns project state. */
+    void setTrack(const Track& t, const std::string& instrumentName = "");
+    void setPluginFailed(bool failed);
+    const std::string& trackId() const { return mTrackId; }
+
+    // Callbacks the parent wires (G1 -- the tile knows what was clicked, not
+    // the parent). All are optional; an unset callback is simply not called.
+    std::function<void()> onArmToggled;
+    std::function<void()> onMuteToggled;
+    std::function<void()> onSoloToggled;
+    std::function<void()> onColorSwatch;
+    std::function<void()> onRename;
+    std::function<void()> onSelect;
+    std::function<void()> onMoveUp;
+    std::function<void()> onMoveDown;
+    std::function<void()> onDelete;
+    std::function<void(float)> onVolumeChanged; // dB
+    std::function<void(float)> onVolumeDragStarted;
+    std::function<void(float)> onVolumeDragEnded;
+    std::function<void()> onInstrumentClick;
+
+    // Test accessors: bounds for assertions that don't need to drive JUCE's
+    // mouse-event machinery, and direct button/slider access for tests that
+    // want to trigger a real click/drag through the component's own code.
+    juce::Rectangle<int> muteChipBounds() const { return mMuteChip.getBounds(); }
+    juce::Rectangle<int> soloChipBounds() const { return mSoloChip.getBounds(); }
+    juce::Rectangle<int> armBounds() const { return mArmChip.getBounds(); }
+    juce::TextButton& mMuteChipForTest() { return mMuteChip; }
+    juce::TextButton& mSoloChipForTest() { return mSoloChip; }
+    juce::TextButton& mArmChipForTest() { return mArmChip; }
+    juce::TextButton& instrumentChipForTest() { return mInstrumentChip; }
+    juce::Slider& mFaderForTest() { return mFader; }
+    // T3.5: lets tests assert the armed sub-label ("...armed") without
+    // parsing painted pixels -- subTypeLabel() itself stays private.
+    std::string subTypeLabelForTest() const { return subTypeLabel(); }
+
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    void mouseDown(const juce::MouseEvent&) override;
+
+private:
+    void initMuteSoloChips();
+    void initArmChip();
+    void initFader();
+    juce::Colour trackHue() const;
+    std::string subTypeLabel() const;
+
+    std::string mTrackId;
+    std::string mName{"Track"};
+    TrackType mType{TrackType::Midi};
+    std::string mColorHex;
+    bool mMuted{false};
+    bool mSoloed{false};
+    bool mArmed{false};
+    float mVolumeDb{0.0f};
+    bool mPluginFailed{false};
+
+    // Real child components (rule G1): each owns its own hit-testing and
+    // fires a callback from its own onClick/onValueChange -- the tile never
+    // does manual x-coordinate hit-testing against a painted rectangle.
+    juce::TextButton mMuteChip{"M"};
+    juce::TextButton mSoloChip{"S"};
+    juce::TextButton mArmChip{juce::String::charToString(0x25cf)}; // filled dot glyph
+    juce::Slider mFader;
+    juce::TextButton mInstrumentChip;
+
+    // Cached by resized(), read by paint() -- the band where name/sub-type
+    // text is drawn (text itself needs no hit-testing, so it stays painted).
+    juce::Rectangle<int> mTextArea;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TrackHeaderComponent)
+};
+
+} // namespace MusiqueBox

@@ -1,0 +1,9 @@
+{
+  "rhythms": [
+    {"name": "Four-on-the-Floor", "key": "four_on_the_floor", "pattern": [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], "description": "Standard dance pattern with kicks on beats 1, 2, 3, 4."},
+    {"name": "Waltz", "key": "waltz", "pattern": [1, 0, 0, 1, 0, 0], "description": "3/4 time signature rhythm pattern."},
+    {"name": "Backbeat", "key": "backbeat", "pattern": [0, 0, 1, 0, 0, 0, 1, 0], "description": "Accents on beats 2 and 4 (standard rock/pop snare)."},
+    {"name": "Clave 3-2", "key": "clave_3_2", "pattern": [1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0], "description": "Son Clave 3-2 rhythm pattern."},
+    {"name": "Clave 2-3", "key": "clave_2_3", "pattern": [0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], "description": "Son Clave 2-3 rhythm pattern."}
+  ]
+}

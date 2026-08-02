@@ -1,0 +1,11 @@
+{
+    "name": "Mock Bell",
+    "type": "vst",
+    "plugin_name": "Mock Synth",
+    "plugin_path": "Mock Synth_mock_identifier",
+    "is_instrument": true,
+    "state_base64": "",
+    "parameters": {
+        "cutoff": 8000.0
+    }
+}

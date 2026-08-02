@@ -1,0 +1,9 @@
+{
+    "name": "Soft Pad",
+    "type": "synth",
+    "attack": 0.8,
+    "decay": 0.5,
+    "sustain": 0.9,
+    "release": 1.0,
+    "wave_shape": 2
+}

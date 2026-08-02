@@ -1,0 +1,9 @@
+{
+    "name": "Triangle Bass",
+    "type": "synth",
+    "attack": 0.08,
+    "decay": 0.2,
+    "sustain": 0.6,
+    "release": 0.25,
+    "wave_shape": 2
+}
