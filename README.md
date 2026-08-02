@@ -96,7 +96,13 @@ Applies a state-altering command. The `command_name` specifies the mutation, and
 ### Prerequisites
 - CMake (version 3.22 or higher)
 - Visual Studio 2019/2022 C++ compilers (Windows)
-- Python 3.10+ (for integration tests)
+- **Git, and an internet connection for the first build.** CMake fetches JUCE and
+  Catch2 from GitHub at configure time; they are not vendored in this repository.
+  Later builds work offline.
+- Python 3.10+ (only for the integration tests; standard library only, nothing to install)
+
+Expect the first build to take a while — it compiles JUCE and Verovio from source
+as well as Tocco itself.
 
 ### Build compilation
 To build the DAW natively from the repository root:
@@ -117,10 +123,8 @@ All unit tests are written using Catch2:
 
 ### Running E2E Python Integration Tests
 Simulates an LLM agent controlling the DAW in headless mode over MCP:
+These use only the Python standard library — there is nothing to `pip install`.
 ```bash
-python -m venv .venv
-source .venv/Scripts/activate
-pip install -r tests/requirements.txt
 python tests/e2e/test_mcp_e2e.py
 ```
 *(Alternatively, execute the helper script `powershell -File run_tests.ps1` to compile and run all suites in sequence).*
