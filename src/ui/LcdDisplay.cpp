@@ -49,14 +49,23 @@ void LcdDisplay::drawField(juce::Graphics& g, juce::Rectangle<float> area,
                 tg.drawText(value, txt.getBounds().toFloat(),
                             juce::Justification::centred, false);
             }
+            // The cache holds ONLY the halo now. The readable glyphs are drawn
+            // straight to the screen below, because text rendered into a
+            // transparent ARGB image cannot use ClearType: subpixel antialiasing
+            // has to know the real background pixels behind each glyph, and a
+            // transparent surface has none. That is why the LCD stayed soft when
+            // the Direct2D ClearType fix sharpened every other label in the app --
+            // these digits never travelled through that path at all.
             cache.cachedImage = juce::Image(juce::Image::ARGB, ib.getWidth(), ib.getHeight(), true);
             {
                 juce::Graphics fg(cache.cachedImage);
-                juce::DropShadow(glow.withAlpha(0.9f), 6, {}).drawForImage(fg, txt); // soft halo
-                fg.drawImageAt(txt, 0, 0);                                           // crisp core
+                juce::DropShadow(glow.withAlpha(0.9f), 6, {}).drawForImage(fg, txt);
             }
         }
-        g.drawImageAt(cache.cachedImage, ib.getX(), ib.getY());
+        g.drawImageAt(cache.cachedImage, ib.getX(), ib.getY()); // soft bloom behind
+        g.setFont(mono);
+        g.setColour(glow);
+        g.drawText(value, area, juce::Justification::centred, false); // crisp core, on-screen
     }
 }
 

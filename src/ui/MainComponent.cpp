@@ -5306,9 +5306,14 @@ void MainComponent::showAboutWindow() {
 void MainComponent::toggleScoreView() {
     if (!mScoreView) {
         mScoreView = std::make_unique<ScoreView>(mProject, [this] { toggleScoreView(); });
-        addAndMakeVisible(*mScoreView);
+        // addChildComponent, NOT addAndMakeVisible: the latter makes the view
+        // visible, so the toggle below read "already showing" and immediately hid
+        // it again. The first click on View > Score View therefore created the
+        // score, hid it, and restored the main controls -- which looked exactly
+        // like the menu item opening the Loops panel. It took two clicks to show.
+        addChildComponent(*mScoreView);
     }
-    
+
     bool makeVisible = !mScoreView->isVisible();
     mScoreView->setVisible(makeVisible);
     

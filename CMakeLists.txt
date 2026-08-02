@@ -33,6 +33,47 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
+# 1a. Local JUCE patch: ClearType text rendering on Windows.
+#
+# JUCE hardcodes D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE for its Direct2D context.
+# Next to native Windows text that reads soft and blurry -- Sowily described it as
+# "like a bad picture of the original". Flipping it to CLEARTYPE restores the
+# subpixel rendering every other Windows app uses.
+#
+# THIS PATCH HAS SILENTLY REVERTED ONCE BEFORE. It was applied in July against
+# juce_Direct2DResources_windows.cpp; a later JUCE version deleted that file and
+# moved the setting here, so the string replace matched nothing, reported success
+# and quietly did nothing while all lettering went soft again. That is why the
+# block below FAILS THE BUILD when it cannot find what it expects: a JUCE upgrade
+# that moves this line must break loudly, not degrade the text behind our backs.
+if (WIN32)
+    set(_juce_d2d "${juce_SOURCE_DIR}/modules/juce_graphics/native/juce_DirectX_windows.cpp")
+    if (NOT EXISTS "${_juce_d2d}")
+        message(FATAL_ERROR
+            "ClearType patch: expected JUCE file not found:\n  ${_juce_d2d}\n"
+            "JUCE has been restructured. Find where D2D1_TEXT_ANTIALIAS_MODE is set "
+            "and update this block, or Tocco's text will render soft.")
+    endif()
+
+    file(READ "${_juce_d2d}" _d2d_src)
+    string(FIND "${_d2d_src}" "D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE" _has_cleartype)
+    string(FIND "${_d2d_src}" "D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE" _has_grayscale)
+
+    if (_has_cleartype GREATER -1)
+        message(STATUS "ClearType patch: already applied.")
+    elseif (_has_grayscale GREATER -1)
+        string(REPLACE "D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE"
+                       "D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE" _d2d_src "${_d2d_src}")
+        file(WRITE "${_juce_d2d}" "${_d2d_src}")
+        message(STATUS "ClearType patch: applied to juce_DirectX_windows.cpp.")
+    else()
+        message(FATAL_ERROR
+            "ClearType patch: neither GRAYSCALE nor CLEARTYPE found in\n  ${_juce_d2d}\n"
+            "JUCE changed how it sets text antialiasing. Update this block rather "
+            "than removing it -- silently skipping is how this reverted last time.")
+    endif()
+endif()
+
 # 2. Fetch Catch2 v3.4.0 (Modern C++ Test Framework)
 FetchContent_Declare(
     Catch2
