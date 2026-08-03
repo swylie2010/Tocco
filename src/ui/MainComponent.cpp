@@ -63,6 +63,10 @@ MainComponent::MainComponent(ProjectState& project, AudioEngine& engine, UndoSta
     
     cachePresets();
     
+    if (auto* client = GuestServiceClient::getActiveInstance()) {
+        client->addListener(this);
+    }
+    
     startTimerHz(60);
 }
 
@@ -77,6 +81,9 @@ MainComponent::~MainComponent() {
         for (auto& device : mActiveMidiDevices) {
             mDeviceManager.removeMidiInputDeviceCallback(device.identifier, this);
         }
+    }
+    if (auto* client = GuestServiceClient::getActiveInstance()) {
+        client->removeListener(this);
     }
     stopTimer();
 }
@@ -415,6 +422,7 @@ void MainComponent::initTooltips() {
     mAddTrackButton.setTooltip("Add MIDI Track");
     mAddAudioTrackButton.setTooltip("Add Audio Track");
     mImportButton.setTooltip("Import Audio/MIDI file (Ctrl+I)");
+    mGenerateButton.setTooltip("Generate Audio via SVS (sine tone stub)");
     mExportButton.setTooltip("Export Mixdown (Ctrl+E)");
     mAudioSettingsButton.setTooltip("Open Audio Settings dialog");
     mCalibrateButton.setTooltip("Calibrate Latency");
@@ -438,6 +446,7 @@ void MainComponent::initButtons() {
     mAddTrackButton.addListener(this);
     mAddAudioTrackButton.addListener(this);
     mImportButton.addListener(this);
+    mGenerateButton.addListener(this);
     mExportButton.addListener(this);
     mAudioSettingsButton.addListener(this);
     mCalibrateButton.addListener(this);
@@ -468,6 +477,7 @@ void MainComponent::initButtons() {
     addAndMakeVisible(mAddTrackButton);
     addAndMakeVisible(mAddAudioTrackButton);
     addAndMakeVisible(mImportButton);
+    addAndMakeVisible(mGenerateButton);
     addAndMakeVisible(mExportButton);
     addAndMakeVisible(mAudioSettingsButton);
     addAndMakeVisible(mCalibrateButton);
@@ -1166,6 +1176,8 @@ void MainComponent::layoutSidebar(juce::Rectangle<int> r) {
     mExportButton.setBounds(col.removeFromBottom(30));
     col.removeFromBottom(4);
     mImportButton.setBounds(col.removeFromBottom(30));
+    col.removeFromBottom(4);
+    mGenerateButton.setBounds(col.removeFromBottom(30));
     col.removeFromBottom(8);
 
     // MIDDLE: the tile viewport fills the rest. Its top edge is unchanged by the
@@ -1998,6 +2010,90 @@ void MainComponent::buttonClicked(juce::Button* button) {
         triggerAddAudioTrackCommand();
     } else if (button == &mImportButton) {
         triggerImportFileDialog();
+    } else if (button == &mGenerateButton) {
+        auto* client = GuestServiceClient::getActiveInstance();
+        if (!client) {
+            juce::AlertWindow::showMessageBoxAsync(
+                juce::AlertWindow::WarningIcon,
+                "SVS Guest Error",
+                "GuestServiceClient is not instantiated.",
+                "OK"
+            );
+            return;
+        }
+
+        if (!client->isGuestAlive()) {
+            if (!client->startGuest()) {
+                juce::AlertWindow::showMessageBoxAsync(
+                    juce::AlertWindow::WarningIcon,
+                    "SVS Guest Error",
+                    "The guest helper process could not be started.",
+                    "OK"
+                );
+                return;
+            }
+        }
+
+        auto* aw = new juce::AlertWindow("Generate Audio", "Specify parameters for synthesis:", juce::AlertWindow::QuestionIcon);
+        
+        // Find default audio track
+        std::string defaultTrack = mActiveTrackId;
+        bool defaultIsAudio = false;
+        for (const auto& t : mProject.tracks) {
+            if (t.id == defaultTrack && t.type == TrackType::Audio) {
+                defaultIsAudio = true;
+                break;
+            }
+        }
+        if (!defaultIsAudio) {
+            for (const auto& t : mProject.tracks) {
+                if (t.type == TrackType::Audio) {
+                    defaultTrack = t.id;
+                    break;
+                }
+            }
+        }
+
+        aw->addTextEditor("trackId", defaultTrack, "Track ID (e.g. trk_1)");
+        aw->addTextEditor("startBeat", "4.0", "Start Beat (e.g. 0.0 or 4.0)");
+        aw->addTextEditor("lengthBeats", "4.0", "Length in Beats");
+        aw->addTextEditor("pitch", "69", "MIDI Pitch (e.g. 60=C4, 69=A4)");
+        aw->addButton("Generate", 1, juce::KeyPress(juce::KeyPress::returnKey, 0, 0));
+        aw->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey, 0, 0));
+
+        aw->enterModalState(true, juce::ModalCallbackFunction::create([this, aw, client](int res) {
+            if (res == 1) {
+                std::string trackId = aw->getTextEditorContents("trackId").toStdString();
+                double startBeat = aw->getTextEditorContents("startBeat").getDoubleValue();
+                double lengthBeats = aw->getTextEditorContents("lengthBeats").getDoubleValue();
+                int pitch = aw->getTextEditorContents("pitch").getIntValue();
+                
+                delete aw;
+
+                // Validate trackId exists and is an audio track
+                bool isValidTrack = false;
+                for (const auto& t : mProject.tracks) {
+                    if (t.id == trackId && t.type == TrackType::Audio) {
+                        isValidTrack = true;
+                        break;
+                    }
+                }
+
+                if (!isValidTrack) {
+                    juce::AlertWindow::showMessageBoxAsync(
+                        juce::AlertWindow::WarningIcon,
+                        "Invalid Track",
+                        "The target track ID must be a valid Audio track. Check Track ID format (e.g., trk_0).",
+                        "OK"
+                    );
+                    return;
+                }
+
+                startSvsGeneration(trackId, startBeat, lengthBeats, pitch);
+            } else {
+                delete aw;
+            }
+        }));
     } else if (button == &mExportButton) {
         triggerExportCommand();
     } else if (button == &mMetronomeButton) {
@@ -5384,6 +5480,7 @@ void MainComponent::setSidebarVisible(bool visible) {
     mAddTrackButton.setVisible(visible);
     mAddAudioTrackButton.setVisible(visible);
     mImportButton.setVisible(visible);
+    mGenerateButton.setVisible(visible);
     mExportButton.setVisible(visible);
     mAudioSettingsButton.setVisible(visible);
     mCalibrateButton.setVisible(visible);
@@ -5809,6 +5906,90 @@ void MainComponent::handleLcdBpmClick() {
         }
         delete aw;
     }));
+}
+
+void MainComponent::startSvsGeneration(const std::string& trackId, double startBeat, double lengthBeats, int pitch)
+{
+    auto* client = GuestServiceClient::getActiveInstance();
+    if (!client) return;
+
+    std::string jobId = client->submitJob(trackId, startBeat, lengthBeats, pitch);
+    if (jobId.empty()) {
+        juce::AlertWindow::showMessageBoxAsync(
+            juce::AlertWindow::WarningIcon,
+            "SVS Error",
+            "Could not submit generation job.",
+            "OK"
+        );
+        return;
+    }
+
+    auto* aw = new juce::AlertWindow("Generating Audio", "Initializing SVS helper...", juce::AlertWindow::InfoIcon);
+    aw->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey, 0, 0));
+    mProgressWindow = aw;
+    aw->enterModalState(true, juce::ModalCallbackFunction::create([this, jobId, aw](int res) {
+        if (mProgressWindow == aw) {
+            mProgressWindow = nullptr;
+        }
+        if (res == 0) {
+            if (auto* client = GuestServiceClient::getActiveInstance()) {
+                client->cancelJob(jobId);
+            }
+        }
+        delete aw;
+    }));
+}
+
+void MainComponent::onJobProgress(const std::string& jobId, float fraction, const std::string& stage)
+{
+    if (mProgressWindow != nullptr) {
+        mProgressWindow->setMessage("Stage: " + juce::String(stage) + " (" + juce::String(int(fraction * 100)) + "%)");
+    }
+}
+
+void MainComponent::onJobFinished(const std::string& jobId, const std::string& audioFile, const std::string& trackId, double startBeat, double lengthBeats)
+{
+    if (mProgressWindow != nullptr) {
+        mProgressWindow->exitModalState(1);
+    }
+
+    auto cmd = std::make_unique<ImportAudioFileCommand>(trackId, audioFile, startBeat, "");
+    if (!mUndoStack.executeCommand(std::move(cmd), mProject)) {
+        juce::AlertWindow::showMessageBoxAsync(
+            juce::AlertWindow::WarningIcon,
+            "Import Failed",
+            "Could not import generated audio file: " + juce::String(mUndoStack.getLastErrorMsg()),
+            "OK"
+        );
+    }
+}
+
+void MainComponent::onJobFailed(const std::string& jobId, const std::string& reason)
+{
+    if (mProgressWindow != nullptr) {
+        mProgressWindow->exitModalState(2);
+    }
+
+    juce::AlertWindow::showMessageBoxAsync(
+        juce::AlertWindow::WarningIcon,
+        "SVS Generation Failed",
+        "Reason: " + juce::String(reason),
+        "OK"
+    );
+}
+
+void MainComponent::onGuestStatusChanged(bool isAlive)
+{
+    if (!isAlive && mProgressWindow != nullptr) {
+        mProgressWindow->exitModalState(3);
+
+        juce::AlertWindow::showMessageBoxAsync(
+            juce::AlertWindow::WarningIcon,
+            "SVS Connection Lost",
+            "The guest helper process has terminated unexpectedly.",
+            "OK"
+        );
+    }
 }
 
 } // namespace MusiqueBox

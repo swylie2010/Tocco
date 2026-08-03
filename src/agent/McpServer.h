@@ -9,9 +9,11 @@
 #include <state/UndoStack.h>
 #include <shadow/ShadowStateBuffer.h>
 
+#include <agent/GuestServiceClient.h>
+
 namespace MusiqueBox {
 
-class McpServer : public juce::Thread {
+class McpServer : public juce::Thread, public GuestServiceClientListener {
 public:
     McpServer(ProjectState& project, AudioEngine& engine, UndoStack& undoStack, ShadowStateBuffer& shadowBuffer, bool isHeadless = false);
     ~McpServer() override;
@@ -47,6 +49,7 @@ private:
     void executeGetMidiNotes(const juce::var& reqId, const juce::var& params);
     void executeGetUndoHistory(const juce::var& reqId);
     void executeAnalyzeAudioFile(const juce::var& reqId, const juce::var& params);
+    void executeGenerateAudioStub(const juce::var& reqId, const juce::var& params);
     void injectResponseMeta(juce::DynamicObject* result);
     bool parseAndExecute(const std::string& cmdName, const juce::var& args);
 
@@ -76,6 +79,12 @@ private:
     std::string mSessionToken;
 
     void executeGetStateDelta(const juce::var& reqId, const juce::var& params);
+
+    // GuestServiceClientListener overrides
+    void onJobProgress(const std::string& jobId, float fraction, const std::string& stage) override {}
+    void onJobFinished(const std::string& jobId, const std::string& audioFile, const std::string& trackId, double startBeat, double lengthBeats) override;
+    void onJobFailed(const std::string& jobId, const std::string& reason) override {}
+    void onGuestStatusChanged(bool isAlive) override {}
 
     // --- Stdout Hardening ---
     int mOriginalStdoutFd = -1;

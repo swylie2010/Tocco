@@ -1,4 +1,4 @@
-# preflight.ps1 — clear the runway before any build or test run.
+# preflight.ps1 - clear the runway before any build or test run.
 #
 # WHY THIS EXISTS: a hung run leaves zombies behind (Tocco.exe, unit_tests.exe,
 # an e2e python harness). Zombies keep .exe files locked, which makes the NEXT
@@ -50,7 +50,7 @@ foreach ($rel in $exesToCheck) {
             $fs = [System.IO.File]::Open($f, 'Open', 'ReadWrite', 'None')
             $fs.Close()
         } catch {
-            Write-Warning "[preflight] LOCKED: $rel — something still holds it. Find it with: openfiles or Resource Monitor (CPU tab -> Associated Handles), or reboot-level fix: sign out/in."
+            Write-Warning "[preflight] LOCKED: $rel - something still holds it. Find it with: openfiles or Resource Monitor (CPU tab -> Associated Handles), or reboot-level fix: sign out/in."
             $lockedSomething = $true
         }
     }

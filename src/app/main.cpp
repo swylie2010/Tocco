@@ -8,6 +8,7 @@
 #include <vector>
 #include <engine/AudioEngine.h>
 #include <agent/McpServer.h>
+#include <agent/GuestServiceClient.h>
 #include <state/UndoStack.h>
 #include <shadow/ShadowStateBuffer.h>
 #include <ui/MainComponent.h>
@@ -73,6 +74,9 @@ int main(int argc, char* argv[]) {
         MusiqueBox::AudioEngine engine;
         MusiqueBox::UndoStack undoStack(100);
         MusiqueBox::ShadowStateBuffer shadowBuffer;
+        
+        MusiqueBox::GuestServiceClient guestClient(project);
+        guestClient.startGuest();
         
         engine.prepareToPlay(44100.0, 512);
         

@@ -1,4 +1,4 @@
-# run.ps1 — the ONE DOOR for running commands in the Tocco repo.
+# run.ps1 - the ONE DOOR for running commands in the Tocco repo.
 #
 #   .\run.ps1 <command and args>
 #   .\run.ps1 -TimeoutMinutes 45 <command and args>
@@ -71,7 +71,7 @@ $proc = Start-Process -FilePath "cmd.exe" `
 $finished = $proc.WaitForExit($TimeoutMinutes * 60 * 1000)
 
 if (-not $finished) {
-    "`r`n$('-' * 60)`r`nTIMEOUT after $TimeoutMinutes minutes — killing process tree." |
+    "`r`n$('-' * 60)`r`nTIMEOUT after $TimeoutMinutes minutes - killing process tree." |
         Out-File -FilePath $log -Append -Encoding utf8
     & taskkill /PID $proc.Id /T /F 2>$null | Out-Null
     Write-Host ""

@@ -96,6 +96,13 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+Write-Host "Running E2E Guest Protocol tests..."
+& $PythonExe tests/e2e/test_guest_protocol.py
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "E2E Guest Protocol tests failed!"
+    exit $LASTEXITCODE
+}
+
 Write-Host "Running E2E Abuse/Robustness tests..."
 & $PythonExe tests/e2e/test_abuse.py
 if ($LASTEXITCODE -ne 0) {

@@ -24,6 +24,7 @@
 #include <ui/AppMenuBarModel.h>
 #include <ui/KeyboardComponent.h>
 #include <ui/ScoreView.h>
+#include <agent/GuestServiceClient.h>
 #include <memory>
 #include <map>
 
@@ -108,12 +109,21 @@ class MainComponent : public juce::Component,
                       public juce::MidiInputCallback,
                       public juce::FileDragAndDropTarget,
                       public juce::DragAndDropTarget,
-                      public juce::DragAndDropContainer {
+                      public juce::DragAndDropContainer,
+                      public MusiqueBox::GuestServiceClientListener {
 public:
     MainComponent(ProjectState& project, AudioEngine& engine, UndoStack& undoStack);
     ~MainComponent() override;
 
     void triggerExit();
+    
+    // --- GuestServiceClientListener overrides ---
+    void onJobProgress(const std::string& jobId, float fraction, const std::string& stage) override;
+    void onJobFinished(const std::string& jobId, const std::string& audioFile, const std::string& trackId, double startBeat, double lengthBeats) override;
+    void onJobFailed(const std::string& jobId, const std::string& reason) override;
+    void onGuestStatusChanged(bool isAlive) override;
+    void startSvsGeneration(const std::string& trackId, double startBeat, double lengthBeats, int pitch);
+
     void updateMidiDevices();
     void createNewProject();
     void openProject();
@@ -386,6 +396,8 @@ private:
     juce::TextButton mAddTrackButton{"Add Midi Track"};
     juce::TextButton mAddAudioTrackButton{"Add Audio Track"};
     juce::TextButton mImportButton{"Import"};
+    juce::TextButton mGenerateButton{"Generate"};
+    juce::Component::SafePointer<juce::AlertWindow> mProgressWindow;
     juce::TextButton mExportButton{"Export"};
     juce::TextButton mAudioSettingsButton{"Audio Settings"};
     juce::TextButton mCalibrateButton{"Calibrate Latency"};

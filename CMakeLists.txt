@@ -118,6 +118,7 @@ set(TOCCO_CORE_SOURCES
     src/state/UndoStack.cpp
     src/state/PathUtils.cpp
     src/agent/McpServer.cpp
+    src/agent/GuestServiceClient.cpp
     src/ui/MainComponent.cpp
     src/ui/AppMenuBarModel.cpp
     src/ui/PianoRollEditor.cpp
@@ -224,6 +225,7 @@ add_dependencies(Tocco_testing Tocco)
 add_executable(unit_tests
     tests/unit/test_trivial.cpp
     tests/unit/test_version.cpp
+    tests/unit/test_guest_client.cpp
     tests/unit/test_sine_render.cpp
     tests/unit/test_commands.cpp
     tests/unit/test_shadow.cpp
