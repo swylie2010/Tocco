@@ -71,5 +71,48 @@ if ($lockedSomething) {
     exit 1
 }
 
+# 5. Rule 23 (CONVENTIONS §11): nothing in this repo may wait forever.
+#
+#    WHY HERE: the freezes this project keeps hitting are one shape wearing many
+#    costumes -- two parties waiting on each other with no clock. A note about it
+#    cannot fire, because the situation looks new every single time. A check can.
+#    Running it in preflight means every build and every test sees it, whether or
+#    not the session has ever heard of the rule.
+#
+#    MODE: report-only until milestone T11 drives the error count to zero, then
+#    T11 §2.6 flips $strict to $true and an unbounded wait fails the run outright.
+#    Blocking it today would fail every build over pre-existing debt, which teaches
+#    people to bypass the door -- the one thing that must never happen.
+$strict = $false
+$checker = Join-Path $repoRoot "tools/check_deadlines.py"
+if (Test-Path $checker) {
+    $py = $null
+    foreach ($cand in @("python", "python3")) {
+        if (Get-Command $cand -ErrorAction SilentlyContinue) { $py = $cand; break }
+    }
+    if (-not $py -and (Get-Command "py" -ErrorAction SilentlyContinue)) { $py = "py -3" }
+
+    if ($py) {
+        $out = & cmd /c "$py `"$checker`" 2>&1"
+        $checkExit = $LASTEXITCODE
+        $summary = $out | Select-String -Pattern "error\(s\)" | Select-Object -Last 1
+        if ($summary) {
+            Write-Host "[preflight] Rule 23: $summary"
+        } else {
+            Write-Host "[preflight] Rule 23: no unbounded waits found."
+        }
+        if ($checkExit -ne 0) {
+            if ($strict) {
+                Write-Error "[preflight] Aborting: Rule 23 violation. Run '$py tools/check_deadlines.py' for the list."
+                exit 1
+            } else {
+                Write-Warning "[preflight] Unbounded waits present (pre-T11 debt, not blocking yet). Details: $py tools/check_deadlines.py"
+            }
+        }
+    } else {
+        Write-Warning "[preflight] No Python interpreter found; skipped the Rule 23 deadline check."
+    }
+}
+
 Write-Host "[preflight] Runway clear."
 exit 0

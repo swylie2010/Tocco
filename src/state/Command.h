@@ -35,6 +35,11 @@ public:
     virtual std::string getErrorMessage() const { return ""; }
 
     /**
+     * Returns a status or result message if execute() returned true.
+     */
+    virtual std::string getResultMessage() const { return ""; }
+
+    /**
      * Returns the ID of any state entity created by the command (e.g. track, region, note).
      */
     virtual std::string getCreatedId() const { return ""; }

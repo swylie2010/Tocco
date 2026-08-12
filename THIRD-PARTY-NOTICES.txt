@@ -211,3 +211,50 @@ licensed under the LGPLv3. In accordance with LGPLv3:
 ------------------------------------------------------------------------
 The full text of the GNU General Public License Version 3 is available
 at: https://www.gnu.org/licenses/gpl-3.0.txt
+
+------------------------------------------------------------------------
+7. BUNDLED SOUNDSETS
+------------------------------------------------------------------------
+All default instrument sound sets bundled with Tocco under the assets/sounds/
+directory.
+
+7.1 Permissive Soundsets (CC0 1.0 Universal)
+--------------------------------------------
+The following sound sets are licensed under the Creative Commons CC0 1.0 
+Universal (CC0 1.0) Public Domain Dedication.
+
+* Acoustic Piano (Old Piano FB): Developed by FreePats.
+  Website: http://freepats.zenvoid.org/Piano/honky-tonk-piano.html#PianoFB
+* Electric Piano (FM Piano 2): Developed by FreePats.
+  Website: http://freepats.zenvoid.org/ElectricPiano/synthesized-piano.html#FM_Piano2
+* Lately Bass: Developed by FreePats.
+  Website: http://freepats.zenvoid.org/
+* Strings (Synth Strings 1): Developed by FreePats.
+  Website: http://freepats.zenvoid.org/Synthesizer/synth-strings.html#SynthStrings1
+
+The CC0 1.0 Universal license text is available at:
+https://creativecommons.org/publicdomain/zero/1.0/legalcode
+
+7.2 Drum Kit (GNU GPL v2 or later with Hydrogen Sampling Exception)
+------------------------------------------------------------------
+* Drum Kit (ColomboADK FreePats): Developed by FreePats.
+  Website: https://freepats.zenvoid.org/
+  Copyright: (C) 2006 by Marcos Guglielmetti <marcospcmusica@gmail.com>
+  Assembled by: roberto@zenvoid.org for the FreePats project, 2016-2020.
+  License: GNU GPL v2 or later + Hydrogen exception
+
+  Exception text:
+  As a special exception, if you create a composition which uses these sound
+  samples and/or the hydrogen drumkit, and mix these sound samples and/or the
+  hydrogen drumkit or unaltered portions of these sound samples and/or the
+  hydrogen drumkit into the composition, these sound samples and/or the
+  hydrogen drumkit do not by themselves cause the resulting composition to be
+  covered by the GNU General Public License.
+
+  This exception does not however invalidate any other reasons why the
+  document might be covered by the GNU General Public License. If you modify
+  these sound samples and/or the hydrogen drumkit, you may extend this
+  exception to your version of the sound samples and/or the hydrogen drumkit,
+  but you are not obligated to do so. If you do not wish to do so, delete this
+  exception statement from your version.
+

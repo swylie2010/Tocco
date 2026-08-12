@@ -1,19 +1,47 @@
 # Tocco AI Assistant Guide
 
-This document establishes the protocols, prompt packs, and worked workflows for any AI agent connecting to **Tocco** as a co-producer, diagnostic assistant, or editor. 
+This document establishes the protocols, prompt packs, and worked workflows for any AI agent connecting to **Tocco** as a live co-producer, diagnostic assistant, or editor.
+
+---
+
+## 0. Fundamental Operating Rule: Live Pair-Programming Default
+
+> **CRITICAL RULE FOR ALL AI AGENTS:**  
+> Tocco is designed from the ground up as an **interactive, live pair-programming DAW**. The human user and the AI agent are intended to work **together in real-time inside the live GUI application**.  
+> 
+> - **DEFAULT OPERATING MODE:** Always connect to the **live running Tocco application** so your actions, track edits, and visual highlights appear on the user's screen in real-time as you co-produce.
+> - **HEADLESS MODE STRICTLY OPT-IN:** Running Tocco in `--headless` or off-screen background mode is reserved for automated CI/CD test suites or explicit user requests. **Before attempting to launch a headless instance or run background scripts, you MUST ask the user for confirmation.** If the user declines headless mode, attach directly to the live Tocco GUI instance.
+
+---
+
+## 0.1 Fundamental Operating Rule: The Runway (Rule 22)
+
+> **CRITICAL RULE FOR ALL CODING SESSIONS:**
+>
+> - **Before you plan anything, open `RUNWAY.md` at the repo root.** It lists the specced milestones
+>   in order and ends in a STOP line. Your milestone is the next unstarted entry — one milestone per
+>   session, no more.
+> - **Read the spec named in that row, in full, plus every document its "Reads with" line names.**
+>   A plan produced without that reading is rejected.
+> - **You never write a spec, a roadmap, or a milestone definition.** Those come from planning
+>   sessions only (`CONVENTIONS.md` §10). Ideas belong in the **Proposals** section of your milestone
+>   notes, marked unimplemented.
+> - **When you finish the last entry above the STOP line, stop and emit the stop phrase verbatim**
+>   (it is written out in `RUNWAY.md`). Do not begin the next thing, and do not describe what the
+>   next thing should be in that message.
 
 ---
 
 ## 1. How an AI Attaches & Observes
 
-Tocco is designed from the ground up to be **AI-native**. It exposes two communication channels for AI agents to interact with the DAW:
+Tocco exposes two communication channels for AI agents to interact with the DAW:
 
 1.  **The Active Observation Channel (Real-Time)**:
     -   Location: `.live/shadow_state.json` (written atomically at 10 Hz under the active project directory).
     -   Purpose: Allows the AI to read the complete current project state (BPM, playhead, tracks, regions, MIDI notes, hosted VST3 plugins, and UI screen coordinates) without blocking the C++ message loop.
 2.  **The MCP Server Control Channel (Bidirectional)**:
-    -   Protocol: Model Context Protocol (MCP) JSON-RPC 2.0 over standard I/O streams.
-    -   Target Binary: `build/Debug/Tocco.exe --headless` (or running in GUI mode with the background MCP thread enabled).
+    -   Protocol: Model Context Protocol (MCP) JSON-RPC 2.0 over standard I/O streams or WebSocket/IPC.
+    -   Target Binary: The running `Tocco.exe` GUI instance (with background MCP server active).
     -   Purpose: Provides tools to mutate state, edit regions, import audio/MIDI, tweak VST3 parameters, trigger plugin scans, and render the arrangement offline.
 
 ---

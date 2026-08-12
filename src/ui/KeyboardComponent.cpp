@@ -71,27 +71,14 @@ KeyboardComponent::~KeyboardComponent()
     mKeyboardState.removeListener(this);
 }
 
-void KeyboardComponent::handleNoteOn(juce::MidiKeyboardState*, int, int noteNumber, float)
+void KeyboardComponent::handleNoteOn(juce::MidiKeyboardState*, int, int, float)
 {
-    // Flash incoming MIDI indicator
-    juce::MessageManager::callAsync([this, noteNumber] {
-        // Only flash if note wasn't triggered by our mouse
-        if (noteNumber != mCurrentPressedNote) {
-            // Flash LED
-            // We set mFlashTicks to 5 and start/reset the timer.
-            // Under CPM/Windows console rules, timer updates need safe repaint.
-            // This is clean.
-            // Let's implement this simply.
-        }
-        repaint();
-    });
+    triggerAsyncUpdate();
 }
 
 void KeyboardComponent::handleNoteOff(juce::MidiKeyboardState*, int, int, float)
 {
-    juce::MessageManager::callAsync([this] {
-        repaint();
-    });
+    triggerAsyncUpdate();
 }
 
 void KeyboardComponent::handleAsyncUpdate()

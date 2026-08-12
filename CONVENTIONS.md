@@ -60,13 +60,142 @@ The Audio Thread must be completely deterministic. Violations will result in pri
 
 Added 2026-08-02 because coding sessions were hanging nearly every run — silent freezes with no error. The causes are deterministic (pipe-buffer deadlocks, RAM-exhausted parallel builds, zombie processes locking the .exe, GUI launches that never return), so the fix is mechanical, not mnemonic: it lives in a wrapper script, not in anyone's memory.
 
-*   **Every build, test, or long-running command in this repo is executed through `run.ps1`.** Not `cmake` raw, not `unit_tests.exe` raw, not `run_tests.ps1` raw:
-    *   `.\run.ps1 cmake --build build --config Debug`
-    *   `.\run.ps1 build\Debug\unit_tests.exe -w NoAssertions`
-    *   `.\run.ps1 -TimeoutMinutes 60 powershell -File run_tests.ps1`
-    *   `.\run.ps1 -TimeoutMinutes 90 powershell -File run_tests.ps1 -Asan`
-*   **What the door does for you, automatically:** runs `preflight.ps1` (kills stale `Tocco.exe`/`unit_tests.exe`/e2e python, verifies no build output is file-locked, checks RAM headroom); redirects ALL output to `logs\<timestamp>-run.log` so pipe deadlock is impossible; caps build parallelism via `CMAKE_BUILD_PARALLEL_LEVEL=4` so the machine cannot swap-spiral; enforces a hard timeout (default 20 min — pass `-TimeoutMinutes` for long jobs like ASan) and kills the whole process tree on expiry, exit code 124.
+*   **Every build, test, or long-running command in this repo is executed through `run.ps1` using `pwsh` (PowerShell 7+).** Windows PowerShell 5.1 omits `$proc.ExitCode` under async pipe redirection; `run.ps1` mechanically enforces `pwsh` execution:
+    *   `pwsh -File run.ps1 cmake --build build --config Debug`
+    *   `pwsh -File run.ps1 build\Debug\unit_tests.exe`
+    *   `pwsh -File run.ps1 -TimeoutMinutes 60 python tests/e2e/test_mcp_e2e.py`
+    *   **What the door does for you, automatically:** runs `preflight.ps1` (kills stale `Tocco.exe`/`unit_tests.exe`/e2e python, verifies no build output is file-locked, checks RAM headroom); redirects ALL output to `logs\<timestamp>-run.log` so pipe deadlock is impossible; caps build parallelism via `CMAKE_BUILD_PARALLEL_LEVEL=4` so the machine cannot swap-spiral; enforces a hard timeout (default 20 min — pass `-TimeoutMinutes` for long jobs like ASan) and kills the whole process tree on expiry, exit code 124.
 *   **Never launch the GUI (`Tocco.exe`) from an agent shell and wait on it.** A windowed app never "finishes"; the run hangs by design, not by bug. `run.ps1` refuses this outright. Agent-driven app work uses the headless/MCP mode.
 *   **When a run fails or times out, read the log file it names** — the answer is in the last lines of the log, not in rerunning the same command harder.
 *   **`logs/` is scratch:** it belongs in `.gitignore` and is never committed.
 *   One-time machine setup (human task, done once, big payoff): add a Windows Defender real-time-scan exclusion for this repo folder — freshly built unsigned .exes otherwise get stalled by scanning on every first launch.
+
+---
+
+## 7. Milestone Verification Rule (Rule 20)
+
+*   **Milestone Notes Verification:** Milestone notes must be verified against the codebase tree by a session other than the one that wrote them (or by the human running the proofs) before the tag is created. A notes document without that countersignature does not close a milestone.
+
+### Amendment, 2026-08-12 (round 16d): who may create the tag
+
+For five milestones the tag was this project's weakest artifact — `v0.55-t9` was created before any
+countersignature existed, on the wrong commit, marking a tree whose E2E suite was later proved red.
+The response was to make tagging a human-only task. That held, and it also stalled every milestone
+waiting on git commands typed by a project owner who does not use git, which is a bad trade and was
+never what Rule 20 was protecting.
+
+**Rule 20's substance is "the signature does not come from the session that did the work." It is not
+"a human types the command."** So:
+
+*   **A session may create and push the tag** — provided `python tools/check_countersign.py <commit>`
+    prints `AUTHORISED` first, and its output is pasted into the milestone notes beside the tag command.
+*   That script authorises only when a document in `docs/**/specs/` whose filename contains `review`
+    or `countersign` (and **not** `milestone-notes` — the implementer's own document cannot grant its
+    own signature) carries this exact line, alone on its line:
+
+    ```
+    COUNTERSIGNATURE GRANTED: <commit-hash>
+    ```
+
+*   It also refuses any commit that is on no branch. Four unreachable hashes were written into this
+    project's records across four consecutive milestones; a tag on a dangling commit records nothing.
+*   **Prose does not grant a signature.** A review that *withholds* one also contains the word
+    "countersigned" and also names the commit, so a loose match would authorise precisely the tags it
+    exists to stop. Reviews that grant carry the marker line; reviews that withhold simply omit it.
+*   **A session never writes that marker line into a review of its own work.** Doing so is forging a
+    signature, and it is the one act in this project that cannot be recovered from by a later fix,
+    because every downstream record would inherit the lie.
+
+**Hashes, everywhere:** any commit hash written into any project document — notes, reviews,
+`RUNWAY.md` status cells — must be read back from `git` after committing and pasted, never
+paraphrased from memory of what was about to be committed. That is how all four bad hashes happened.
+
+---
+
+## 8. Single Source of Honesty (Rule 21)
+
+*   **Single Source of Honesty (Rule 21):** Any user-facing warning, consent question, or partial-result count must be computed by exactly one function, called by every surface (GUI and MCP) that states it. Why: round 11 found every GUI/MCP honesty asymmetry (A11-2/3/13/17) traced to duplicated warning logic where the copies drifted.
+
+---
+
+## 9. Live Pair-Programming Default & Headless Consent Rule
+
+*   **Default Operation Mode:** Tocco is an interactive live pair-programming DAW. By default, any AI agent connecting to Tocco over MCP must interact with the **live running GUI application** so the user and AI co-produce together in real-time.
+*   **Headless Consent Mandate:** Headless mode (`--headless` or off-screen background execution) is reserved strictly for automated CI/CD test runners or explicit user requests. Agents must ask the human for confirmation before initiating any headless or background run. If declined, the agent must attach to the live GUI instance.
+
+---
+
+## 10. The Runway Rule (Rule 22)
+
+Added 2026-08-12 after round 16, because the failure mode this prevents is the quiet one: a session
+that finishes its milestone, finds nothing specced after it, and invents the next milestone rather
+than stopping. Work that nobody decided on gets built, and the plan stops describing the project.
+
+*   **`RUNWAY.md` at the repo root is the list of what is specced, in order, ending in a STOP line.**
+    Every session reads it **before planning** and **again before finishing**. It is short by design.
+*   **A coding session never writes a spec, a roadmap, or a milestone definition.** Not a draft, not
+    a sketch, not "a starting point for review." Specs come from planning sessions only. This is a
+    separation-of-powers rule, not a quality judgement: the session that decides what to build and
+    then builds it has no independent check on either decision — the same reasoning as Rule 20.
+*   **At the end of the runway, stop with the fixed phrase.** When the milestone just completed is
+    the last entry above the STOP line, the session's final message must contain, verbatim and on
+    its own line:
+
+    ```
+    END OF SPECCED RUNWAY — I have completed <MILESTONE-ID> and RUNWAY.md has no spec after it. I am stopping here and writing no further specs. Sowily: this needs a planning session (Fable) to spec the next milestone before any coding session continues.
+    ```
+
+    Nothing may follow it except the milestone notes. In particular the session must not describe,
+    propose, or estimate what the next milestone should be *in that message*.
+*   **Ideas go in the Proposals section of the milestone notes**, marked unimplemented. That channel
+    is always open and is where the next planning session looks first. An idea recorded there is
+    kept; an idea acted on without a spec is drift.
+*   **A description in a roadmap is not a spec.** Roadmap v13 §3 names future work; naming is not
+    permission. Only a document in `docs/superpowers/specs/` listed in `RUNWAY.md` authorises code.
+*   **Planning sessions update `RUNWAY.md` in the same session that writes the spec** — new row, STOP
+    line moved. A spec that is not in the runway table does not exist for scheduling purposes.
+
+---
+
+## 11. The Deadline Rule (Rule 23)
+
+Added 2026-08-12. Tocco has frozen silently dozens of times across its life. Every freeze arrived
+wearing a different costume — a Python E2E harness, a plugin scan, a guest handshake, a unit test,
+a build — so the note written about each one never fired on the next. **What repeats is not the
+situation. It is the shape: two parties waiting on each other with no clock running.** Notes filed
+by situation cannot catch a shape, because the situation is genuinely new every time. So this rule
+is stated as the shape, and it is enforced by a script rather than by anyone's memory.
+
+**The rule.** *Nothing in this repository may wait forever, and no wait may be extended by the thing
+it is waiting for.*
+
+Concretely, all four of these are required:
+
+*   **Every wait has an upper bound.** Every `join`, `wait`, `communicate`, `WaitForSingleObject`,
+    signal-spin, poll loop, and read of another process gets a timeout. `INFINITE` is banned.
+    `proc.wait()` and `thread.join()` with no argument are banned.
+*   **The bound is a wall-clock deadline computed before the loop starts, and it never resets.**
+    `deadline = now + N`, then loop until `now > deadline`. A per-iteration timeout that restarts on
+    every message received is not a timeout — a chatty peer holds it open forever. This is the
+    single most common disguise the shape wears.
+*   **Expiry is loud and specific.** A timeout must say **what** it was waiting for, **how long** it
+    waited, and **where to look next**. `return None` on expiry is a silent failure wearing a
+    timeout's clothes; the caller then fails somewhere else, for a reason that names the wrong thing.
+*   **Another process's output is untrusted input.** Every parse of a subprocess's stdout/stderr —
+    `json.loads`, `juce::JSON::parse`, any of it — is guarded, and the failure message quotes the
+    text that would not parse. A stray debug print from C++ must never surface as a logic error in
+    Python.
+
+**Enforcement, so the rule does not depend on being remembered:**
+`tools/check_deadlines.py` scans the tree for the shape and exits non-zero on any unbounded wait.
+`preflight.ps1` runs it, so it runs on every `run.ps1` invocation — which is every build and every
+test (§6). A session that adds an unbounded wait finds out on its next run, whether or not it has
+ever heard of this rule. Genuine exceptions go in `tools/deadline_allowlist.txt` as
+`path:line:reason`; **an allowlist entry with no reason is rejected**, because the reason is the only
+thing that lets the next reader trust it.
+
+**Why enforcement rather than instruction:** rounds 12–16 established that this project's failures
+are not failures of intent. Agents agree with every rule they are shown and then meet a situation
+that does not look like the rule's example. `run.ps1` fixed the outer layer of exactly this problem
+by being a door rather than a reminder, and the freezes at that layer stopped. Rule 23 is the same
+move, one layer in.

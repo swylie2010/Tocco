@@ -5,6 +5,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include <memory>
 
 namespace MusiqueBox {
 
@@ -18,6 +19,14 @@ struct GuestJob {
     std::string status; // "queued", "running", "ok", "cancelled", "error"
     std::string audioFile;
     std::string errorReason;
+    double latencySeconds{0.0};
+    std::string voice;
+    std::string modelVersion;
+    std::string singingRequestPayload;
+    std::string sourceMidiTrackId;
+    std::string sourceMidiRegionId;
+    std::string regenerateRegionId;
+    double requestBpm{120.0};
 };
 
 class GuestServiceClientListener {
@@ -26,6 +35,7 @@ public:
     virtual void onJobProgress(const std::string& jobId, float fraction, const std::string& stage) = 0;
     virtual void onJobFinished(const std::string& jobId, const std::string& audioFile, const std::string& trackId, double startBeat, double lengthBeats) = 0;
     virtual void onJobFailed(const std::string& jobId, const std::string& reason) = 0;
+    virtual void onJobCancelled(const std::string& jobId) {}
     virtual void onGuestStatusChanged(bool isAlive) = 0;
 };
 
@@ -46,12 +56,18 @@ public:
     void stopGuest();
 
     // Job management
-    std::string submitJob(const std::string& trackId, double startBeat, double lengthBeats, int pitch);
+    std::string submitJob(const std::string& trackId, double startBeat, double lengthBeats, int pitch, const std::string& voice = "", const std::string& sourceMidiTrackId = "", const std::string& sourceMidiRegionId = "");
+    std::string submitRegenerateJob(const std::string& regenerateRegionId, const std::string& trackId, double startBeat, double lengthBeats, const std::string& voice, const std::string& payloadJson);
     bool cancelJob(const std::string& jobId);
+    
+    juce::var createSingingPayload(const ProjectState& project, const std::string& trackId, const std::string& regionId, double startBeat, double lengthBeats, const juce::File& audioFile, int sampleRate = 44100);
+    static std::pair<int, int> countTruncatedNotes(const Region& midiRegion, double startBeat, double lengthBeats);
     
     std::vector<GuestJob> getJobs() const;
     bool hasActiveJob() const;
     std::string getActiveJobId() const;
+    std::vector<std::string> getAvailableVoices() const;
+    std::string getModelVersion() const;
 
     void run() override; // Thread run loops stdout reading
 
@@ -64,10 +80,11 @@ public:
 
 private:
     void handleProcessExit();
-    void writeToGuest(const juce::var& json);
+    bool writeToGuest(const juce::var& json);
     
     void notifyProgress(const std::string& jobId, float fraction, const std::string& stage);
     void notifyFailed(const std::string& jobId, const std::string& reason);
+    void notifyCancelled(const std::string& jobId);
     void notifyStatusChanged(bool isAlive);
 
     ProjectState& mProject;
@@ -85,11 +102,20 @@ private:
 #endif
 
     std::atomic<bool> mGuestIsAlive{false};
+    std::atomic<bool> mHandshakeCompleted{false};
     std::atomic<juce::uint32> mLastHeartbeatTime{0};
+    std::atomic<int> mGuestGeneration{0};
+    std::atomic<int> mLastExitCode{-1};
     
+    mutable std::mutex mLifecycleMutex;
     mutable juce::CriticalSection mJobMutex;
     std::map<std::string, GuestJob> mJobs;
     std::string mActiveJobId;
+    std::atomic<int> mNextJsonRpcId{2};
+    std::map<int, std::pair<std::string, std::string>> mPendingRpcRequests;
+
+    std::vector<std::string> mAvailableVoices;
+    std::string mModelVersion;
 
     juce::ListenerList<GuestServiceClientListener> mListeners;
     
@@ -102,6 +128,7 @@ private:
         GuestServiceClient& mClient;
     };
     std::unique_ptr<HeartbeatChecker> mHeartbeatChecker;
+    std::shared_ptr<std::atomic<bool>> mAliveToken;
     
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GuestServiceClient)
 };

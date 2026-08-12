@@ -16,7 +16,7 @@ namespace Layout {
     constexpr float kLeftColumnW   = 230.0f;  // design 4 left sidebar / arrange origin
     constexpr float kRightColumnW  = 280.0f;  // design 4 Loops/Mixer column (END STATE; wired in T6)
     constexpr float kRulerH        = 30.0f;   // arrange ruler height (design 26; keep 30 until M4 reskin)
-    constexpr float kDefaultTrackH = 64.0f;   // design header height; tracks stay resizable
+    constexpr float kDefaultTrackH = 76.0f;   // design header height; tracks stay resizable
 
 } // namespace Layout
 } // namespace MusiqueBox

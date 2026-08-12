@@ -10,6 +10,7 @@
 #include <string>
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <state/StateModels.h>
 
 namespace MusiqueBox {
@@ -26,32 +27,45 @@ public:
         notes.push_back(note);
     }
 
-    static void generateRock(std::vector<MidiNote>& notes, float intensity, float complexity, double lengthBeats, int& nextNoteId) {
-        for (double beat = 0.0; beat < lengthBeats; beat += 1.0) {
-            int barBeat = static_cast<int>(beat) % 4;
-            if (barBeat == 0 || barBeat == 2) {
-                addNote(notes, 36, beat, 0.25, 0.9f, nextNoteId);
-            }
-            if (barBeat == 1 || barBeat == 3) {
-                addNote(notes, 38, beat, 0.25, 0.85f, nextNoteId);
-            }
-            addNote(notes, 42, beat, 0.2, 0.7f, nextNoteId);
-            addNote(notes, 42, beat + 0.5, 0.2, 0.6f, nextNoteId);
-            if (intensity > 0.6f && barBeat == 2) {
-                addNote(notes, 36, beat + 0.5, 0.25, 0.8f, nextNoteId);
-            }
-        }
-        if (complexity > 0.6f && lengthBeats >= 4.0) {
-            addNote(notes, 49, 0.0, 0.5, 0.95f, nextNoteId);
+    static void generateFill(std::vector<MidiNote>& notes, double start, int& nextNoteId) {
+        addNote(notes, 36, start, 0.25, 0.9f, nextNoteId);
+        addNote(notes, 38, start + 1.0, 0.25, 0.85f, nextNoteId);
+        addNote(notes, 42, start, 0.2, 0.7f, nextNoteId);
+        addNote(notes, 42, start + 1.0, 0.2, 0.7f, nextNoteId);
+        for (double t = start + 2.0; t < start + 4.0; t += 0.25) {
+            addNote(notes, 38, t, 0.15, 0.7f + 0.15f * (float)(t - start - 2.0), nextNoteId);
         }
     }
 
-    static void generatePop(std::vector<MidiNote>& notes, float intensity, float complexity, double lengthBeats, int& nextNoteId) {
-        for (double beat = 0.0; beat < lengthBeats; beat += 1.0) {
-            int barBeat = static_cast<int>(beat) % 4;
-            addNote(notes, 36, beat, 0.25, 0.9f, nextNoteId);
-            if (barBeat == 1 || barBeat == 3) {
-                addNote(notes, 38, beat, 0.25, 0.85f, nextNoteId);
+    static void generateRockBar(std::vector<MidiNote>& notes, double start, float intensity, float complexity, float velVar, int barIdx, int& nextNoteId) {
+        for (int b = 0; b < 4; ++b) {
+            double beat = start + b;
+            if (b == 0 || b == 2) {
+                addNote(notes, 36, beat, 0.25, 0.9f + velVar, nextNoteId);
+            }
+            if (b == 1 || b == 3) {
+                addNote(notes, 38, beat, 0.25, 0.85f + velVar, nextNoteId);
+            }
+            addNote(notes, 42, beat, 0.2, 0.7f, nextNoteId);
+            addNote(notes, 42, beat + 0.5, 0.2, 0.6f, nextNoteId);
+            if (intensity > 0.6f && b == 2) {
+                addNote(notes, 36, beat + 0.5, 0.25, 0.8f, nextNoteId);
+            }
+        }
+        if (barIdx % 2 == 1 && complexity > 0.4f) {
+            addNote(notes, 36, start + 1.5, 0.25, 0.75f, nextNoteId);
+        }
+        if (complexity > 0.6f && barIdx == 0) {
+            addNote(notes, 49, start, 0.5, 0.95f, nextNoteId);
+        }
+    }
+
+    static void generatePopBar(std::vector<MidiNote>& notes, double start, float intensity, float complexity, float velVar, int& nextNoteId) {
+        for (int b = 0; b < 4; ++b) {
+            double beat = start + b;
+            addNote(notes, 36, beat, 0.25, 0.9f + velVar, nextNoteId);
+            if (b == 1 || b == 3) {
+                addNote(notes, 38, beat, 0.25, 0.85f + velVar, nextNoteId);
             }
             addNote(notes, 42, beat + 0.25, 0.2, 0.6f, nextNoteId);
             addNote(notes, 42, beat + 0.75, 0.2, 0.6f, nextNoteId);
@@ -61,14 +75,14 @@ public:
         }
     }
 
-    static void generateElectronic(std::vector<MidiNote>& notes, float intensity, float complexity, double lengthBeats, int& nextNoteId) {
-        for (double beat = 0.0; beat < lengthBeats; beat += 1.0) {
-            int barBeat = static_cast<int>(beat) % 4;
-            if (barBeat == 0 || (intensity > 0.7f && barBeat == 2 && (static_cast<int>(beat)/4)%2 == 0)) {
-                addNote(notes, 36, beat, 0.25, 0.95f, nextNoteId);
+    static void generateElectronicBar(std::vector<MidiNote>& notes, double start, float intensity, float complexity, float velVar, int& nextNoteId) {
+        for (int b = 0; b < 4; ++b) {
+            double beat = start + b;
+            if (b == 0 || (intensity > 0.7f && b == 2)) {
+                addNote(notes, 36, beat, 0.25, 0.95f + velVar, nextNoteId);
             }
-            if (barBeat == 1 || barBeat == 3) {
-                addNote(notes, 38, beat, 0.25, 0.85f, nextNoteId);
+            if (b == 1 || b == 3) {
+                addNote(notes, 38, beat, 0.25, 0.85f + velVar, nextNoteId);
             }
             addNote(notes, 46, beat + 0.5, 0.25, 0.75f, nextNoteId);
             if (complexity > 0.5f) {
@@ -78,16 +92,34 @@ public:
         }
     }
 
-    static void generateJazz(std::vector<MidiNote>& notes, float intensity, float complexity, double lengthBeats, int& nextNoteId) {
-        for (double beat = 0.0; beat < lengthBeats; beat += 1.0) {
-            addNote(notes, 42, beat, 0.25, 0.75f, nextNoteId);
-            addNote(notes, 42, beat + 0.67, 0.2, 0.6f, nextNoteId);
-            int barBeat = static_cast<int>(beat) % 4;
-            if (barBeat == 0 || barBeat == 2) {
+    static void generateJazzBar(std::vector<MidiNote>& notes, double start, float intensity, float complexity, float velVar, int& nextNoteId) {
+        for (int b = 0; b < 4; ++b) {
+            double beat = start + b;
+            addNote(notes, 42, beat, 0.25, 0.75f + velVar, nextNoteId);
+            addNote(notes, 42, beat + 0.67, 0.2, 0.6f + velVar, nextNoteId);
+            if (b == 0 || b == 2) {
                 addNote(notes, 36, beat, 0.2, 0.4f, nextNoteId);
             }
-            if (intensity > 0.5f && (barBeat == 1 || barBeat == 3)) {
+            if (intensity > 0.5f && (b == 1 || b == 3)) {
                 addNote(notes, 38, beat + 0.33, 0.2, 0.5f, nextNoteId);
+            }
+        }
+    }
+
+    static void generateBar(std::vector<MidiNote>& notes, const std::string& style, int barIdx, bool isFill, float intensity, float complexity, int& nextNoteId) {
+        double startBeat = barIdx * 4.0;
+        if (isFill) {
+            generateFill(notes, startBeat, nextNoteId);
+        } else {
+            float velVar = (barIdx % 2 == 0) ? 0.05f : -0.05f;
+            if (style == "pop") {
+                generatePopBar(notes, startBeat, intensity, complexity, velVar, nextNoteId);
+            } else if (style == "electronic" || style == "edm") {
+                generateElectronicBar(notes, startBeat, intensity, complexity, velVar, nextNoteId);
+            } else if (style == "jazz") {
+                generateJazzBar(notes, startBeat, intensity, complexity, velVar, nextNoteId);
+            } else {
+                generateRockBar(notes, startBeat, intensity, complexity, velVar, barIdx, nextNoteId);
             }
         }
     }
@@ -97,14 +129,10 @@ public:
         std::string s = style;
         std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
         
-        if (s == "pop") {
-            generatePop(notes, intensity, complexity, lengthBeats, nextNoteIdStart);
-        } else if (s == "electronic" || s == "edm") {
-            generateElectronic(notes, intensity, complexity, lengthBeats, nextNoteIdStart);
-        } else if (s == "jazz") {
-            generateJazz(notes, intensity, complexity, lengthBeats, nextNoteIdStart);
-        } else {
-            generateRock(notes, intensity, complexity, lengthBeats, nextNoteIdStart);
+        int totalBars = static_cast<int>(std::ceil(lengthBeats / 4.0));
+        for (int barIdx = 0; barIdx < totalBars; ++barIdx) {
+            bool isFill = (barIdx > 0 && (barIdx + 1) % 4 == 0);
+            generateBar(notes, s, barIdx, isFill, intensity, complexity, nextNoteIdStart);
         }
         return notes;
     }

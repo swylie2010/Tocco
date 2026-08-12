@@ -121,8 +121,15 @@ public:
     void onJobProgress(const std::string& jobId, float fraction, const std::string& stage) override;
     void onJobFinished(const std::string& jobId, const std::string& audioFile, const std::string& trackId, double startBeat, double lengthBeats) override;
     void onJobFailed(const std::string& jobId, const std::string& reason) override;
+    void onJobCancelled(const std::string& jobId) override;
     void onGuestStatusChanged(bool isAlive) override;
-    void startSvsGeneration(const std::string& trackId, double startBeat, double lengthBeats, int pitch);
+    void askToGenerateVoiceFromRegion(const std::string& sourceMidiRegionId);
+    void checkTruncationAndGenerate(const std::string& audioTrackId, double sb, double lb, int p, const std::string& midiTrackId, const std::string& midiRegionId);
+    void startSvsGenerationExplicit(const std::string& trackId, double startBeat, double lengthBeats, int pitch, const std::string& sourceMidiTrackId, const std::string& sourceMidiRegionId);
+    void showToolbarGenerateDialog();
+    void gatherSvsOptions(std::vector<std::pair<std::string, std::string>>& midiOptions, std::vector<std::string>& audioTrackIds, juce::StringArray& audioItems);
+    void regenerateVocalTake(const std::string& regionId, bool fromCurrentNotes);
+    bool executeCommandWithGUIFeedback(std::unique_ptr<Command> cmd);
 
     void updateMidiDevices();
     void createNewProject();
@@ -134,6 +141,8 @@ public:
     double getBeatForX(float x) const;
 
     // --- Public Getters for Testing ---
+     juce::String getFlashMessage() const { return mFlashMessage; }
+     int getFlashMessageTicks() const { return mFlashMessageTicks; }
      juce::TextButton& getPlayButton() { return mPlayButton; }
      juce::TextButton& getStopButton() { return mStopButton; }
      juce::TextButton& getAddTrackButton() { return mAddTrackButton; }
@@ -270,6 +279,25 @@ public:
         if (mMenuBarModel) mMenuBarModel->menuItemSelected(menuItemId, topLevelMenuIndex);
     }
 
+    // --- UX1 test getters ---
+    juce::TextButton& getScissorsButtonForTest() { return mScissorsButton; }
+    juce::TextButton& getUndoButtonForTest() { return mUndoButton; }
+    juce::TextButton& getRedoButtonForTest() { return mRedoButton; }
+    juce::TextButton& getPlayButtonForTest() { return mPlayButton; }
+    juce::TextButton& getStopButtonForTest() { return mStopButton; }
+    juce::TextButton& getRecordButtonForTest() { return mRecordButton; }
+    LcdDisplay& getLcdForTest() { return mLcd; }
+    juce::ComboBox& getSnapComboForTest() { return mSnapCombo; }
+    juce::TextButton& getMetronomeButtonForTest() { return mMetronomeButton; }
+    juce::TextButton& getCountInButtonForTest() { return mCountInButton; }
+    juce::TextButton& getMenuButtonForTest() { return mMenuButton; }
+    juce::TextButton& getOverflowButtonForTest() { return mOverflowButton; }
+    juce::TextButton& getPanelsButtonForTest() { return mPanelsButton; }
+    juce::TextButton& getHelpButtonForTest() { return mHelpButton; }
+    juce::TextButton& getFinishButtonForTest() { return mFinishButton; }
+    juce::TextButton& getAutomationButtonForTest() { return mAutomationButton; }
+    juce::TextButton& getLoopBrowserButtonForTest() { return mLoopBrowserButton; }
+
 private:
     void initWidgets();
     void initButtons();
@@ -303,6 +331,7 @@ private:
     void toggleScoreView();
     void setMainControlsVisible(bool visible);
     void setSidebarVisible(bool visible);
+    void toggleBottomControls();
     void setParamsVisible(bool visible);
     void setMixerControlsVisible(bool visible);
     void drawModeBanner(juce::Graphics& g);
@@ -365,8 +394,10 @@ private:
     void showSetProjectKeyMenu();
     void applyFinish(FinishId id, bool save);
     juce::File getUiSettingsFile();
-    void loadFinishSetting();
-    void saveFinishSetting();
+    void loadUiSettings();
+    void saveUiSettings();
+    int getFullTierWidth() const;
+    int getCondensedTierWidth() const;
     void tagButtonStyles();
     void setToolbarLabeled(bool labeled);
     void updateToolbarLayout();
@@ -397,6 +428,9 @@ private:
     juce::TextButton mAddAudioTrackButton{"Add Audio Track"};
     juce::TextButton mImportButton{"Import"};
     juce::TextButton mGenerateButton{"Generate"};
+    juce::ComboBox mVoiceCombo;
+    juce::Label mVoiceLabel{"Voice", "Voice"};
+    double mProgressFraction{0.0};
     juce::Component::SafePointer<juce::AlertWindow> mProgressWindow;
     juce::TextButton mExportButton{"Export"};
     juce::TextButton mAudioSettingsButton{"Audio Settings"};
@@ -406,6 +440,8 @@ private:
     juce::TextButton mHelpButton{"?"};
     juce::Slider mManualLatencySlider;
     juce::Label mManualLatencyLabel{"Offset (ms)"};
+    juce::TextButton mToggleControlsButton{"Hide Controls"};
+    bool mBottomControlsVisible{true};
     std::unique_ptr<juce::FileChooser> mFileChooser;
 
     juce::Slider mVolumeSlider;
@@ -608,6 +644,12 @@ private:
     float mResizeStartHeight{0.0f};
     float mResizeStartMouseY{0.0f};
 
+    // --- UX1 scrollbar drag and finish visibility states ---
+    bool mIsDraggingScrollbar{false};
+    float mScrollbarDragStartY{0.0f};
+    float mScrollbarDragStartScrollY{0.0f};
+    bool mShowFinishButtonInToolbar{false};
+
     float yPosForTrackIndex(int index) const;
     int trackIndexForMouseY(float mouseY) const;
     int trackIndexForResizeHandle(juce::Point<float> pos) const;
@@ -700,6 +742,8 @@ private:
     bool mForceMixerRebuild{false};
     std::atomic<int> mMidiFlashTicks{0};
     std::string mLastScanStatus{"idle"};
+    juce::String mFlashMessage;
+    int mFlashMessageTicks{0};
 
     struct PresetCacheEntry {
         std::string name;
@@ -708,6 +752,7 @@ private:
         float decay{0.0f};
         float sustain{0.0f};
         float release{0.0f};
+        std::string sfzPath;
     };
     std::vector<PresetCacheEntry> mPresetCache;
     void cachePresets();

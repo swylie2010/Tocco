@@ -24,6 +24,39 @@ inline Region* getActiveRegion(ProjectState& project, const std::string& trackId
     return nullptr;
 }
 
+class LyricTextEditor : public juce::TextEditor {
+public:
+    LyricTextEditor(std::function<void(bool)> onCommit, std::function<void()> onCancel)
+        : mOnCommit(onCommit), mOnCancel(onCancel) {}
+        
+    bool keyPressed(const juce::KeyPress& key) override {
+        if (key.getKeyCode() == juce::KeyPress::tabKey || key.getKeyCode() == juce::KeyPress::returnKey) {
+            if (mOnCommit) mOnCommit(true);
+            return true;
+        }
+        if (key.getKeyCode() == juce::KeyPress::escapeKey) {
+            if (mOnCancel) mOnCancel();
+            return true;
+        }
+        return juce::TextEditor::keyPressed(key);
+    }
+    
+    void focusLost(FocusChangeType cause) override {
+        juce::TextEditor::focusLost(cause);
+        if (mOnCommit) mOnCommit(false);
+    }
+    
+    void clearCallbacks() {
+        mOnCommit = nullptr;
+        mOnCancel = nullptr;
+    }
+
+private:
+    std::function<void(bool)> mOnCommit;
+    std::function<void()> mOnCancel;
+};
+
+
 PianoRollEditor::PianoRollEditor(ProjectState& project, AudioEngine& engine, UndoStack& undoStack, std::function<void()> onCloseCallback)
     : mProject(project), mEngine(engine), mUndoStack(undoStack), mOnClose(onCloseCallback), mCanvas(*this), mVelocityLane(*this) {
     mTimelineTransform.pixelsPerBeat = 80.0f;
@@ -41,8 +74,10 @@ PianoRollEditor::PianoRollEditor(ProjectState& project, AudioEngine& engine, Und
     mLaneSelector.addItem("Velocity", 1);
     mLaneSelector.addItem("Sustain", 2);
     mLaneSelector.addItem("PitchBend", 3);
+    mLaneSelector.addItem("Lyrics", 4);
     mLaneSelector.setSelectedId(1, juce::dontSendNotification);
     mLaneSelector.onChange = [this]() {
+        cancelLyricEditing();
         mVelocityLane.repaint();
     };
     addAndMakeVisible(mLaneSelector);
@@ -841,6 +876,25 @@ void PianoRollEditor::VelocityLane::paint(juce::Graphics& g) {
                 g.drawRect(x - 4.0f, y, 8.0f, static_cast<float>(getHeight()) - y, 1.0f);
             }
         }
+    } else if (laneId == 4) {
+        for (const auto& note : reg->midiNotes) {
+            float x = mParent.getBeatX(note.startBeat) - viewportX;
+            if (x >= -30.0f && x <= static_cast<float>(getWidth() + 30)) {
+                juce::String text = note.lyric.empty() ? "+" : juce::String(note.lyric);
+                juce::Rectangle<int> boxRect(static_cast<int>(x) - 25, getHeight() / 2 - 10, 50, 20);
+                
+                g.setColour(juce::Colour(0xff22252a));
+                g.fillRoundedRectangle(boxRect.toFloat(), 4.0f);
+                
+                bool isSelected = std::find(mParent.mSelectedNoteIds.begin(), mParent.mSelectedNoteIds.end(), note.id) != mParent.mSelectedNoteIds.end();
+                g.setColour(isSelected ? juce::Colours::white : trackColor.withAlpha(0.6f));
+                g.drawRoundedRectangle(boxRect.toFloat(), 4.0f, 1.0f);
+                
+                g.setColour(note.lyric.empty() ? juce::Colours::white.withAlpha(0.3f) : juce::Colours::white);
+                g.setFont(11.0f);
+                g.drawFittedText(text, boxRect.reduced(2), juce::Justification::centred, 1);
+            }
+        }
     } else {
         int filterType = (laneId == 2) ? 0 : 1;
         int filterNum = (laneId == 2) ? 64 : 0;
@@ -916,6 +970,25 @@ void PianoRollEditor::VelocityLane::mouseDown(const juce::MouseEvent& event) {
                 closestDist = dist;
             }
         }
+    } else if (laneId == 4) {
+        float clickX = static_cast<float>(event.x);
+        float closestDist = 25.0f;
+        std::string clickedNoteId;
+        juce::Rectangle<int> clickedBox;
+        
+        for (const auto& note : reg->midiNotes) {
+            float x = mParent.getBeatX(note.startBeat) - viewportX;
+            float dist = std::abs(clickX - x);
+            if (dist < closestDist) {
+                clickedNoteId = note.id;
+                clickedBox = juce::Rectangle<int>(static_cast<int>(x) - 25, getHeight() / 2 - 10, 50, 20);
+                closestDist = dist;
+            }
+        }
+        
+        if (!clickedNoteId.empty()) {
+            mParent.startLyricEditing(clickedNoteId, clickedBox);
+        }
     } else {
         int filterType = (laneId == 2) ? 0 : 1;
         int filterNum = (laneId == 2) ? 64 : 0;
@@ -985,6 +1058,7 @@ void PianoRollEditor::VelocityLane::mouseDrag(const juce::MouseEvent& event) {
     if (!reg) return;
     
     int laneId = mParent.mLaneSelector.getSelectedId();
+    if (laneId == 4) return;
     if (laneId == 1) {
         if (mActiveVelocityNoteId.empty()) return;
         auto noteIt = std::find_if(reg->midiNotes.begin(), reg->midiNotes.end(),
@@ -1028,6 +1102,7 @@ void PianoRollEditor::VelocityLane::mouseUp(const juce::MouseEvent& event) {
     if (!reg) return;
     
     int laneId = mParent.mLaneSelector.getSelectedId();
+    if (laneId == 4) return;
     if (laneId == 1) {
         if (mActiveVelocityNoteId.empty()) return;
         auto noteIt = std::find_if(reg->midiNotes.begin(), reg->midiNotes.end(),
@@ -1079,6 +1154,112 @@ void PianoRollEditor::updatePlayheadPosition() {
         }
         mLastPlayheadX = newPlayheadX;
     }
+}
+
+void PianoRollEditor::startLyricEditing(const std::string& noteId, const juce::Rectangle<int>& bounds) {
+    mActiveLyricEditor = std::make_unique<LyricTextEditor>(
+        [this](bool nextNote) { commitLyricEditing(nextNote); },
+        [this]() { cancelLyricEditing(); }
+    );
+    mEditingLyricNoteId = noteId;
+    
+    std::string currentLyric;
+    auto* reg = getActiveRegion(mProject, mTrackId, mRegionId);
+    if (reg) {
+        for (const auto& note : reg->midiNotes) {
+            if (note.id == noteId) {
+                currentLyric = note.lyric;
+                break;
+            }
+        }
+    }
+    
+    mActiveLyricEditor->setText(currentLyric, false);
+    mActiveLyricEditor->selectAll();
+    
+    mVelocityLane.addAndMakeVisible(mActiveLyricEditor.get());
+    mActiveLyricEditor->setBounds(bounds);
+    mActiveLyricEditor->grabKeyboardFocus();
+}
+
+void PianoRollEditor::commitLyricEditing(bool nextNote) {
+    if (!mActiveLyricEditor || mEditingLyricNoteId.empty()) return;
+    
+    if (auto* customEditor = dynamic_cast<LyricTextEditor*>(mActiveLyricEditor.get())) {
+        customEditor->clearCallbacks();
+    }
+    
+    std::string newLyric = mActiveLyricEditor->getText().toStdString();
+    
+    std::string cleanLyric;
+    for (char c : newLyric) {
+        if (static_cast<unsigned char>(c) >= 32 || c == '\n' || c == '\r' || c == '\t') {
+            cleanLyric += c;
+        }
+    }
+    if (cleanLyric.length() > 64) {
+        cleanLyric = cleanLyric.substr(0, 64);
+    }
+    
+    bool isMelisma = (cleanLyric == "_");
+    if (isMelisma) {
+        cleanLyric = "";
+    }
+    
+    bool changed = false;
+    auto* reg = getActiveRegion(mProject, mTrackId, mRegionId);
+    if (reg) {
+        for (const auto& note : reg->midiNotes) {
+            if (note.id == mEditingLyricNoteId) {
+                if (note.lyric != cleanLyric || note.isMelisma != isMelisma) {
+                    changed = true;
+                }
+                break;
+            }
+        }
+    }
+    
+    std::string completedNoteId = mEditingLyricNoteId;
+    
+    // Clear editor to avoid re-entry
+    mActiveLyricEditor.reset();
+    mEditingLyricNoteId = "";
+    
+    if (changed) {
+        mUndoStack.executeCommand(std::make_unique<SetNoteLyricCommand>(completedNoteId, cleanLyric, isMelisma), mProject);
+        mVelocityLane.repaint();
+    }
+    
+    if (nextNote && reg) {
+        std::vector<MidiNote> sortedNotes = reg->midiNotes;
+        std::sort(sortedNotes.begin(), sortedNotes.end(), [](const MidiNote& a, const MidiNote& b) {
+            return a.startBeat < b.startBeat;
+        });
+        
+        auto currentIt = std::find_if(sortedNotes.begin(), sortedNotes.end(),
+                                      [&](const MidiNote& n) { return n.id == completedNoteId; });
+                                      
+        if (currentIt != sortedNotes.end() && (currentIt + 1) != sortedNotes.end()) {
+            auto nextNoteObj = *(currentIt + 1);
+            
+            int viewportX = mViewport.getViewPositionX();
+            float x = getBeatX(nextNoteObj.startBeat) - viewportX;
+            juce::Rectangle<int> nextBox(static_cast<int>(x) - 25, mVelocityLane.getHeight() / 2 - 10, 50, 20);
+            
+            startLyricEditing(nextNoteObj.id, nextBox);
+        }
+    }
+}
+
+void PianoRollEditor::cancelLyricEditing() {
+    if (mActiveLyricEditor) {
+        if (auto* customEditor = dynamic_cast<LyricTextEditor*>(mActiveLyricEditor.get())) {
+            customEditor->clearCallbacks();
+        }
+    }
+    mActiveLyricEditor.reset();
+    mEditingLyricNoteId = "";
+    mVelocityLane.repaint();
 }
 
 } // namespace MusiqueBox

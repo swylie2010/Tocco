@@ -448,7 +448,7 @@ TEST_CASE("GUI Audio Region Editing Depth Handles (gain, fade, loop)", "[gui][ge
 
         float topBar = mainComp.getTopBarHeight();
         float rectY = topBar + 30.0f + 4.0f;
-        float rectBottom = rectY + 32.0f;
+        float rectBottom = rectY + track.rowHeight - 13.0f;
 
         // 1. Fade-in handle: top-left corner (x<=rx+14=304, y in [rectY,rectY+14]),
         // drag out to the 2-beat mark (x = 230 + 6*15 = 320).
@@ -470,11 +470,14 @@ TEST_CASE("GUI Audio Region Editing Depth Handles (gain, fade, loop)", "[gui][ge
         undoStack.undo(project);
         REQUIRE(reg->fadeOutBeats == 0.0);
 
-        // 3. Gain line: unity gain sits at rectBottom-16; drag up 10px raises gain.
-        mainComp.mouseDown(createMockMouseEvent(350.0f, rectBottom - 16.0f, &mainComp));
-        mainComp.mouseDrag(createMockMouseEvent(350.0f, rectBottom - 26.0f, &mainComp));
-        mainComp.mouseUp(createMockMouseEvent(350.0f, rectBottom - 26.0f, &mainComp));
-        REQUIRE(reg->gain == 1.625f);
+        // 3. Gain line: unity gain sits at gainY; drag up raises gain to 1.625f.
+        float rectH = track.rowHeight - 13.0f;
+        float gainY = rectY + 0.5f * rectH;
+        float targetY = rectY + 0.1875f * rectH;
+        mainComp.mouseDown(createMockMouseEvent(350.0f, gainY, &mainComp));
+        mainComp.mouseDrag(createMockMouseEvent(350.0f, targetY, &mainComp));
+        mainComp.mouseUp(createMockMouseEvent(350.0f, targetY, &mainComp));
+        REQUIRE(reg->gain == Catch::Approx(1.625f));
         undoStack.undo(project);
         REQUIRE(reg->gain == 1.0f);
 
@@ -506,22 +509,22 @@ TEST_CASE("GUI Track Row Height Resize Handle", "[gui][gestures][editing]") {
 
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
         auto& track = project.tracks[0];
-        REQUIRE(track.rowHeight == 45.0f);
+        REQUIRE(track.rowHeight == Layout::kDefaultTrackH);
 
         // Row 0's bottom-edge resize band is the row's last 5px:
-        // y=[yPos(0)+45-5, yPos(0)+45], yPos(0)=getTopBarHeight()+30. x=300 is
+        // y=[yPos(0)+kDefaultTrackH-5, yPos(0)+kDefaultTrackH], yPos(0)=getTopBarHeight()+30. x=300 is
         // inside the arrange (>230=arrangeLeftX, <arrangeRightX()).
         float topBar = mainComp.getTopBarHeight();
-        float handleY = topBar + 30.0f + 45.0f - 2.0f;
+        float handleY = topBar + 30.0f + Layout::kDefaultTrackH - 2.0f;
         mainComp.mouseDown(createMockMouseEvent(300.0f, handleY, &mainComp));
-        REQUIRE(track.rowHeight == 45.0f); // live-mutate hasn't started yet
+        REQUIRE(track.rowHeight == Layout::kDefaultTrackH); // live-mutate hasn't started yet
         mainComp.mouseDrag(createMockMouseEvent(300.0f, handleY + 30.0f, &mainComp));
-        REQUIRE(track.rowHeight == 75.0f); // live preview during the drag
+        REQUIRE(track.rowHeight == Layout::kDefaultTrackH + 30.0f); // live preview during the drag
         mainComp.mouseUp(createMockMouseEvent(300.0f, handleY + 30.0f, &mainComp));
-        REQUIRE(track.rowHeight == 75.0f); // committed via SetTrackRowHeightCommand
+        REQUIRE(track.rowHeight == Layout::kDefaultTrackH + 30.0f); // committed via SetTrackRowHeightCommand
 
         undoStack.undo(project);
-        REQUIRE(track.rowHeight == 45.0f);
+        REQUIRE(track.rowHeight == Layout::kDefaultTrackH);
 
         // Dragging past the max clamps rather than growing unbounded.
         mainComp.mouseDown(createMockMouseEvent(300.0f, handleY, &mainComp));
@@ -529,7 +532,7 @@ TEST_CASE("GUI Track Row Height Resize Handle", "[gui][gestures][editing]") {
         mainComp.mouseUp(createMockMouseEvent(300.0f, handleY + 900.0f, &mainComp));
         REQUIRE(track.rowHeight == kMaxTrackRowHeight);
         undoStack.undo(project);
-        REQUIRE(track.rowHeight == 45.0f);
+        REQUIRE(track.rowHeight == Layout::kDefaultTrackH);
     }
     // juce::shutdownJuce_GUI();
 }
@@ -895,9 +898,9 @@ TEST_CASE("GUI Loop Browser panel interactions and drag-drop", "[gui][loop][brow
 
         // Simulate dragging loop3 (MIDI) onto MainComponent at x = 230 + 2*15 = 260
         // (beat 2.0, M2.5 origin), y inside Track 1's row body:
-        // yPos(1) = getTopBarHeight()+30+45 (track 0's default rowHeight).
+        // yPos(1) = getTopBarHeight()+30+Layout::kDefaultTrackH (track 0's default rowHeight).
         float topBar = mainComp.getTopBarHeight();
-        float track1Y = topBar + 30.0f + 45.0f + 20.0f;
+        float track1Y = topBar + 30.0f + Layout::kDefaultTrackH + 20.0f;
         juce::DragAndDropTarget::SourceDetails details(
             "loop_file:" + loop3.getFullPathName(),
             browser,
@@ -949,6 +952,7 @@ TEST_CASE("Independent Audio Tracks on empty space drop", "[drag-drop][audio]") 
         MainComponent mainComp(project, engine, undoStack);
 
         juce::File tempDir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("MBTestDragDropAudio");
+        if (tempDir.exists()) tempDir.deleteRecursively();
         tempDir.createDirectory();
         juce::File wavFile = tempDir.getChildFile("test_loop.wav");
         {
@@ -997,6 +1001,7 @@ TEST_CASE("Loop Browser Preview Auditioning controls and transport sync", "[gui]
         REQUIRE(browser != nullptr);
         
         juce::File tempDir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("MBTestPreviewAudio");
+        if (tempDir.exists()) tempDir.deleteRecursively();
         tempDir.createDirectory();
         juce::File wavFile = tempDir.getChildFile("test_preview.wav");
         {
@@ -1249,6 +1254,51 @@ TEST_CASE("MIDI Device Hot-plug during recording stress test (F2)", "[gui][concu
         REQUIRE(note.pitch == 60);
         REQUIRE(std::abs(note.velocity - 0.8f) < 0.01f);
     }
+}
+
+TEST_CASE("GUI Multi-tempo warning reaches GUI (T1 / A11-17)", "[gui][warning]") {
+    ProjectState project;
+    project.bpm = 120.0;
+    AudioEngine engine;
+    UndoStack undoStack(10);
+    
+    MainComponent mainComp(project, engine, undoStack);
+    
+    class WarningTestCommand : public DescriptiveCommand {
+    public:
+        bool execute(ProjectState&) override {
+            mResultMessage = "This is a warning message about drift.";
+            return true;
+        }
+        bool undo(ProjectState&) override { return true; }
+        std::string getName() const override { return "WarningTestCommand"; }
+        std::string getResultMessage() const override { return mResultMessage; }
+    private:
+        std::string mResultMessage;
+    };
+    
+    auto cmd = std::make_unique<WarningTestCommand>();
+    bool success = mainComp.executeCommandWithGUIFeedback(std::move(cmd));
+    REQUIRE(success);
+    
+    class InfoTestCommand : public DescriptiveCommand {
+    public:
+        bool execute(ProjectState&) override {
+            mResultMessage = "Track added successfully.";
+            return true;
+        }
+        bool undo(ProjectState&) override { return true; }
+        std::string getName() const override { return "InfoTestCommand"; }
+        std::string getResultMessage() const override { return mResultMessage; }
+    private:
+        std::string mResultMessage;
+    };
+    
+    auto cmd2 = std::make_unique<InfoTestCommand>();
+    bool success2 = mainComp.executeCommandWithGUIFeedback(std::move(cmd2));
+    REQUIRE(success2);
+    REQUIRE(mainComp.getFlashMessage() == "Track added successfully.");
+    REQUIRE(mainComp.getFlashMessageTicks() == 30);
 }
 
 

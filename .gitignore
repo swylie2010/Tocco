@@ -23,6 +23,8 @@ CMakeUserPresets.json
 
 # Local files & backups
 *.log
+console.txt
+catch2_summary.txt
 .DS_Store
 .venv/
 .env
@@ -43,3 +45,14 @@ Design/*.zip
 Loops/
 Beats/
 
+# Temporary generated test/synth assets
+.generated/
+
+# MCP IPC runtime files & stray stdout
+mcp_ipc/
+stdout
+
+
+
+
+unit_tests_report.txt

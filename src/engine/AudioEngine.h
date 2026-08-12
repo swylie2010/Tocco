@@ -65,7 +65,7 @@ struct InstrumentSnapshot {
 };
 
 struct SynthVoice {
-    int trackIndex{-1};
+    std::atomic<int> trackIndex{-1};
     int pitch{-1};
     float phase{0.0f};
     float phaseDelta{0.0f};
@@ -90,6 +90,14 @@ struct SynthVoice {
     
     // Keep-alive reference to instrument snapshot
     InstrumentSnapshot* instrumentSnapshot{nullptr};
+
+    SynthVoice() = default;
+    ~SynthVoice() {
+        if (instrumentSnapshot != nullptr) {
+            instrumentSnapshot->refCount.fetch_sub(1, std::memory_order_release);
+            instrumentSnapshot = nullptr;
+        }
+    }
     
     // Additive expressive note fields
     double pitchOffsetCents{0.0};
@@ -193,7 +201,15 @@ struct SynthVoice {
             amplitude = sustainLevel;
         } else if (envelopeState == 4) {
             amplitude -= releaseStep;
-            if (amplitude <= 0.0f) { amplitude = 0.0f; envelopeState = 0; pitch = -1; }
+            if (amplitude <= 0.0f) {
+                amplitude = 0.0f;
+                envelopeState = 0;
+                pitch = -1;
+                if (instrumentSnapshot != nullptr) {
+                    instrumentSnapshot->refCount.fetch_sub(1, std::memory_order_release);
+                    instrumentSnapshot = nullptr;
+                }
+            }
         }
     }
     
@@ -238,6 +254,14 @@ struct SynthVoice {
             }
             updateEnvelope();
             if (envelopeState == 0) break;
+            if (!std::isfinite(samplePosition) || !std::isfinite(sampleSpeedRatio) || samplePosition < 0.0) {
+                envelopeState = 0; pitch = -1;
+                if (instrumentSnapshot != nullptr) {
+                    instrumentSnapshot->refCount.fetch_sub(1, std::memory_order_release);
+                    instrumentSnapshot = nullptr;
+                }
+                break;
+            }
             int posInt = static_cast<int>(samplePosition);
             float sampleVal = 0.0f;
             if (posInt < sampleLength - 1) {
@@ -246,7 +270,12 @@ struct SynthVoice {
             } else if (posInt == sampleLength - 1) {
                 sampleVal = sampleData[posInt];
             } else {
-                envelopeState = 0; pitch = -1; break;
+                envelopeState = 0; pitch = -1;
+                if (instrumentSnapshot != nullptr) {
+                    instrumentSnapshot->refCount.fetch_sub(1, std::memory_order_release);
+                    instrumentSnapshot = nullptr;
+                }
+                break;
             }
             float val = sampleVal * amplitude * (velocity * velocity) * 0.5f;
             for (int c = 0; c < buffer.getNumChannels(); ++c) buffer.addSample(c, s, val);
@@ -289,9 +318,12 @@ struct SynthVoice {
             renderSynthWaveform(buffer, startS, numSamples);
         }
         updateStopOffset(numSamples);
-        if (envelopeState == 0 && instrumentSnapshot != nullptr) {
-            instrumentSnapshot->refCount.fetch_sub(1, std::memory_order_release);
-            instrumentSnapshot = nullptr;
+        if (envelopeState == 0) {
+            pitch = -1;
+            if (instrumentSnapshot != nullptr) {
+                instrumentSnapshot->refCount.fetch_sub(1, std::memory_order_release);
+                instrumentSnapshot = nullptr;
+            }
         }
     }
 };
@@ -462,6 +494,7 @@ public:
     ~AudioEngine();
 
     // --- Life cycle ---
+    bool mIsOffline{false};
     static juce::File getAppDataDirectory();
     static int getMockPluginLastProcessChannels(std::string_view name);
     static void setMockPluginLastProcessChannels(std::string_view name, int channels);
@@ -479,7 +512,8 @@ public:
     bool isRecording() const { return mIsRecording.load(std::memory_order_relaxed); }
 
     void setBpm(double bpm);
-    double getBpm() const { return mTimeConverter.getBpm(); }
+    double getBpm() const { return mPendingBpm.load(std::memory_order_relaxed); }
+
 
     void setPlayheadBeats(double beats);
     double getPlayheadBeats() const { return mPlayheadBeats.load(std::memory_order_relaxed); }
@@ -513,12 +547,13 @@ public:
         int synthWaveShape{0};
         std::vector<AutomationLane> automationLanes;
         int inputChannel{-1};
+        std::string sfzPath;
     };
     struct EngineTrackListState {
         std::vector<EngineTrackInfo> tracks;
     };
 
-    void updateTracks(const std::vector<EngineTrackInfo>& tracks);
+    bool updateTracks(const std::vector<EngineTrackInfo>& tracks, std::string* outError = nullptr);
     int getOrCreateMeterIndex(const std::string& trackId);
     float getTrackInputPeak(int meterIndex) const;
     int getMeterIndexForTrack(std::string_view trackId) const;
@@ -565,6 +600,7 @@ public:
     void recordIncomingMidiMessage(const juce::MidiMessage& message, int deviceIndex = -1);
 
     const juce::KnownPluginList& getKnownPluginList() const { return mKnownPluginList; }
+    static std::vector<std::string> loadQuarantineList();
     bool isPluginQuarantined(const std::string& pathOrIdentifier) const;
     bool validatePlugin(const std::string& name, const std::string& path, std::string& outErrorMsg) const;
     void writePluginError(const std::string& pluginName, const std::string& errorMessage);
@@ -578,6 +614,10 @@ public:
     
     void setCountInEnabled(bool enabled) { mCountInEnabled.store(enabled, std::memory_order_relaxed); }
     bool isCountInEnabled() const { return mCountInEnabled.load(std::memory_order_relaxed); }
+
+    void setTimeSignature(int numerator, int denominator);
+    int getTimeSignatureNumerator() const { return mTimeSignatureNumerator.load(std::memory_order_relaxed); }
+    int getTimeSignatureDenominator() const { return mTimeSignatureDenominator.load(std::memory_order_relaxed); }
 
     void setManualLatencyOffsetMs(double ms) { mManualLatencyOffsetMs.store(ms, std::memory_order_relaxed); }
     double getManualLatencyOffsetMs() const { return mManualLatencyOffsetMs.load(std::memory_order_relaxed); }
@@ -615,6 +655,9 @@ public:
     void initializeDefaultInstrument();
     bool loadSFZFile(const std::string& sfzFilePath);
     const std::vector<SampledInstrumentSound>& getCurrentInstrument() const;
+    void swapTrackInstrumentSnapshot(int trackIndex, std::vector<SampledInstrumentSound> newSounds);
+    bool loadSFZFileForTrack(int trackIndex, const std::string& sfzFilePath, std::string* outErrorMsg = nullptr);
+    bool validateAndParseSFZ(const std::string& sfzFilePath, std::vector<SampledInstrumentSound>& outSounds, std::string& outErrorMsg);
 
     // --- VST3 Plugin Hosting ---
     std::unique_ptr<juce::AudioPluginInstance> createPluginInstance(const juce::PluginDescription& desc, juce::String& errorMsg);
@@ -653,25 +696,32 @@ public:
     bool isPluginMirrorLoaded(const std::string& trackId, const std::string& pluginId) const;
     void updatePluginAutomationParametersMessageThread(double beat);
     bool isPluginFailedForTrack(const std::string& trackId) const;
-    static void quarantinePlugin(const std::string& pathOrIdentifier);
+    void quarantinePlugin(const std::string& pathOrIdentifier);
 
 
 public:
     void reclaimSnapshots();
     void clearVoices();
     bool triggerSampledNote(int trackIndex, int pitch, float velocity, int offset, float a, float d, float s, float r, double pitchOffsetCents = 0.0);
+    void triggerNoteOnForTest(int trackIndex, int pitch, float velocity, int offset) {
+        triggerNoteOn(mTrackSnapshotHandler.get(), trackIndex, pitch, velocity, offset);
+    }
 
     // Read-only inspectors used by the unit tests. Deliberately NOT behind
     // #ifdef TOCCO_TESTING: these are inline members, so a define that is set for
     // some translation units and not others would give AudioEngine two different
     // class definitions in one program -- an ODR violation. They add no behaviour
     // and expose no test scaffolding, so they are simply always present.
+    TrackDsp& getTrackDspForTest(int meterIdx) { return mTrackDsp[meterIdx]; }
+    void applyTrackDspForTest(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer, int numSamples, double startBeat) {
+        applyTrackDsp(dsp, track, buffer, numSamples, startBeat);
+    }
     int getTestMirrorPluginCount(int meterIdx) const {
         if (meterIdx < 0 || meterIdx >= kMaxTracks) return 0;
         return static_cast<int>(mMainTrackMirrors[meterIdx].plugins.size());
     }
     int getVoiceTrackIndex(int voiceIdx) const {
-        if (voiceIdx >= 0 && voiceIdx < 16) return mVoices[voiceIdx].trackIndex;
+        if (voiceIdx >= 0 && voiceIdx < 16) return mVoices[voiceIdx].trackIndex.load(std::memory_order_relaxed);
         return -1;
     }
     int getVoicePitch(int voiceIdx) const {
@@ -685,7 +735,16 @@ private:
     void renderAudioRegions(juce::AudioBuffer<float>& outputBuffer, double startBeat, int numSamples);
     void renderMetronomeClick(juce::AudioBuffer<float>& buffer, int numSamples, double startBeat, double endBeat);
     void triggerNoteOn(const ProcessedTrackListState* tracksState, int trackIndex, int pitch, float velocity, int offset, double pitchOffsetCents = 0.0);
-    bool parseSFZRegionLine(const std::string& line, const juce::File& parentDir, SampledInstrumentSound& sound);
+    struct SFZGroupState {
+        std::string key;
+        std::string lokey;
+        std::string hikey;
+        std::string pitch_keycenter;
+    };
+    bool parseSFZRegionLine(const std::string& line, const juce::File& parentDir, const SFZGroupState& groupState, SampledInstrumentSound& sound, std::string& outErrorMsg, size_t& accumulatedBytes);
+    juce::File resolveSFZSampleFile(const std::string& sampleVal, const juce::File& parentDir);
+    virtual std::unique_ptr<juce::AudioFormatReader> createSFZAudioReader(const juce::File& file);
+    bool parseSFZRegionNotes(const std::string& keyVal, const std::string& loVal, const std::string& hiVal, const std::string& centerVal, SampledInstrumentSound& sound, std::string& outErrorMsg);
     void triggerNoteOff(const ProcessedTrackListState* tracksState, int trackIndex, int pitch, int offset);
     int stealVoice() const;
     void clearVoicesInternal();
@@ -703,11 +762,11 @@ private:
     void renderTrackAudioRegions(juce::AudioBuffer<float>& trackBuffer, std::string_view trackId, double startBeat, int numSamples);
     void renderRegionSamples(juce::AudioBuffer<float>& trackBuffer, const juce::AudioBuffer<float>& fileBuf, double ratio, long long regionStartSample, long long playheadSample, long long startBlock, long long endBlock, const EngineAudioRegion& region, double sr, double currentBpm, double startBeat);
     void renderTrackSynth(juce::AudioBuffer<float>& trackBuffer, int trackMeterIndex, int numSamples);
-    void applyTrackDsp(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer, double startBeat);
+    void applyTrackDsp(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer, int numSamples, double startBeat);
     void updateEqCompDsp(TrackDsp& dsp, const ProcessedInsert& fx, const std::vector<ProcessedAutomationLane>& lanes, int insertIdx, double beat, double sr);
     void updateReverbDsp(TrackDsp& dsp, const ProcessedInsert& fx, const std::vector<ProcessedAutomationLane>& lanes, int insertIdx, double beat);
 
-    void mixTrackBuffer(juce::AudioBuffer<float>& dest, const juce::AudioBuffer<float>& src, float volumeDb, float pan, const ProcessedTrackInfo& track, double startBeat);
+    void mixTrackBuffer(juce::AudioBuffer<float>& dest, const juce::AudioBuffer<float>& src, float volumeDb, float pan, const ProcessedTrackInfo& track, double startBeat, int numSamples);
     bool hasAutomationLane(const std::vector<ProcessedAutomationLane>& lanes, std::string_view parameterId) const;
     float getInterpolatedAutomationValue(const std::vector<ProcessedAutomationLane>& lanes, std::string_view parameterId, double beat, float defaultValue) const;
     float getInterpolatedAutomationValueWithCursor(const std::vector<ProcessedAutomationLane>& lanes, std::string_view parameterId, double beat, float defaultValue, int trackMeterIndex) const;
@@ -720,6 +779,8 @@ private:
     std::atomic<bool> mIsRecording{false};
     std::atomic<double> mPlayheadBeats{0.0};
     std::atomic<double> mSampleRate{44100.0};
+    std::atomic<double> mPendingBpm{120.0};
+    std::atomic<double> mPendingSampleRate{44100.0};
     std::atomic<float> mTestOscFrequency{0.0f};
     std::atomic<juce::int64> mLastProcessBlockTime{0};
 
@@ -763,6 +824,8 @@ private:
 
     // --- Sampled instrument caches ---
     std::atomic<InstrumentSnapshot*> mCurrentInstrumentSnapshot{nullptr};
+    std::atomic<InstrumentSnapshot*> mTrackInstrumentSnapshots[kMaxTracks]{nullptr};
+    std::string mLoadedSfzPaths[kMaxTracks];
     std::vector<InstrumentSnapshot*> mRetiredInstruments;
 
     // --- Double-Buffered State Handlers ---
@@ -830,6 +893,13 @@ private:
     std::atomic<int> mMetronomeClickSampleCount{0};
     std::atomic<float> mMetronomeClickPitch{800.0f};
     std::atomic<int> mMetronomeClickOffset{0};
+    std::atomic<int> mTimeSignatureNumerator{4};
+    std::atomic<int> mTimeSignatureDenominator{4};
+
+    juce::AudioBuffer<float> mHighClickBuffer;
+    juce::AudioBuffer<float> mLowClickBuffer;
+    mutable std::vector<std::string> mQuarantinedPluginsCache;
+    mutable bool mQuarantineCacheInitialized{false};
 
     // --- Stdout Hardening & VST3 Hosting Private State ---
     void processPluginActions();

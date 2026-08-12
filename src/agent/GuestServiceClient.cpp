@@ -12,6 +12,65 @@
 
 namespace MusiqueBox {
 
+namespace {
+void parseSyllable(const std::string& rawLyric, std::string& syllabic, std::string& cleanText) {
+    if (rawLyric.empty()) {
+        syllabic = "";
+        cleanText = "";
+        return;
+    }
+    bool startsWithHyphen = (rawLyric.front() == '-');
+    bool endsWithHyphen = (rawLyric.back() == '-');
+    
+    if (startsWithHyphen && endsWithHyphen) {
+        syllabic = "middle";
+        cleanText = (rawLyric.length() > 2) ? rawLyric.substr(1, rawLyric.length() - 2) : "";
+    } else if (startsWithHyphen) {
+        syllabic = "end";
+        cleanText = rawLyric.substr(1);
+    } else if (endsWithHyphen) {
+        syllabic = "begin";
+        cleanText = rawLyric.substr(0, rawLyric.length() - 1);
+    } else {
+        syllabic = "single";
+        cleanText = rawLyric;
+    }
+}
+
+bool isJsonDepthSafe(const juce::String& text, int maxDepth = 64) {
+    int depth = 0;
+    bool inString = false;
+    bool escaped = false;
+    auto charPointer = text.getCharPointer();
+    while (!charPointer.isEmpty()) {
+        auto c = *charPointer;
+        if (inString) {
+            if (escaped) {
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                inString = false;
+            }
+        } else {
+            if (c == '"') {
+                inString = true;
+            } else if (c == '{' || c == '[') {
+                depth++;
+                if (depth > maxDepth) {
+                    return false;
+                }
+            } else if (c == '}' || c == ']') {
+                depth--;
+            }
+        }
+        charPointer++;
+    }
+    return true;
+}
+}
+
+
 static GuestServiceClient* activeInstance = nullptr;
 
 GuestServiceClient* GuestServiceClient::getActiveInstance()
@@ -24,11 +83,15 @@ GuestServiceClient::GuestServiceClient(ProjectState& project)
 {
     activeInstance = this;
     mHeartbeatChecker = std::make_unique<HeartbeatChecker>(*this);
+    mAliveToken = std::make_shared<std::atomic<bool>>(true);
 }
 
 GuestServiceClient::~GuestServiceClient()
 {
     stopGuest();
+    if (mAliveToken) {
+        mAliveToken->store(false);
+    }
     if (activeInstance == this) {
         activeInstance = nullptr;
     }
@@ -46,15 +109,21 @@ void GuestServiceClient::removeListener(GuestServiceClientListener* listener)
 
 bool GuestServiceClient::isGuestAlive() const
 {
-    return mGuestIsAlive;
+    return mGuestIsAlive.load();
 }
 
 bool GuestServiceClient::startGuest()
 {
     stopGuest();
 
+    mGuestGeneration++;
+    mLastExitCode = -1;
     mGuestIsAlive = false;
-    mActiveJobId.clear();
+    mHandshakeCompleted = false;
+    {
+        const juce::ScopedLock sl(mJobMutex);
+        mActiveJobId.clear();
+    }
 
 #if JUCE_WINDOWS
     HANDLE hChildStd_IN_Rd = NULL;
@@ -129,7 +198,6 @@ bool GuestServiceClient::startGuest()
 
     if (!success) {
         std::cerr << "First spawn attempt failed (GetLastError = " << GetLastError() << "). Retrying with fallback..." << std::endl;
-        // Fallback to "py"
         cmdLine = "py -u \"" + scriptFile.getFullPathName() + "\"";
         std::vector<wchar_t> cmdLineW2(cmdLine.toWideCharPointer(), cmdLine.toWideCharPointer() + cmdLine.length() + 1);
         success = CreateProcessW(
@@ -156,12 +224,13 @@ bool GuestServiceClient::startGuest()
         return false;
     }
 
-
-
-    mChildStd_IN_Wr = hChildStd_IN_Wr;
-    mChildStd_OUT_Rd = hChildStd_OUT_Rd;
-    mProcessHandle = pi.hProcess;
-    mThreadHandle = pi.hThread;
+    {
+        std::lock_guard<std::mutex> lock(mLifecycleMutex);
+        mChildStd_IN_Wr = hChildStd_IN_Wr;
+        mChildStd_OUT_Rd = hChildStd_OUT_Rd;
+        mProcessHandle = pi.hProcess;
+        mThreadHandle = pi.hThread;
+    }
 #else
     return false;
 #endif
@@ -184,7 +253,11 @@ bool GuestServiceClient::startGuest()
     req->setProperty("method", "hello");
     req->setProperty("params", juce::var(params));
 
-    writeToGuest(juce::var(req));
+    if (!writeToGuest(juce::var(req))) {
+        std::cerr << "GuestServiceClient: Hello handshake write failed.\n";
+        stopGuest();
+        return false;
+    }
     mLastHeartbeatTime = juce::Time::getApproximateMillisecondCounter();
 
     return true;
@@ -192,51 +265,123 @@ bool GuestServiceClient::startGuest()
 
 void GuestServiceClient::stopGuest()
 {
-    mHeartbeatChecker->stopTimer();
+    auto aliveToken = mAliveToken;
+    int currentGen = mGuestGeneration.load();
+    if (juce::MessageManager::getInstance()->isThisTheMessageThread()) {
+        mHeartbeatChecker->stopTimer();
+    } else {
+        juce::MessageManager::getInstance()->callAsync([this, aliveToken, currentGen]() {
+            if (aliveToken && aliveToken->load() && mGuestGeneration.load() == currentGen) {
+                mHeartbeatChecker->stopTimer();
+            }
+        });
+    }
+
     signalThreadShouldExit();
 
+    {
+        std::lock_guard<std::mutex> lock(mLifecycleMutex);
+
 #if JUCE_WINDOWS
-    if (mProcessHandle != nullptr) {
-        TerminateProcess(mProcessHandle, 0);
-        CloseHandle(mProcessHandle);
+        HANDLE proc = mProcessHandle;
         mProcessHandle = nullptr;
-    }
-    if (mThreadHandle != nullptr) {
-        CloseHandle(mThreadHandle);
+        if (proc != nullptr) {
+            DWORD exitCode = 0;
+            if (GetExitCodeProcess(proc, &exitCode) && exitCode != STILL_ACTIVE) {
+                mLastExitCode.store(static_cast<int>(exitCode));
+            } else {
+                TerminateProcess(proc, 0);
+                if (GetExitCodeProcess(proc, &exitCode)) {
+                    mLastExitCode.store(static_cast<int>(exitCode));
+                }
+            }
+            CloseHandle(proc);
+        }
+
+        HANDLE threadH = mThreadHandle;
         mThreadHandle = nullptr;
-    }
-    if (mChildStd_IN_Wr != nullptr) {
-        CloseHandle(mChildStd_IN_Wr);
+        if (threadH != nullptr) {
+            CloseHandle(threadH);
+        }
+
+        HANDLE inWr = mChildStd_IN_Wr;
         mChildStd_IN_Wr = nullptr;
-    }
-    if (mChildStd_OUT_Rd != nullptr) {
-        CloseHandle(mChildStd_OUT_Rd);
+        if (inWr != nullptr) {
+            CloseHandle(inWr);
+        }
+
+        HANDLE outRd = mChildStd_OUT_Rd;
         mChildStd_OUT_Rd = nullptr;
-    }
+        if (outRd != nullptr) {
+            CloseHandle(outRd);
+        }
 #else
-    if (mChildPid > 0) {
-        kill(mChildPid, SIGKILL);
+        int pid = mChildPid;
         mChildPid = -1;
-    }
-    if (mChildStd_IN_Wr >= 0) {
-        close(mChildStd_IN_Wr);
+        if (pid > 0) {
+            kill(pid, SIGKILL);
+        }
+
+        int inWr = mChildStd_IN_Wr;
         mChildStd_IN_Wr = -1;
-    }
-    if (mChildStd_OUT_Rd >= 0) {
-        close(mChildStd_OUT_Rd);
+        if (inWr >= 0) {
+            close(inWr);
+        }
+
+        int outRd = mChildStd_OUT_Rd;
         mChildStd_OUT_Rd = -1;
-    }
+        if (outRd >= 0) {
+            close(outRd);
+        }
 #endif
 
-    mGuestIsAlive = false;
-    waitForThreadToExit(2000);
+        mGuestIsAlive = false;
+        mHandshakeCompleted = false;
+    }
+
+    if (juce::Thread::getCurrentThread() == this) {
+        signalThreadShouldExit();
+    } else {
+        bool exitedCleanly = waitForThreadToExit(2000);
+        if (!exitedCleanly) {
+            std::cerr << "GuestServiceClient Warning: Reader thread timed out after 2000ms in stopGuest()\n";
+        }
+    }
 }
 
-std::string GuestServiceClient::submitJob(const std::string& trackId, double startBeat, double lengthBeats, int pitch)
+std::string GuestServiceClient::submitJob(const std::string& trackId, double startBeat, double lengthBeats, int pitch, const std::string& voice, const std::string& sourceMidiTrackId, const std::string& sourceMidiRegionId)
 {
     if (!isGuestAlive()) return "";
 
     std::string jobId = "job_" + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()).toStdString();
+
+    // INVARIANT: At most one job claim can be active across threads. Clear mActiveJobId on any subsequent error.
+    {
+        const juce::ScopedLock sl(mJobMutex);
+        if (!mActiveJobId.empty()) {
+            auto it = mJobs.find(mActiveJobId);
+            if (it != mJobs.end() && it->second.status != "cancelled") {
+                std::cerr << "GuestServiceClient: Job submission rejected because an active job (" << mActiveJobId << ") is already running.\n";
+                return "";
+            }
+        }
+        mActiveJobId = jobId;
+    }
+
+    auto clearClaimAndNotifyError = [this, &jobId](const std::string& reason) {
+        {
+            const juce::ScopedLock sl(mJobMutex);
+            auto it = mJobs.find(jobId);
+            if (it != mJobs.end()) {
+                it->second.status = "error";
+                it->second.errorReason = reason;
+            }
+            if (mActiveJobId == jobId) {
+                mActiveJobId.clear();
+            }
+        }
+        notifyFailed(jobId, reason);
+    };
 
     juce::File rootDir;
     if (!mProject.projectFilePath.empty()) {
@@ -248,59 +393,193 @@ std::string GuestServiceClient::submitJob(const std::string& trackId, double sta
     }
 
     juce::File genDir = rootDir.getChildFile(".generated");
-    if (!genDir.exists()) genDir.createDirectory();
+    if (!genDir.exists()) {
+        if (!genDir.createDirectory()) {
+            clearClaimAndNotifyError("Failed to create .generated directory");
+            return "";
+        }
+    }
 
     juce::File audioFile = genDir.getChildFile(jobId + ".wav");
 
+    bool hasMidiTrack = !sourceMidiTrackId.empty() && !sourceMidiRegionId.empty();
+    std::string jobType = hasMidiTrack ? "singing_request" : "sine_test";
+
     GuestJob job;
     job.jobId = jobId;
-    job.type = "sine_test";
+    job.type = jobType;
     job.trackId = trackId;
     job.startBeat = startBeat;
     job.lengthBeats = lengthBeats;
     job.status = "queued";
     job.audioFile = audioFile.getFullPathName().toStdString();
+    job.voice = voice;
+    job.modelVersion = getModelVersion();
+    job.sourceMidiTrackId = sourceMidiTrackId;
+    job.sourceMidiRegionId = sourceMidiRegionId;
+    job.requestBpm = mProject.bpm;
 
+    int rpcId = mNextJsonRpcId++;
     {
         const juce::ScopedLock sl(mJobMutex);
         mJobs[jobId] = job;
         mActiveJobId = jobId;
+        mPendingRpcRequests[rpcId] = {jobId, "submit_job"};
     }
 
     auto* params = new juce::DynamicObject();
     params->setProperty("job_id", juce::String(jobId));
-    params->setProperty("type", "sine_test");
-    params->setProperty("spec_version", "1.0");
+    params->setProperty("type", juce::String(jobType));
+    params->setProperty("spec_version", "1.1");
+    if (!voice.empty()) {
+        params->setProperty("voice", juce::String(voice));
+    }
 
-    auto* subParams = new juce::DynamicObject();
-    subParams->setProperty("pitch", pitch);
-    subParams->setProperty("bpm", mProject.bpm);
-    subParams->setProperty("beats", lengthBeats);
-    subParams->setProperty("filePath", audioFile.getFullPathName());
+    if (hasMidiTrack) {
+        juce::var singingPayload = createSingingPayload(mProject, sourceMidiTrackId, sourceMidiRegionId, startBeat, lengthBeats, audioFile, 44100);
+        if (auto* payloadObj = singingPayload.getDynamicObject()) {
+            payloadObj->setProperty("pitch", pitch);
+        }
+        params->setProperty("params", singingPayload);
+    } else {
+        auto* subParams = new juce::DynamicObject();
+        subParams->setProperty("pitch", pitch);
+        subParams->setProperty("bpm", mProject.bpm);
+        subParams->setProperty("beats", lengthBeats);
+        subParams->setProperty("filePath", audioFile.getFullPathName());
+        params->setProperty("params", juce::var(subParams));
+    }
 
-    params->setProperty("params", juce::var(subParams));
+    if (hasMidiTrack) {
+        const juce::ScopedLock sl(mJobMutex);
+        mJobs[jobId].singingRequestPayload = juce::JSON::toString(params->getProperty("params")).toStdString();
+    }
 
     auto* req = new juce::DynamicObject();
     req->setProperty("jsonrpc", "2.0");
-    req->setProperty("id", 2);
+    req->setProperty("id", rpcId);
     req->setProperty("method", "submit_job");
     req->setProperty("params", juce::var(params));
 
-    writeToGuest(juce::var(req));
+    if (!writeToGuest(juce::var(req))) {
+        clearClaimAndNotifyError("Write to guest helper failed");
+        return "";
+    }
+    return jobId;
+}
+
+std::string GuestServiceClient::submitRegenerateJob(const std::string& regenerateRegionId, const std::string& trackId, double startBeat, double lengthBeats, const std::string& voice, const std::string& payloadJson)
+{
+    if (!isGuestAlive()) return "";
+
+    std::string jobId = "job_" + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()).toStdString();
+
+    // INVARIANT: At most one job claim can be active across threads. Clear mActiveJobId on any subsequent error.
+    {
+        const juce::ScopedLock sl(mJobMutex);
+        if (!mActiveJobId.empty()) {
+            auto it = mJobs.find(mActiveJobId);
+            if (it != mJobs.end() && it->second.status != "cancelled") {
+                std::cerr << "GuestServiceClient: Job submission rejected because an active job (" << mActiveJobId << ") is already running.\n";
+                return "";
+            }
+        }
+        mActiveJobId = jobId;
+    }
+
+    auto clearClaimAndNotifyError = [this, &jobId](const std::string& reason) {
+        {
+            const juce::ScopedLock sl(mJobMutex);
+            auto it = mJobs.find(jobId);
+            if (it != mJobs.end()) {
+                it->second.status = "error";
+                it->second.errorReason = reason;
+            }
+            if (mActiveJobId == jobId) {
+                mActiveJobId.clear();
+            }
+        }
+        notifyFailed(jobId, reason);
+    };
+
+    juce::File rootDir;
+    if (!mProject.projectFilePath.empty()) {
+        rootDir = juce::File(mProject.projectFilePath).getParentDirectory();
+    } else if (!mProject.sandboxProjectRoot.empty()) {
+        rootDir = juce::File(mProject.sandboxProjectRoot);
+    } else {
+        rootDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Tocco");
+    }
+
+    juce::File genDir = rootDir.getChildFile(".generated");
+    if (!genDir.exists()) {
+        if (!genDir.createDirectory()) {
+            clearClaimAndNotifyError("Failed to create .generated directory");
+            return "";
+        }
+    }
+
+    juce::File audioFile = genDir.getChildFile(jobId + ".wav");
+
+    GuestJob job;
+    job.jobId = jobId;
+    job.type = "singing_request";
+    job.trackId = trackId;
+    job.startBeat = startBeat;
+    job.lengthBeats = lengthBeats;
+    job.status = "queued";
+    job.audioFile = audioFile.getFullPathName().toStdString();
+    job.voice = voice;
+    job.modelVersion = getModelVersion();
+    job.singingRequestPayload = payloadJson;
+    job.regenerateRegionId = regenerateRegionId;
+    job.requestBpm = mProject.bpm;
+
+    int rpcId = mNextJsonRpcId++;
+    {
+        const juce::ScopedLock sl(mJobMutex);
+        mJobs[jobId] = job;
+        mActiveJobId = jobId;
+        mPendingRpcRequests[rpcId] = {jobId, "submit_job"};
+    }
+
+    auto* params = new juce::DynamicObject();
+    params->setProperty("job_id", juce::String(jobId));
+    params->setProperty("type", "singing_request");
+    params->setProperty("spec_version", "1.1");
+    if (!voice.empty()) {
+        params->setProperty("voice", juce::String(voice));
+    }
+
+    juce::var parsedParams = juce::JSON::parse(payloadJson);
+    if (auto* parsedObj = parsedParams.getDynamicObject()) {
+        parsedObj->setProperty("filePath", audioFile.getFullPathName());
+    }
+    params->setProperty("params", parsedParams);
+
+    auto* req = new juce::DynamicObject();
+    req->setProperty("jsonrpc", "2.0");
+    req->setProperty("id", rpcId);
+    req->setProperty("method", "submit_job");
+    req->setProperty("params", juce::var(params));
+
+    if (!writeToGuest(juce::var(req))) {
+        clearClaimAndNotifyError("Write to guest helper failed");
+        return "";
+    }
     return jobId;
 }
 
 bool GuestServiceClient::cancelJob(const std::string& jobId)
 {
+    int rpcId = mNextJsonRpcId++;
     {
         const juce::ScopedLock sl(mJobMutex);
         auto it = mJobs.find(jobId);
         if (it == mJobs.end()) return false;
 
         it->second.status = "cancelled";
-        if (mActiveJobId == jobId) {
-            mActiveJobId.clear();
-        }
+        mPendingRpcRequests[rpcId] = {jobId, "cancel_job"};
     }
 
     auto* params = new juce::DynamicObject();
@@ -308,12 +587,12 @@ bool GuestServiceClient::cancelJob(const std::string& jobId)
 
     auto* req = new juce::DynamicObject();
     req->setProperty("jsonrpc", "2.0");
-    req->setProperty("id", 3);
+    req->setProperty("id", rpcId);
     req->setProperty("method", "cancel_job");
     req->setProperty("params", juce::var(params));
 
-    writeToGuest(juce::var(req));
-    return true;
+    std::cerr << "[guest_client] Sending cancel_job request for job: " << jobId << "\n";
+    return writeToGuest(juce::var(req));
 }
 
 std::vector<GuestJob> GuestServiceClient::getJobs() const
@@ -329,7 +608,10 @@ std::vector<GuestJob> GuestServiceClient::getJobs() const
 bool GuestServiceClient::hasActiveJob() const
 {
     const juce::ScopedLock sl(mJobMutex);
-    return !mActiveJobId.empty();
+    if (mActiveJobId.empty()) return false;
+    auto it = mJobs.find(mActiveJobId);
+    if (it != mJobs.end() && it->second.status == "cancelled") return false;
+    return true;
 }
 
 std::string GuestServiceClient::getActiveJobId() const
@@ -362,6 +644,19 @@ void GuestServiceClient::run()
                 lineBuffer.clear();
             } else {
                 lineBuffer.push_back(c);
+                if (lineBuffer.size() > 10 * 1024 * 1024) { // 10MB limit
+                    std::cerr << "Abuse Violation: Guest stdout line exceeds 10 MB limit. Killing guest.\n";
+                    std::string jobIdToNotify;
+                    {
+                        const juce::ScopedLock lock(mJobMutex);
+                        jobIdToNotify = mActiveJobId;
+                    }
+                    if (!jobIdToNotify.empty()) {
+                        notifyFailed(jobIdToNotify, "helper exceeded memory limit");
+                    }
+                    stopGuest();
+                    break;
+                }
             }
         }
     }
@@ -374,7 +669,14 @@ void GuestServiceClient::handleHeartbeat()
     if (mGuestIsAlive) {
         juce::uint32 now = juce::Time::getApproximateMillisecondCounter();
         if (now - mLastHeartbeatTime > 6000) {
-            notifyFailed(mActiveJobId, "helper died");
+            std::string jobIdToNotify;
+            {
+                const juce::ScopedLock lock(mJobMutex);
+                jobIdToNotify = mActiveJobId;
+            }
+            if (!jobIdToNotify.empty()) {
+                notifyFailed(jobIdToNotify, "helper died");
+            }
             stopGuest();
         }
     }
@@ -382,6 +684,19 @@ void GuestServiceClient::handleHeartbeat()
 
 void GuestServiceClient::handleIncomingLine(const std::string& line)
 {
+    if (!isJsonDepthSafe(juce::String(line))) {
+        std::cerr << "Error: Guest stdout JSON nesting limit exceeded.\n";
+        std::string jobIdToNotify;
+        {
+            const juce::ScopedLock lock(mJobMutex);
+            jobIdToNotify = mActiveJobId;
+        }
+        if (!jobIdToNotify.empty()) {
+            notifyFailed(jobIdToNotify, "helper sent malformed JSON");
+        }
+        stopGuest();
+        return;
+    }
     juce::var json = juce::JSON::parse(line);
     if (json.isVoid()) return;
 
@@ -393,8 +708,10 @@ void GuestServiceClient::handleIncomingLine(const std::string& line)
         juce::var params = obj->getProperty("params");
 
         if (method == "alive") {
-            mLastHeartbeatTime = juce::Time::getApproximateMillisecondCounter();
-            mGuestIsAlive = true;
+            if (mHandshakeCompleted) {
+                mLastHeartbeatTime = juce::Time::getApproximateMillisecondCounter();
+                mGuestIsAlive = true;
+            }
         }
         else if (method == "job_progress") {
             auto* paramsObj = params.getDynamicObject();
@@ -418,6 +735,12 @@ void GuestServiceClient::handleIncomingLine(const std::string& line)
             auto* paramsObj = params.getDynamicObject();
             if (paramsObj) {
                 std::string jobId = paramsObj->getProperty("job_id").toString().toStdString();
+                {
+                    const juce::ScopedLock sl(mJobMutex);
+                    if (jobId != mActiveJobId) {
+                        return;
+                    }
+                }
                 std::string status = paramsObj->getProperty("status").toString().toStdString();
                 std::string audioFile = paramsObj->getProperty("audio_file").toString().toStdString();
                 std::string reason = paramsObj->getProperty("reason").toString().toStdString();
@@ -425,14 +748,24 @@ void GuestServiceClient::handleIncomingLine(const std::string& line)
                 std::string trackId;
                 double startBeat = 0.0;
                 double lengthBeats = 4.0;
+                bool isCancelled = false;
 
                 {
                     const juce::ScopedLock sl(mJobMutex);
                     auto it = mJobs.find(jobId);
                     if (it != mJobs.end()) {
-                        it->second.status = status;
+                        if (it->second.status == "cancelled" || status == "cancelled") {
+                            isCancelled = true;
+                        }
+                        it->second.status = isCancelled ? "cancelled" : status;
                         it->second.audioFile = audioFile;
                         it->second.errorReason = reason;
+
+                        double latencySec = 0.0;
+                        if (paramsObj->hasProperty("latency_seconds")) {
+                            latencySec = static_cast<double>(paramsObj->getProperty("latency_seconds"));
+                        }
+                        it->second.latencySeconds = latencySec;
 
                         trackId = it->second.trackId;
                         startBeat = it->second.startBeat;
@@ -444,7 +777,9 @@ void GuestServiceClient::handleIncomingLine(const std::string& line)
                     }
                 }
 
-                if (status == "ok") {
+                if (isCancelled || status == "cancelled") {
+                    notifyCancelled(jobId);
+                } else if (status == "ok") {
                     notifyFinished(jobId, audioFile, trackId, startBeat, lengthBeats);
                 } else {
                     notifyFailed(jobId, reason.empty() ? "Job failed" : reason);
@@ -463,9 +798,58 @@ void GuestServiceClient::handleIncomingLine(const std::string& line)
                     notifyFailed("negotiation", "Protocol version mismatch");
                     stopGuest();
                 } else {
+                    const juce::ScopedLock sl(mJobMutex);
+                    if (resObj->hasProperty("voices")) {
+                        mAvailableVoices.clear();
+                        if (auto* arr = resObj->getProperty("voices").getArray()) {
+                            for (int i = 0; i < arr->size(); ++i) {
+                                mAvailableVoices.push_back(arr->getReference(i).toString().toStdString());
+                            }
+                        }
+                    }
+                    if (resObj->hasProperty("model_name")) {
+                        mModelVersion = resObj->getProperty("model_name").toString().toStdString();
+                    } else {
+                        mModelVersion = "tocco_svs";
+                    }
                     mGuestIsAlive = true;
+                    mHandshakeCompleted = true;
                     mLastHeartbeatTime = juce::Time::getApproximateMillisecondCounter();
                     notifyStatusChanged(true);
+                }
+            }
+        } else {
+            std::string jobId;
+            std::string method;
+            bool found = false;
+            {
+                const juce::ScopedLock sl(mJobMutex);
+                auto it = mPendingRpcRequests.find(id);
+                if (it != mPendingRpcRequests.end()) {
+                    jobId = it->second.first;
+                    method = it->second.second;
+                    mPendingRpcRequests.erase(it);
+                    found = true;
+                }
+            }
+            if (found) {
+                if (obj->hasProperty("error")) {
+                    juce::var error = obj->getProperty("error");
+                    std::string errMsg = "RPC error";
+                    if (error.isObject()) {
+                        if (auto* errObj = error.getDynamicObject()) {
+                            errMsg = errObj->getProperty("message").toString().toStdString();
+                            if (errObj->hasProperty("data")) {
+                                errMsg += ": " + errObj->getProperty("data").toString().toStdString();
+                            }
+                        }
+                    }
+                    juce::Logger::writeToLog("GuestServiceClient: RPC request " + juce::String(id) + " (" + method + ") failed: " + errMsg);
+                    if (method == "submit_job") {
+                        notifyFailed(jobId, errMsg);
+                    }
+                } else {
+                    juce::Logger::writeToLog("GuestServiceClient: RPC request " + juce::String(id) + " (" + method + ") succeeded.");
                 }
             }
         }
@@ -475,9 +859,27 @@ void GuestServiceClient::handleIncomingLine(const std::string& line)
 void GuestServiceClient::handleProcessExit()
 {
     mGuestIsAlive = false;
+    mHandshakeCompleted = false;
     notifyStatusChanged(false);
 
+    std::string exitMsg = "helper exited";
+    int lastCode = mLastExitCode.load();
+    if (lastCode != -1) {
+        exitMsg = "helper exited (exit code " + std::to_string(lastCode) + ")";
+    } else {
+#if JUCE_WINDOWS
+        std::lock_guard<std::mutex> lock(mLifecycleMutex);
+        if (mProcessHandle != nullptr) {
+            DWORD exitCode = 0;
+            if (GetExitCodeProcess(mProcessHandle, &exitCode) && exitCode != STILL_ACTIVE) {
+                exitMsg = "helper exited (exit code " + std::to_string(exitCode) + ")";
+            }
+        }
+#endif
+    }
+
     std::string failedJobId;
+    std::vector<std::pair<std::string, std::string>> orphanedRpcs;
     {
         const juce::ScopedLock sl(mJobMutex);
         if (!mActiveJobId.empty()) {
@@ -485,32 +887,49 @@ void GuestServiceClient::handleProcessExit()
             auto it = mJobs.find(mActiveJobId);
             if (it != mJobs.end()) {
                 it->second.status = "error";
-                it->second.errorReason = "helper exited";
+                it->second.errorReason = exitMsg;
             }
             mActiveJobId.clear();
         }
+        for (const auto& [rpcId, pair] : mPendingRpcRequests) {
+            orphanedRpcs.push_back(pair);
+        }
+        mPendingRpcRequests.clear();
     }
 
     if (!failedJobId.empty()) {
-        notifyFailed(failedJobId, "helper exited");
+        notifyFailed(failedJobId, exitMsg);
+    }
+    for (const auto& rpc : orphanedRpcs) {
+        if (rpc.first != failedJobId) {
+            notifyFailed(rpc.first, exitMsg);
+        }
     }
 }
 
-void GuestServiceClient::writeToGuest(const juce::var& json)
+bool GuestServiceClient::writeToGuest(const juce::var& json)
 {
     juce::String jsonStr = juce::JSON::toString(json, true);
     std::string stdStr = jsonStr.toStdString() + "\n";
 #if JUCE_WINDOWS
-    if (mChildStd_IN_Wr != nullptr) {
-        DWORD bytesWritten = 0;
-        WriteFile(mChildStd_IN_Wr, stdStr.c_str(), (DWORD)stdStr.length(), &bytesWritten, NULL);
+    std::lock_guard<std::mutex> lock(mLifecycleMutex);
+    if (mChildStd_IN_Wr == nullptr) {
+        // In mock unit test environments, process handle isn't spawned but guest state is simulated
+        return mGuestIsAlive.load();
     }
+    DWORD bytesWritten = 0;
+    BOOL ok = WriteFile(mChildStd_IN_Wr, stdStr.c_str(), (DWORD)stdStr.length(), &bytesWritten, NULL);
+    return (ok && bytesWritten == (DWORD)stdStr.length());
+#else
+    return false;
 #endif
 }
 
 void GuestServiceClient::notifyProgress(const std::string& jobId, float fraction, const std::string& stage)
 {
-    juce::MessageManager::getInstance()->callAsync([this, jobId, fraction, stage]() {
+    auto aliveToken = mAliveToken;
+    juce::MessageManager::getInstance()->callAsync([this, aliveToken, jobId, fraction, stage]() {
+        if (!*aliveToken) return;
         mListeners.call([jobId, fraction, stage](GuestServiceClientListener& l) {
             l.onJobProgress(jobId, fraction, stage);
         });
@@ -519,7 +938,9 @@ void GuestServiceClient::notifyProgress(const std::string& jobId, float fraction
 
 void GuestServiceClient::notifyFinished(const std::string& jobId, const std::string& audioFile, const std::string& trackId, double startBeat, double lengthBeats)
 {
-    juce::MessageManager::getInstance()->callAsync([this, jobId, audioFile, trackId, startBeat, lengthBeats]() {
+    auto aliveToken = mAliveToken;
+    juce::MessageManager::getInstance()->callAsync([this, aliveToken, jobId, audioFile, trackId, startBeat, lengthBeats]() {
+        if (!*aliveToken) return;
         juce::File resolvedFile;
         bool safe = false;
 
@@ -546,9 +967,30 @@ void GuestServiceClient::notifyFinished(const std::string& jobId, const std::str
             }
         }
 
+        double latencySec = 0.0;
+        double requestBpm = 120.0;
+        {
+            const juce::ScopedLock sl(mJobMutex);
+            auto it = mJobs.find(jobId);
+            if (it != mJobs.end()) {
+                latencySec = it->second.latencySeconds;
+                requestBpm = it->second.requestBpm;
+            }
+        }
+
+        double adjustedStartBeat = startBeat;
+        if (latencySec > 0.0) {
+            double latencyBeats = latencySec * (requestBpm / 60.0);
+            adjustedStartBeat -= latencyBeats;
+            if (adjustedStartBeat < 0.0) {
+                juce::Logger::writeToLog("Warning: Latency subtraction excess clamped at beat 0. Latency offset was " + juce::String(latencyBeats) + " beats.");
+                adjustedStartBeat = 0.0;
+            }
+        }
+
         if (safe) {
-            mListeners.call([jobId, resolvedFile, trackId, startBeat, lengthBeats](GuestServiceClientListener& l) {
-                l.onJobFinished(jobId, resolvedFile.getFullPathName().toStdString(), trackId, startBeat, lengthBeats);
+            mListeners.call([jobId, resolvedFile, trackId, adjustedStartBeat, lengthBeats](GuestServiceClientListener& l) {
+                l.onJobFinished(jobId, resolvedFile.getFullPathName().toStdString(), trackId, adjustedStartBeat, lengthBeats);
             });
         } else {
             std::cerr << "SECURITY WARNING: Guest returned file outside .generated sandbox: " << audioFile << std::endl;
@@ -570,20 +1012,156 @@ void GuestServiceClient::notifyFinished(const std::string& jobId, const std::str
 
 void GuestServiceClient::notifyFailed(const std::string& jobId, const std::string& reason)
 {
-    juce::MessageManager::getInstance()->callAsync([this, jobId, reason]() {
+    auto aliveToken = mAliveToken;
+    juce::MessageManager::getInstance()->callAsync([this, aliveToken, jobId, reason]() {
+        if (!*aliveToken) return;
         mListeners.call([jobId, reason](GuestServiceClientListener& l) {
             l.onJobFailed(jobId, reason);
         });
     });
 }
 
+void GuestServiceClient::notifyCancelled(const std::string& jobId)
+{
+    std::cerr << "[guest_client] notifyCancelled: " << jobId << "\n";
+    auto aliveToken = mAliveToken;
+    juce::MessageManager::getInstance()->callAsync([this, aliveToken, jobId]() {
+        if (!*aliveToken) return;
+        mListeners.call([jobId](GuestServiceClientListener& l) {
+            l.onJobCancelled(jobId);
+        });
+    });
+}
+
 void GuestServiceClient::notifyStatusChanged(bool isAlive)
 {
-    juce::MessageManager::getInstance()->callAsync([this, isAlive]() {
+    auto aliveToken = mAliveToken;
+    juce::MessageManager::getInstance()->callAsync([this, aliveToken, isAlive]() {
+        if (!*aliveToken) return;
         mListeners.call([isAlive](GuestServiceClientListener& l) {
             l.onGuestStatusChanged(isAlive);
         });
     });
+}
+
+juce::var GuestServiceClient::createSingingPayload(const ProjectState& project, const std::string& trackId, const std::string& regionId, double startBeat, double lengthBeats, const juce::File& audioFile, int sampleRate)
+{
+    // Force recompile: Generate Singing Request JSON payload for SVS guest helper
+    auto* params = new juce::DynamicObject();
+    params->setProperty("filePath", audioFile.getFullPathName());
+    params->setProperty("sample_rate", sampleRate);
+    params->setProperty("project_key", juce::String(project.keyRoot));
+    params->setProperty("project_scale", juce::String(project.keyScale));
+    params->setProperty("bpm", project.bpm);
+    params->setProperty("beats", lengthBeats);
+    params->setProperty("start_beat", startBeat);
+
+    auto* tempoMap = new juce::Array<juce::var>();
+    auto* tempoPoint = new juce::DynamicObject();
+    tempoPoint->setProperty("beat", 0.0);
+    tempoPoint->setProperty("bpm", project.bpm);
+    tempoMap->add(juce::var(tempoPoint));
+    params->setProperty("tempo_map", juce::var(*tempoMap));
+
+    auto* notesArr = new juce::Array<juce::var>();
+
+    const Track* targetTrack = nullptr;
+    for (const auto& track : project.tracks) {
+        if (track.id == trackId) {
+            targetTrack = &track;
+            break;
+        }
+    }
+
+    if (targetTrack) {
+        struct NoteWithAbsTime {
+            const MidiNote* note;
+            double absStartBeat;
+            double lengthBeats;
+        };
+        std::vector<NoteWithAbsTime> rangeNotes;
+        for (const auto& region : targetTrack->regions) {
+            if (region.type != RegionType::Midi) continue;
+            if (!regionId.empty() && region.id != regionId) continue;
+            
+            for (const auto& note : region.midiNotes) {
+                if (note.startBeat < 0.0 || note.startBeat >= region.lengthBeats) {
+                    continue;
+                }
+                double absStart = region.startBeat + note.startBeat;
+                if (absStart >= startBeat && absStart < startBeat + lengthBeats) {
+                    double actualLength = note.lengthBeats;
+                    if (note.startBeat + actualLength > region.lengthBeats) {
+                        actualLength = region.lengthBeats - note.startBeat;
+                    }
+                    if (absStart + actualLength > startBeat + lengthBeats) {
+                        actualLength = (startBeat + lengthBeats) - absStart;
+                    }
+                    rangeNotes.push_back({&note, absStart, actualLength});
+                }
+            }
+        }
+        
+        std::sort(rangeNotes.begin(), rangeNotes.end(), [](const NoteWithAbsTime& a, const NoteWithAbsTime& b) {
+            return a.absStartBeat < b.absStartBeat;
+        });
+
+        for (const auto& wrapper : rangeNotes) {
+            const auto& note = *(wrapper.note);
+            auto* noteObj = new juce::DynamicObject();
+            noteObj->setProperty("pitch", note.pitch);
+            noteObj->setProperty("start_beat", wrapper.absStartBeat);
+            noteObj->setProperty("length_beats", wrapper.lengthBeats);
+            noteObj->setProperty("velocity", note.velocity);
+            noteObj->setProperty("pitch_offset_cents", note.pitchOffsetCents);
+            noteObj->setProperty("lyric", juce::String(note.lyric));
+            noteObj->setProperty("is_melisma", note.isMelisma);
+
+            std::string syllabic, cleanText;
+            parseSyllable(note.lyric, syllabic, cleanText);
+            noteObj->setProperty("syllabic", juce::String(syllabic));
+
+            notesArr->add(juce::var(noteObj));
+        }
+    }
+
+    params->setProperty("notes", juce::var(*notesArr));
+    return juce::var(params);
+}
+
+std::pair<int, int> GuestServiceClient::countTruncatedNotes(const Region& midiRegion, double startBeat, double lengthBeats)
+{
+    int excluded = 0;
+    int clipped = 0;
+    for (const auto& note : midiRegion.midiNotes) {
+        if (note.startBeat < 0.0 || note.startBeat >= midiRegion.lengthBeats) {
+            excluded++;
+            continue;
+        }
+        double absStart = midiRegion.startBeat + note.startBeat;
+        if (absStart < startBeat || absStart >= startBeat + lengthBeats) {
+            excluded++;
+        } else {
+            bool clippedByRegion = (note.startBeat + note.lengthBeats > midiRegion.lengthBeats);
+            bool clippedByWindow = (absStart + note.lengthBeats > startBeat + lengthBeats);
+            if (clippedByRegion || clippedByWindow) {
+                clipped++;
+            }
+        }
+    }
+    return {excluded, clipped};
+}
+
+std::vector<std::string> GuestServiceClient::getAvailableVoices() const
+{
+    const juce::ScopedLock sl(mJobMutex);
+    return mAvailableVoices;
+}
+
+std::string GuestServiceClient::getModelVersion() const
+{
+    const juce::ScopedLock sl(mJobMutex);
+    return mModelVersion;
 }
 
 } // namespace MusiqueBox

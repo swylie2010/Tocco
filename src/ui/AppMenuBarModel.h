@@ -34,7 +34,7 @@ public:
         kViewToggleLoops, kViewToggleMixer, kViewToggleAutomation, kViewToggleScore,
         kTrackAddMidi, kTrackAddAudio, kTrackAddDrummer,
         kPlaybackPlay, kPlaybackStop, kPlaybackRecord,
-        kOptionsFinish, kOptionsAudioSettings, kOptionsScanPlugins,
+        kOptionsFinish, kOptionsAudioSettings, kOptionsScanPlugins, kOptionsShowFinishButton,
         kHelpShow, kHelpAbout,
     };
 
@@ -80,6 +80,8 @@ public:
         std::function<void()> showFinishMenu;
         std::function<void()> showAudioSettings;
         std::function<void()> scanPlugins;
+        std::function<void()> toggleFinishButton;
+        std::function<bool()> finishButtonVisible;
 
         // --- Help (kept light per S3) ---
         std::function<void()> showHelp;

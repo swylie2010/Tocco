@@ -32,4 +32,13 @@ void setLastProcessChannels(std::string_view name, int channels) {
     juce::ignoreUnused(name, channels);
 }
 
+int lastProcessSamples(std::string_view name) {
+    juce::ignoreUnused(name);
+    return 0;
+}
+
+void setLastProcessSamples(std::string_view name, int samples) {
+    juce::ignoreUnused(name, samples);
+}
+
 } // namespace MusiqueBox::MockPlugins

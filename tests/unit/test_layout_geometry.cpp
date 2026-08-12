@@ -77,7 +77,7 @@ TEST_CASE("TrackHeaderComponent lays out chips and reports clicks", "[gui][layou
         TrackHeaderComponent tile;
         Track t; t.id = "trk1"; t.name = "Drums"; t.isMuted = false;
         tile.setTrack(t);
-        tile.setBounds(0, 0, (int)Layout::kLeftColumnW, (int)Layout::kDefaultTrackH);
+        tile.setBounds(0, 0, (int)Layout::kLeftColumnW, 45);
         bool muted = false;
         tile.onMuteToggled = [&]{ muted = true; };
         auto mb = tile.muteChipBounds();
@@ -97,6 +97,15 @@ TEST_CASE("TrackHeaderComponent lays out chips and reports clicks", "[gui][layou
         REQUIRE(tile.soloChipBounds().getHeight() == 17);
         REQUIRE(tile.armBounds().getWidth() == 20);
         REQUIRE(tile.armBounds().getHeight() == 17);
+
+        // UX1: M/S/arm chips grow to 24x20 when tile height >= 60
+        tile.setBounds(0, 0, (int)Layout::kLeftColumnW, (int)Layout::kDefaultTrackH);
+        REQUIRE(tile.muteChipBounds().getWidth() == 24);
+        REQUIRE(tile.muteChipBounds().getHeight() == 20);
+        REQUIRE(tile.soloChipBounds().getWidth() == 24);
+        REQUIRE(tile.soloChipBounds().getHeight() == 20);
+        REQUIRE(tile.armBounds().getWidth() == 24);
+        REQUIRE(tile.armBounds().getHeight() == 20);
     }
     // juce::shutdownJuce_GUI();
 }
@@ -330,8 +339,8 @@ TEST_CASE("Trim-left and trim-right stay region-relative at the new origin", "[g
 }
 
 // Gesture 5: the track-height resize handle fires only inside the arrange band
-// [arrangeLeftX, arrangeRightX]. Track 0 (rowHeight 45) bottom-edge band is
-// y=[136,141]. A drag at x=200 (inside the 230px left column, where the tiles
+// [arrangeLeftX, arrangeRightX]. Track 0 (rowHeight Layout::kDefaultTrackH) bottom-edge band is
+// y=[yPos(0)+kDefaultTrackH-5, yPos(0)+kDefaultTrackH]. A drag at x=200 (inside the 230px left column, where the tiles
 // now live) must NOT resize; the same drag at x=260 (in the arrange) must.
 TEST_CASE("Track-height resize fires only within the arrange band", "[gui][gestures]") {
     // juce::initialiseJuce_GUI();
@@ -342,23 +351,23 @@ TEST_CASE("Track-height resize fires only within the arrange band", "[gui][gestu
         mainComp.getDeviceManager().removeAudioCallback(&mainComp);
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
         auto& track = project.tracks[0];
-        REQUIRE(track.rowHeight == 45.0f);
+        REQUIRE(track.rowHeight == Layout::kDefaultTrackH);
 
-        // Resize band is the row's last 5px: y=[yPos(0)+45-5, yPos(0)+45],
+        // Resize band is the row's last 5px: y=[yPos(0)+kDefaultTrackH-5, yPos(0)+kDefaultTrackH],
         // yPos(0) = getTopBarHeight()+30.
-        float handleY = mainComp.getTopBarHeight() + 30.0f + 45.0f - 2.0f;
+        float handleY = mainComp.getTopBarHeight() + 30.0f + Layout::kDefaultTrackH - 2.0f;
 
         // Left column (x=200): no resize -- that band belongs to the tile.
         mainComp.mouseDown(createMockMouseEvent(200.0f, handleY, &mainComp));
         mainComp.mouseDrag(createMockMouseEvent(200.0f, handleY + 30.0f, &mainComp));
         mainComp.mouseUp(createMockMouseEvent(200.0f, handleY + 30.0f, &mainComp));
-        REQUIRE(track.rowHeight == 45.0f);
+        REQUIRE(track.rowHeight == Layout::kDefaultTrackH);
 
         // Arrange (x=260): resize fires, growing the row by the 30px drag.
         mainComp.mouseDown(createMockMouseEvent(260.0f, handleY, &mainComp));
         mainComp.mouseDrag(createMockMouseEvent(260.0f, handleY + 30.0f, &mainComp));
         mainComp.mouseUp(createMockMouseEvent(260.0f, handleY + 30.0f, &mainComp));
-        REQUIRE(track.rowHeight == 75.0f);
+        REQUIRE(track.rowHeight == Layout::kDefaultTrackH + 30.0f);
     }
     // juce::shutdownJuce_GUI();
 }
@@ -650,4 +659,75 @@ TEST_CASE("createNewProject resets the project directly, without a guard", "[gui
         REQUIRE(project.tracks.size() == 0);
     }
     // juce::shutdownJuce_GUI();
+}
+
+TEST_CASE("Toolbar tier chooser prevents overlapping at any window width", "[gui][layout]") {
+    ProjectState project;
+    AudioEngine engine;
+    UndoStack undoStack(10);
+    MainComponent mainComp(project, engine, undoStack);
+    
+    // Test the chooser with and without the Finish button visible
+    for (bool showFinish : { false, true }) {
+        if (showFinish) {
+            mainComp.invokeMenuActionForTest(5, AppMenuBarModel::kOptionsShowFinishButton);
+        }
+        
+        // Sweep widths from 500 to 2000 in 10px steps
+        for (int w = 500; w <= 2000; w += 10) {
+            mainComp.setSize(w, 720);
+            
+            // Gather all visible toolbar components that are children of MainComponent
+            std::vector<juce::Component*> toolbarComponents;
+            for (auto* c : {
+                (juce::Component*)&mainComp.getScissorsButtonForTest(),
+                (juce::Component*)&mainComp.getUndoButtonForTest(),
+                (juce::Component*)&mainComp.getRedoButtonForTest(),
+                (juce::Component*)&mainComp.getPlayButtonForTest(),
+                (juce::Component*)&mainComp.getStopButtonForTest(),
+                (juce::Component*)&mainComp.getRecordButtonForTest(),
+                (juce::Component*)&mainComp.getLcdForTest(),
+                (juce::Component*)&mainComp.getSnapComboForTest(),
+                (juce::Component*)&mainComp.getMetronomeButtonForTest(),
+                (juce::Component*)&mainComp.getCountInButtonForTest(),
+                (juce::Component*)&mainComp.getMusicalTypingButtonForTest(),
+                (juce::Component*)&mainComp.getMenuButtonForTest(),
+                (juce::Component*)&mainComp.getOverflowButtonForTest(),
+                (juce::Component*)&mainComp.getPanelsButtonForTest(),
+                (juce::Component*)&mainComp.getHelpButtonForTest(),
+                (juce::Component*)&mainComp.getFinishButtonForTest(),
+                (juce::Component*)&mainComp.getMixerToggleButtonForTest(),
+                (juce::Component*)&mainComp.getAutomationButtonForTest(),
+                (juce::Component*)&mainComp.getLoopBrowserButtonForTest()
+            }) {
+                if (c->isVisible() && c->getParentComponent() == &mainComp) {
+                    toolbarComponents.push_back(c);
+                }
+            }
+            
+            // Assert no two visible toolbar components' bounds intersect
+            for (size_t i = 0; i < toolbarComponents.size(); ++i) {
+                for (size_t j = i + 1; j < toolbarComponents.size(); ++j) {
+                    auto boundsI = toolbarComponents[i]->getBounds();
+                    auto boundsJ = toolbarComponents[j]->getBounds();
+                    bool intersects = boundsI.intersects(boundsJ);
+                    if (intersects) {
+                        UNSCOPED_INFO("Overlap detected at width " << w 
+                                      << " between components: " 
+                                      << toolbarComponents[i]->getName().toStdString() 
+                                      << " (" << boundsI.toString().toStdString() << ") and "
+                                      << toolbarComponents[j]->getName().toStdString()
+                                      << " (" << boundsJ.toString().toStdString() << ")");
+                        REQUIRE(false);
+                    }
+                }
+            }
+        }
+        
+        // Toggle preference back if we enabled it
+        if (showFinish) {
+            mainComp.invokeMenuActionForTest(5, AppMenuBarModel::kOptionsShowFinishButton);
+        }
+    }
+    SUCCEED("No overlaps detected");
 }

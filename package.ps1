@@ -39,6 +39,14 @@ $requiredFiles = @(
     "thirdparty/verovio/data",
     "THIRD-PARTY-NOTICES.txt"
 )
+$requiredSounds = @("acoustic_piano", "electric_piano", "bass", "strings", "drum_kit")
+foreach ($snd in $requiredSounds) {
+    $sndDir = "assets/sounds/$snd"
+    if (-not (Test-Path $sndDir)) {
+        Write-Error "Error: Required sound library directory missing: $sndDir"
+        exit 1
+    }
+}
 foreach ($file in $requiredFiles) {
     if (-not (Test-Path $file)) {
         Write-Error "Error: Required file or folder missing: $file"
@@ -53,6 +61,9 @@ Copy-Item "assets" -Destination "$stageDir/assets" -Recurse -Exclude "*.rc", "mo
 Copy-Item "GUIDE.md" -Destination $stageDir -ErrorAction SilentlyContinue
 Copy-Item "README.md" -Destination $stageDir -ErrorAction SilentlyContinue
 Copy-Item "THIRD-PARTY-NOTICES.txt" -Destination $stageDir
+
+# Post-copy recursive scrub of mock_*.json to make sure they are deleted from staging directory
+Get-ChildItem -Path "$stageDir" -Filter "mock_*.json" -Recurse | Remove-Item -Force
 
 @"
 Tocco $version
@@ -73,5 +84,19 @@ IMPORTANT:
 $zipPath = "dist/$stageName.zip"
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 Compress-Archive -Path $stageDir -DestinationPath $zipPath
+
+# Unzip and inspect assertion that fails the packaging step if any mock_* file is inside
+Write-Host "Verifying zip package does not contain mock files..."
+$tempUnzipDir = "dist/temp_unzip"
+if (Test-Path $tempUnzipDir) { Remove-Item -Recurse -Force $tempUnzipDir }
+Expand-Archive -Path $zipPath -DestinationPath $tempUnzipDir
+$mockFiles = Get-ChildItem -Path $tempUnzipDir -Filter "*mock_*" -Recurse
+if ($mockFiles.Count -gt 0) {
+    Write-Error "Package validation failed: mock files were found inside the zip package! Found: $($mockFiles | Select-Object -ExpandProperty FullName)"
+    Remove-Item -Recurse -Force $tempUnzipDir
+    exit 1
+}
+Remove-Item -Recurse -Force $tempUnzipDir
+Write-Host "Package validation passed! No mock files inside."
 
 Write-Host "Packaged: $zipPath"

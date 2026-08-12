@@ -17,6 +17,7 @@ namespace {
     static std::atomic<int> gMockMultiBusSynthChannels{0};
     static std::atomic<int> gMockMultiBusEqChannels{0};
     static std::atomic<int> gMock64ChannelEffectChannels{0};
+    static std::atomic<int> gMockMultiBusEqSamples{0};
 
     // --- MOCK AUDIO PLUGIN INSTANCE FOR CI/TESTING ---
     class MockAudioPluginInstance : public juce::AudioPluginInstance {
@@ -82,6 +83,7 @@ namespace {
     
         void processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) override {
             setLastProcessChannels(pluginName.toRawUTF8(), buffer.getNumChannels());
+            setLastProcessSamples(pluginName.toRawUTF8(), buffer.getNumSamples());
             if (pluginName == "Mock Bomb") {
                 processCount++;
                 if (processCount > 1) {
@@ -205,6 +207,15 @@ void setLastProcessChannels(std::string_view name, int channels) {
     if (name == "Mock MultiBus Synth")          gMockMultiBusSynthChannels.store(channels);
     else if (name == "Mock MultiBus EQ")        gMockMultiBusEqChannels.store(channels);
     else if (name == "Mock 64-Channel Effect")  gMock64ChannelEffectChannels.store(channels);
+}
+
+int lastProcessSamples(std::string_view name) {
+    if (name == "Mock MultiBus EQ") return gMockMultiBusEqSamples.load();
+    return 0;
+}
+
+void setLastProcessSamples(std::string_view name, int samples) {
+    if (name == "Mock MultiBus EQ") gMockMultiBusEqSamples.store(samples);
 }
 
 } // namespace MusiqueBox::MockPlugins

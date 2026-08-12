@@ -5,40 +5,9 @@ import sys
 import threading
 import queue
 
-class StreamQueue:
-    def __init__(self, stream):
-        self.stream = stream
-        self.queue = queue.Queue()
-        self.thread = threading.Thread(target=self._populate_queue)
-        self.thread.daemon = True
-        self.thread.start()
-
-    def _populate_queue(self):
-        while True:
-            line = self.stream.readline()
-            if line:
-                self.queue.put(line)
-            else:
-                self.queue.put(None)
-                break
-
-    def readline(self, timeout=10.0):
-        try:
-            return self.queue.get(timeout=timeout)
-        except queue.Empty:
-            return None
-
-def send_json_rpc(process, req):
-    process.stdin.write(json.dumps(req) + "\n")
-    process.stdin.flush()
-    stdout_queue = getattr(process, "stdout_queue", None)
-    if stdout_queue:
-        line = stdout_queue.readline(timeout=10.0)
-    else:
-        line = process.stdout.readline()
-    if not line:
-        return None
-    return json.loads(line.strip())
+# Import from shared E2E harness
+sys.path.append(os.path.dirname(__file__))
+from harness import StreamQueue, send_json_rpc
 
 def run_abuse_test():
     exe_path = os.path.join("build", "Debug", "Tocco_testing.exe")
@@ -300,6 +269,20 @@ def run_abuse_test():
         finally:
             if os.path.exists(hostile_path):
                 os.remove(hostile_path)
+
+        # 9. Test JSON nesting depth cap (nesting > 64)
+        deep_nesting = "{" * 65 + "}" * 65
+        process.stdin.write(deep_nesting + "\n")
+        process.stdin.flush()
+        
+        # Read response; should be JSON-RPC Parse Error (-32700)
+        line = process.stdout_queue.readline(timeout=10.0)
+        assert line is not None
+        res = json.loads(line)
+        assert "error" in res
+        assert res["error"]["code"] == -32700
+        assert "nesting limit" in res["error"]["message"]
+        print("JSON nesting depth cap E2E test passed!", file=sys.stderr)
 
         print("All abuse/robustness e2e tests passed successfully!", file=sys.stderr)
     finally:

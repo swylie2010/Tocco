@@ -9,6 +9,12 @@
 
 namespace MusiqueBox {
 
+inline double calculateBeatsPerMeasure(int numerator, int denominator) {
+    int num = (numerator > 0) ? numerator : 4;
+    int den = (denominator > 0) ? denominator : 4;
+    return static_cast<double>(num) * (4.0 / static_cast<double>(den));
+}
+
 class TimeConverter {
 public:
     TimeConverter(double sampleRate = 44100.0, double bpm = 120.0)

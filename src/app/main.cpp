@@ -54,6 +54,10 @@ int main(int argc, char* argv[]) {
             projectRootPath = args[i + 1];
         }
     }
+    // Clean any stray double quotes (e.g. from Windows backslash escaping traps like "%~dp0")
+    while (projectRootPath.find('"') != std::string::npos) {
+        projectRootPath.erase(projectRootPath.find('"'), 1);
+    }
     
     juce::initialiseJuce_GUI();
     {

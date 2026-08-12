@@ -20,6 +20,8 @@ public:
     bool executeDirect(std::unique_ptr<Command> cmd, ProjectState& project, std::string* outCreatedId = nullptr);
     std::string getLastErrorMsg() const { return mLastErrorMsg; }
     void setLastErrorMsg(const std::string& msg) { mLastErrorMsg = msg; }
+    std::string getLastResultMessage() const { return mLastResultMessage; }
+    void setLastResultMessage(const std::string& msg) { mLastResultMessage = msg; }
     
     // --- Cycle actions ---
     bool undo(ProjectState& project);
@@ -69,6 +71,7 @@ private:
     std::vector<std::unique_ptr<Command>> mUndoHistory;
     std::vector<std::unique_ptr<Command>> mRedoHistory;
     std::string mLastErrorMsg;
+    std::string mLastResultMessage;
     bool mIsDirty{true}; // Default to dirty so it syncs at least once on startup
     bool mMidiNotesDirty{true};
     bool mTracksDirty{true};

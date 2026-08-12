@@ -46,4 +46,7 @@ std::unique_ptr<juce::AudioPluginInstance> create(const juce::PluginDescription&
 int lastProcessChannels(std::string_view name);
 void setLastProcessChannels(std::string_view name, int channels);
 
+int lastProcessSamples(std::string_view name);
+void setLastProcessSamples(std::string_view name, int samples);
+
 } // namespace MusiqueBox::MockPlugins

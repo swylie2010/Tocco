@@ -6,59 +6,9 @@ import os
 import threading
 import queue
 
-class StreamQueue:
-    def __init__(self, stream):
-        self.stream = stream
-        self.queue = queue.Queue()
-        self.thread = threading.Thread(target=self._populate_queue)
-        self.thread.daemon = True
-        self.thread.start()
-
-    def _populate_queue(self):
-        while True:
-            line = self.stream.readline()
-            if line:
-                self.queue.put(line)
-            else:
-                self.queue.put(None)
-                break
-
-    def readline(self, timeout=10.0):
-        try:
-            return self.queue.get(timeout=timeout)
-        except queue.Empty:
-            return None
-
-def send_request(proc, method, params=None, req_id=1, timeout=10.0):
-    if method in ["initialize", "tools/list", "tools/call", "resources/list", "resources/read"]:
-        req = {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "method": method,
-            "params": params or {}
-        }
-    else:
-        req = {
-            "jsonrpc": "2.0",
-            "id": req_id,
-            "method": "tools/call",
-            "params": {
-                "name": method,
-                "arguments": params or {}
-            }
-        }
-    proc.stdin.write(json.dumps(req) + "\n")
-    proc.stdin.flush()
-    
-    # Read response
-    stdout_queue = getattr(proc, "stdout_queue", None)
-    if stdout_queue:
-        line = stdout_queue.readline(timeout=timeout)
-    else:
-        line = proc.stdout.readline()
-    if not line:
-        return None
-    return json.loads(line.strip())
+# Import from shared E2E harness
+sys.path.append(os.path.dirname(__file__))
+from harness import StreamQueue, send_request
 
 def run_vst3_e2e_tests():
     print("Launching Tocco MCP Server in headless test mode...")
@@ -206,5 +156,49 @@ def run_vst3_e2e_tests():
         proc.terminate()
         proc.wait()
 
+def verify_release_mock_absence():
+    # Paths to search for release / non-testing Tocco.exe
+    release_exe = os.path.join("build", "Release", "Tocco.exe")
+    if not os.path.exists(release_exe):
+        release_exe = os.path.join("build", "Debug", "Tocco.exe")
+        
+    if not os.path.exists(release_exe):
+        print(f"[test] Skipping release mock absence check: {release_exe} not built yet.")
+        return
+        
+    print(f"Launching real packaged Tocco.exe at {release_exe} to check mock absence...")
+    proc = subprocess.Popen(
+        [release_exe, "--headless", "--project-root", os.path.abspath(".")],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True
+    )
+    proc.stdout_queue = StreamQueue(proc.stdout)
+    proc.stderr_queue = StreamQueue(proc.stderr)
+    
+    try:
+        init_res = send_request(proc, "initialize", req_id=1)
+        assert init_res is not None and "result" in init_res
+        
+        res = send_request(proc, "get_shadow_state", req_id=2)
+        assert res is not None and "result" in res
+        shadow_text = res["result"]["content"][0]["text"]
+        shadow_data = json.loads(shadow_text)
+        
+        meta = shadow_data.get("project_metadata", {})
+        plugins = meta.get("scanned_plugins", [])
+        for p in plugins:
+            name = p.get("name", "")
+            path = p.get("path", "")
+            assert not name.startswith("Mock "), f"Found mock plugin name '{name}' in production executable!"
+            assert "_mock_identifier" not in path, f"Found mock plugin path '{path}' in production executable!"
+        print("[test] Verified absence of mock plugins in production executable successfully.")
+    finally:
+        proc.stdin.close()
+        proc.terminate()
+        proc.wait()
+
 if __name__ == "__main__":
+    verify_release_mock_absence()
     run_vst3_e2e_tests()

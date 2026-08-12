@@ -256,14 +256,18 @@ void ScoreView::printScore() {
                 return;
             }
 
-            out->writeString("<!DOCTYPE html><html><head><style>@page{size:A4 portrait;margin:0;}body{margin:0;padding:0;}");
-            out->writeString(".page{width:210mm;height:297mm;page-break-after:always;display:flex;justify-content:center;align-items:center;}");
-            out->writeString("svg{width:100%;height:100%;}</style></head><body>");
+            auto writeRaw = [&](const std::string& s) {
+                out->write(s.data(), s.size());
+            };
+
+            writeRaw("<!DOCTYPE html><html><head><style>@page{size:A4 portrait;margin:0;}body{margin:0;padding:0;}");
+            writeRaw(".page{width:210mm;height:297mm;page-break-after:always;display:flex;justify-content:center;align-items:center;}");
+            writeRaw("svg{width:100%;height:100%;}</style></head><body>");
 
             for (int p = 1; p <= mTotalPages; ++p) {
-                out->writeString("<div class=\"page\">" + mToolkit->RenderToSVG(p) + "</div>");
+                writeRaw("<div class=\"page\">" + mToolkit->RenderToSVG(p) + "</div>");
             }
-            out->writeString("</body></html>");
+            writeRaw("</body></html>");
             out.reset(); // close stream
 
             // Resolve Microsoft Edge path from Registry if on Windows

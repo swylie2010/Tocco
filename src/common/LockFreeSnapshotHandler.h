@@ -64,7 +64,9 @@ public:
 
         T* next = nullptr;
         T* latest = nullptr;
+        int poppedCount = 0;
         while (mIncomingQueue.pop(next)) {
+            poppedCount++;
             if (latest != nullptr) {
                 if (!mRetireQueue.push(latest)) {
                     if (mNumRetireOverflow < 16) {

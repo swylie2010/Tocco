@@ -89,6 +89,11 @@ private:
     void triggerTransposeRegion(int semitones);
     double gridBeatsForComboId(int id) const;
 
+    // --- Lyric Editing Helpers ---
+    void startLyricEditing(const std::string& noteId, const juce::Rectangle<int>& bounds);
+    void commitLyricEditing(bool nextNote);
+    void cancelLyricEditing();
+
     // --- References & Selection ---
     ProjectState& mProject;
     AudioEngine& mEngine;
@@ -163,6 +168,9 @@ private:
     std::function<double(double)> mSnapFunction;
     double snapBeat(double beat) const;
     float mLastPlayheadX{-1.0f};
+
+    std::unique_ptr<juce::TextEditor> mActiveLyricEditor;
+    std::string mEditingLyricNoteId;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PianoRollEditor)
 };

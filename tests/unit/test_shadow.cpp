@@ -212,3 +212,46 @@ TEST_CASE("ShadowState loop properties serialization roundtrip", "[shadow][loop]
     REQUIRE(lr.clipStartBeat == 0.5);
     REQUIRE(lr.loopOriginalBpm == 120.0);
 }
+
+TEST_CASE("ShadowState SVS provenance serialization roundtrip", "[shadow][svs]") {
+    ProjectState state;
+    Track t;
+    t.id = "t_vocal";
+    t.name = "Vocal Track";
+    t.type = TrackType::Audio;
+    
+    Region r;
+    r.id = "r_vocal";
+    r.type = RegionType::Audio;
+    r.name = "Vocal Take 1";
+    r.startBeat = 0.0;
+    r.lengthBeats = 8.0;
+    r.fileReference = "vocal_take_1.wav";
+    r.isGenerated = true;
+    r.voiceId = "tocco_singer_female";
+    r.modelVersion = "tocco_svs_v1.0";
+    r.singingRequestPayload = "{\"lyrics\": \"hello world\"}";
+    r.sourceMidiTrackId = "t_midi";
+    r.sourceMidiRegionId = "r_midi";
+    t.regions.push_back(r);
+    state.tracks.push_back(t);
+    
+    std::string jsonStr = serializeProject(state, 0.0, false);
+    REQUIRE(jsonStr.find("is_generated") != std::string::npos);
+    REQUIRE(jsonStr.find("voice_id") != std::string::npos);
+    REQUIRE(jsonStr.find("model_version") != std::string::npos);
+    
+    ProjectState loaded;
+    REQUIRE(deserializeProject(jsonStr, loaded));
+    REQUIRE(loaded.tracks.size() == 1);
+    REQUIRE(loaded.tracks[0].regions.size() == 1);
+    
+    const auto& lr = loaded.tracks[0].regions[0];
+    REQUIRE(lr.id == "r_vocal");
+    REQUIRE(lr.isGenerated == true);
+    REQUIRE(lr.voiceId == "tocco_singer_female");
+    REQUIRE(lr.modelVersion == "tocco_svs_v1.0");
+    REQUIRE(lr.singingRequestPayload == "{\"lyrics\": \"hello world\"}");
+    REQUIRE(lr.sourceMidiTrackId == "t_midi");
+    REQUIRE(lr.sourceMidiRegionId == "r_midi");
+}

@@ -110,6 +110,8 @@ juce::PopupMenu AppMenuBarModel::buildOptionsMenu() const {
     m.addItem(kOptionsFinish, "Change Finish...");
     m.addItem(kOptionsAudioSettings, "Audio Settings...");
     m.addItem(kOptionsScanPlugins, "Scan VST3 Plugins...");
+    m.addSeparator();
+    m.addItem(kOptionsShowFinishButton, "Show Finish button in toolbar", true, queryState(mCallbacks.finishButtonVisible));
     return m;
 }
 
@@ -160,6 +162,7 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
         case kOptionsFinish:          invoke(mCallbacks.showFinishMenu); break;
         case kOptionsAudioSettings:   invoke(mCallbacks.showAudioSettings); break;
         case kOptionsScanPlugins:     invoke(mCallbacks.scanPlugins); break;
+        case kOptionsShowFinishButton: invoke(mCallbacks.toggleFinishButton); break;
         case kHelpShow:               invoke(mCallbacks.showHelp); break;
         case kHelpAbout:              invoke(mCallbacks.showAbout); break;
         default: break; // 0 = dismissed with no selection.

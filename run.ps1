@@ -23,16 +23,20 @@
 #      hung run can't plant the next.
 #
 # RULES OF THE DOOR:
+#   - MUST be run under PowerShell 7+ (pwsh). Windows PowerShell 5.1 omits $proc.ExitCode.
 #   - NEVER launch the GUI (Tocco.exe) through this or any agent shell and wait
 #     on it. GUI apps do not "finish." Agent-driven app runs use headless/MCP.
 #   - Logs land in logs\<timestamp>-run.log. The tail is printed on completion;
-#     read the full file when something fails.
-
 param(
     [int]$TimeoutMinutes = 20,
     [Parameter(Mandatory = $true, ValueFromRemainingArguments = $true)]
     [string[]]$Command
 )
+
+if ($PSVersionTable.PSVersion.Major -lt 7) {
+    Write-Error "[run] REJECTED: run.ps1 must be executed under PowerShell 7+ (pwsh). Windows PowerShell 5.1 does not populate `$proc.ExitCode; every log written this way ends in a blank EXIT and proves nothing. Run via pwsh."
+    exit 1
+}
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -46,6 +50,12 @@ if (($Command -join " ") -match "Tocco\.exe") {
 # --- Preflight: clear zombies and locks. ---
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "preflight.ps1")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# --- Ensure CMake and build tools are on PATH if available ---
+$vsCmakePath = "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
+if (Test-Path $vsCmakePath) {
+    $env:PATH = "$vsCmakePath;$env:PATH"
+}
 
 # --- Cap build parallelism (cmake --build respects this env var). ---
 if (-not $env:CMAKE_BUILD_PARALLEL_LEVEL) { $env:CMAKE_BUILD_PARALLEL_LEVEL = "4" }
@@ -71,9 +81,10 @@ $proc = Start-Process -FilePath "cmd.exe" `
 $finished = $proc.WaitForExit($TimeoutMinutes * 60 * 1000)
 
 if (-not $finished) {
-    "`r`n$('-' * 60)`r`nTIMEOUT after $TimeoutMinutes minutes - killing process tree." |
-        Out-File -FilePath $log -Append -Encoding utf8
     & taskkill /PID $proc.Id /T /F 2>$null | Out-Null
+    Start-Sleep -Milliseconds 200
+    "`r`n$('-' * 60)`r`nTIMEOUT after $TimeoutMinutes minutes - killing process tree.`r`nEND:  $(Get-Date -Format o)`r`nEXIT: 124" |
+        Out-File -FilePath $log -Append -Encoding utf8
     Write-Host ""
     Write-Warning "[run] TIMED OUT after ${TimeoutMinutes}m. Process tree killed. Last 40 log lines:"
     Get-Content $log -Tail 40

@@ -9,40 +9,9 @@ import sys
 import threading
 import queue
 
-class StreamQueue:
-    def __init__(self, stream):
-        self.stream = stream
-        self.queue = queue.Queue()
-        self.thread = threading.Thread(target=self._populate_queue)
-        self.thread.daemon = True
-        self.thread.start()
-
-    def _populate_queue(self):
-        while True:
-            line = self.stream.readline()
-            if line:
-                self.queue.put(line)
-            else:
-                self.queue.put(None)
-                break
-
-    def readline(self, timeout=10.0):
-        try:
-            return self.queue.get(timeout=timeout)
-        except queue.Empty:
-            return None
-
-def send_json_rpc(process, req):
-    process.stdin.write(json.dumps(req) + "\n")
-    process.stdin.flush()
-    stdout_queue = getattr(process, "stdout_queue", None)
-    if stdout_queue:
-        line = stdout_queue.readline(timeout=10.0)
-    else:
-        line = process.stdout.readline()
-    if not line:
-        return None
-    return json.loads(line.strip())
+# Import from shared E2E harness
+sys.path.append(os.path.dirname(__file__))
+from harness import StreamQueue, send_json_rpc
 
 def verify_initialization(process):
     # Initialize
@@ -150,7 +119,7 @@ def test_midi_import(process):
     create_dummy_midi(mid_path)
     try:
         # Import midi
-        imp_req = {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "import_midi_file", "arguments": {"track_id": "trk_synth", "file_path": mid_path, "start_beat": 2.0, "region_id": "rgn_m1"}}}}
+        imp_req = {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "import_midi_file", "arguments": {"track_id": "trk_synth", "file_path": mid_path, "start_beat": 2.0, "region_id": "rgn_m1", "tempo_policy": "keep"}}}}
         assert send_json_rpc(process, imp_req)["result"]["success"] is True
         
         # Verify region
@@ -559,7 +528,8 @@ def test_drummer_engine(process):
     
     # 2. Set drummer parameters
     set_req = {"jsonrpc": "2.0", "id": 501, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "set_drummer_params", "arguments": {"track_id": "trk_drum", "style": "Electronic", "intensity": 0.75, "complexity": 0.6}}}}
-    assert send_json_rpc(process, set_req)["result"]["success"] is True
+    res = send_json_rpc(process, set_req)
+    assert res["result"].get("success") is True, f"Failed to set drummer params! Response: {res}"
     
     # 3. Generate drummer pattern
     gen_req = {"jsonrpc": "2.0", "id": 502, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "generate_drum_pattern", "arguments": {"track_id": "trk_drum", "region_id": "r_drum_1", "start_beat": 0.0, "length_beats": 4.0}}}}
@@ -594,6 +564,32 @@ def test_structured_errors(process):
     assert "Error:" in res["result"]["content"][0]["text"]
     assert "rgn_nonexistent" in res["result"]["content"][0]["text"]
 
+    # Try import_midi_file without tempo_policy on non-pristine project
+    mid_path = os.path.abspath("tests/temp/test_e2e_error.mid")
+    create_dummy_midi(mid_path)
+    try:
+        req = {
+            "jsonrpc": "2.0", "id": 61, "method": "tools/call",
+            "params": {
+                "name": "dispatch_command",
+                "arguments": {
+                    "command_name": "import_midi_file",
+                    "arguments": {
+                        "track_id": "trk_synth",
+                        "file_path": mid_path,
+                        "start_beat": 0.0,
+                        "region_id": "rgn_err"
+                    }
+                }
+            }
+        }
+        res = send_json_rpc(process, req)
+        assert res["result"]["success"] is False
+        assert "tempo policy" in res["result"]["content"][0]["text"].lower()
+    finally:
+        if os.path.exists(mid_path):
+            os.remove(mid_path)
+
 def create_dummy_multitrack_midi(path):
     # Format 1, 2 tracks, division = 96 PPQ (\x00\x60)
     header = b"MThd\x00\x00\x00\x06\x00\x01\x00\x02\x00\x60"
@@ -624,7 +620,8 @@ def test_multitrack_midi_import(process):
                         "track_id": "trk_synth",
                         "file_path": mid_path,
                         "start_beat": 0.0,
-                        "region_id": "rgn_multi1"
+                        "region_id": "rgn_multi1",
+                        "tempo_policy": "keep"
                     }
                 }
             }
@@ -790,7 +787,7 @@ def test_editing_depth_midi(process):
     mid_path = os.path.abspath("tests/temp/test_e2e_edit.mid")
     create_dummy_midi(mid_path)
     try:
-        imp_req = {"jsonrpc": "2.0", "id": 151, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "import_midi_file", "arguments": {"track_id": "trk_edit", "file_path": mid_path, "start_beat": 0.0, "region_id": "rgn_edit"}}}}
+        imp_req = {"jsonrpc": "2.0", "id": 151, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "import_midi_file", "arguments": {"track_id": "trk_edit", "file_path": mid_path, "start_beat": 0.0, "region_id": "rgn_edit", "tempo_policy": "keep"}}}}
         assert send_json_rpc(process, imp_req)["result"]["success"] is True
         add_note_req = {"jsonrpc": "2.0", "id": 152, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "add_midi_note", "arguments": {"region_id": "rgn_edit", "note_id": "n_sloppy", "pitch": 60, "start_beat": 0.9, "length_beats": 1.0, "velocity": 0.8}}}}
         assert send_json_rpc(process, add_note_req)["result"]["success"] is True
@@ -852,7 +849,7 @@ def test_track_row_height_and_color(process):
 
     state = get_shadow_state(process, 176)
     track = [t for t in state["tracks"] if t["id"] == "trk_polish"][0]
-    assert track["row_height"] == 45.0
+    assert track["row_height"] == 76.0
     assert track["color_hex"] == ""
 
     height_req = {"jsonrpc": "2.0", "id": 177, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "set_track_row_height", "arguments": {"track_id": "trk_polish", "height": 90.0}}}}
@@ -890,7 +887,8 @@ def test_stateless_routing_and_metadata(process):
     assert res["id"] == 200
     assert "result" in res
     assert "_meta" in res["result"]
-    assert res["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "ToccoHeadlessAgent"
+    # Mirrors C++ constant MusiqueBox::kServerName in McpServer.h
+    assert res["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "ToccoPairStudio"
 
 def test_delete_track_confirmation_flow(process):
     # Add track
@@ -936,7 +934,7 @@ def test_diagnostic_tools(process):
     mid_path = os.path.abspath("tests/temp/test_diag_import.mid")
     create_dummy_midi(mid_path)
     try:
-        add_region_req = {"jsonrpc": "2.0", "id": 208, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "import_midi_file", "arguments": {"track_id": "trk_diag", "file_path": mid_path, "start_beat": 0.0, "region_id": "rgn_diag"}}}}
+        add_region_req = {"jsonrpc": "2.0", "id": 208, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "import_midi_file", "arguments": {"track_id": "trk_diag", "file_path": mid_path, "start_beat": 0.0, "region_id": "rgn_diag", "tempo_policy": "keep"}}}}
         assert send_json_rpc(process, add_region_req)["result"]["success"] is True
         
         # Get MIDI notes

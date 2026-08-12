@@ -13,6 +13,15 @@
 
 namespace MusiqueBox {
 
+static constexpr const char* kServerName = "ToccoPairStudio";
+
+inline std::string formatJobFailure(const std::string& jobId, const std::string& reason, const std::string& detail) {
+    if (detail.empty()) {
+        return "Job " + jobId + " failed: " + reason;
+    }
+    return "Job " + jobId + " failed: " + reason + " (" + detail + ")";
+}
+
 class McpServer : public juce::Thread, public GuestServiceClientListener {
 public:
     McpServer(ProjectState& project, AudioEngine& engine, UndoStack& undoStack, ShadowStateBuffer& shadowBuffer, bool isHeadless = false);
@@ -31,6 +40,7 @@ public:
 
 private:
     void sendResponse(const juce::var& responseObj, const std::string& projectFilePath = "");
+    void sendNotification(const juce::var& notificationObj);
     void sendErrorResponse(const juce::var& reqId, int errorCode, const std::string& message, const std::string& projectFilePath = "");
 
     // --- JSON-RPC Handlers ---
@@ -50,6 +60,7 @@ private:
     void executeGetUndoHistory(const juce::var& reqId);
     void executeAnalyzeAudioFile(const juce::var& reqId, const juce::var& params);
     void executeGenerateAudioStub(const juce::var& reqId, const juce::var& params);
+    void executeRegenerateVocalTake(const juce::var& reqId, const juce::var& params);
     void injectResponseMeta(juce::DynamicObject* result);
     bool parseAndExecute(const std::string& cmdName, const juce::var& args);
 
@@ -77,19 +88,22 @@ private:
     uint64_t mLastSerializedVersion{0};
     std::string mCachedShadowState;
     std::string mSessionToken;
+    juce::File mIpcDir;
+    std::shared_ptr<bool> mAliveToken;
 
     void executeGetStateDelta(const juce::var& reqId, const juce::var& params);
 
     // GuestServiceClientListener overrides
     void onJobProgress(const std::string& jobId, float fraction, const std::string& stage) override {}
     void onJobFinished(const std::string& jobId, const std::string& audioFile, const std::string& trackId, double startBeat, double lengthBeats) override;
-    void onJobFailed(const std::string& jobId, const std::string& reason) override {}
-    void onGuestStatusChanged(bool isAlive) override {}
+    void onJobFailed(const std::string& jobId, const std::string& reason) override;
+    void onGuestStatusChanged(bool isAlive) override;
 
     // --- Stdout Hardening ---
     int mOriginalStdoutFd = -1;
     int mPrivateStdoutFd = -1;
     std::streambuf* mOldCoutBuffer = nullptr;
+    mutable std::mutex mResponseMutex;
 };
 
 } // namespace MusiqueBox

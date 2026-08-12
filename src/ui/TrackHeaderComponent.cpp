@@ -48,6 +48,13 @@ TrackHeaderComponent::TrackHeaderComponent() {
         if (onInstrumentClick) onInstrumentClick();
     };
     addAndMakeVisible(mInstrumentChip);
+
+    mTimebaseChip.setClickingTogglesState(true);
+    mTimebaseChip.getProperties().set("metalStyle", "chip");
+    mTimebaseChip.onClick = [this] {
+        if (onTimebaseToggled) onTimebaseToggled(mTimebaseChip.getToggleState());
+    };
+    addAndMakeVisible(mTimebaseChip);
 }
 
 void TrackHeaderComponent::initMuteSoloChips() {
@@ -139,7 +146,8 @@ void TrackHeaderComponent::setTrack(const Track& t, const std::string& instrumen
     bool nameChanged = (mInstrumentChip.getButtonText().toStdString() != resolvedName);
 
     if (mTrackId != t.id || mName != t.name || mType != t.type || mColorHex != t.colorHex ||
-        mMuted != t.isMuted || mSoloed != t.isSoloed || mArmed != t.isArmed || mVolumeDb != t.volumeDb || nameChanged) {
+        mMuted != t.isMuted || mSoloed != t.isSoloed || mArmed != t.isArmed || mVolumeDb != t.volumeDb || 
+        mIsTimebaseMusical != t.isTimebaseMusical || nameChanged) {
         
         mTrackId = t.id;
         mName = t.name;
@@ -149,6 +157,7 @@ void TrackHeaderComponent::setTrack(const Track& t, const std::string& instrumen
         mSoloed = t.isSoloed;
         mArmed = t.isArmed;
         mVolumeDb = t.volumeDb;
+        mIsTimebaseMusical = t.isTimebaseMusical;
 
         // dontSendNotification: this is a snapshot copy, not a user gesture --
         // it must not re-fire the very callbacks that report user gestures.
@@ -159,8 +168,12 @@ void TrackHeaderComponent::setTrack(const Track& t, const std::string& instrumen
 
         if (mType == TrackType::Audio) {
             mInstrumentChip.setVisible(false);
+            mTimebaseChip.setVisible(true);
+            mTimebaseChip.setToggleState(mIsTimebaseMusical, juce::dontSendNotification);
+            mTimebaseChip.setButtonText(mIsTimebaseMusical ? "Musical" : "Linear");
         } else {
             mInstrumentChip.setVisible(true);
+            mTimebaseChip.setVisible(false);
             std::string text = resolvedName;
             if (mPluginFailed) text += " (failed)";
             mInstrumentChip.setButtonText(text);
@@ -252,7 +265,9 @@ void TrackHeaderComponent::paint(juce::Graphics& g) {
 
     if (mTextArea.getHeight() > 0) {
         auto textArea = mTextArea;
-        auto nameRow = textArea.removeFromTop(textArea.getHeight() / 2);
+        int nameRowHeight = textArea.getHeight() / 2;
+        if (nameRowHeight < 14 && textArea.getHeight() >= 14) nameRowHeight = 14;
+        auto nameRow = textArea.removeFromTop(nameRowHeight);
         auto subRow = textArea;
 
         g.setColour(finish.ink);
@@ -270,19 +285,21 @@ void TrackHeaderComponent::paint(juce::Graphics& g) {
 void TrackHeaderComponent::resized() {
     auto bounds = getLocalBounds();
 
-    // Chip row (M, S, arm dot -- task reading order) laid out HORIZONTALLY
-    // and pinned to the right edge, 20x17 each per README S4, vertically
-    // centred in the tile. Horizontal, not the design's vertical M/S pair
-    // (see the kStripW/kPad block comment above for why): three 17px-tall
-    // chips side by side always fit a 45px-default tile, where a vertical
-    // 3-stack (57px) would not -- that overflow was the mis-sized/off-centre
-    // bug T3.5 exists to fix.
-    int chipsTotalW = kChipW * 3 + kChipGap * 2;
+    int cw = kChipW;
+    int ch = kChipH;
+    int gap = kChipGap;
+    if (bounds.getHeight() >= 60) {
+        cw = 24;
+        ch = 20;
+        gap = 4;
+    }
+
+    int chipsTotalW = cw * 3 + gap * 2;
     int chipX = bounds.getRight() - kPad - chipsTotalW;
-    int chipY = bounds.getY() + (bounds.getHeight() - kChipH) / 2;
-    mMuteChip.setBounds(chipX, chipY, kChipW, kChipH);
-    mSoloChip.setBounds(chipX + (kChipW + kChipGap), chipY, kChipW, kChipH);
-    mArmChip.setBounds(chipX + (kChipW + kChipGap) * 2, chipY, kChipW, kChipH);
+    int chipY = bounds.getY() + (bounds.getHeight() - ch) / 2;
+    mMuteChip.setBounds(chipX, chipY, cw, ch);
+    mSoloChip.setBounds(chipX + (cw + gap), chipY, cw, ch);
+    mArmChip.setBounds(chipX + (cw + gap) * 2, chipY, cw, ch);
 
     // Text/fader column: everything left of the chip row.
     int textX = kStripW + kPad;
@@ -307,10 +324,18 @@ void TrackHeaderComponent::resized() {
 
     if (mType == TrackType::Audio) {
         mInstrumentChip.setBounds(0, 0, 0, 0);
-    } else {
         auto subRow = mTextArea;
         subRow.removeFromTop(mTextArea.getHeight() / 2);
-        int chipHeight = std::min(15, subRow.getHeight() - 2);
+        int maxChipHeight = bounds.getHeight() >= 60 ? 18 : 15;
+        int chipHeight = std::min(maxChipHeight, subRow.getHeight() - 2);
+        int chipYOffset = (subRow.getHeight() - chipHeight) / 2;
+        mTimebaseChip.setBounds(subRow.getX(), subRow.getY() + chipYOffset, std::min(110, subRow.getWidth()), chipHeight);
+    } else {
+        mTimebaseChip.setBounds(0, 0, 0, 0);
+        auto subRow = mTextArea;
+        subRow.removeFromTop(mTextArea.getHeight() / 2);
+        int maxChipHeight = bounds.getHeight() >= 60 ? 18 : 15;
+        int chipHeight = std::min(maxChipHeight, subRow.getHeight() - 2);
         int chipYOffset = (subRow.getHeight() - chipHeight) / 2;
         mInstrumentChip.setBounds(subRow.getX(), subRow.getY() + chipYOffset, std::min(110, subRow.getWidth()), chipHeight);
     }

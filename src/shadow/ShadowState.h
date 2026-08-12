@@ -5,6 +5,7 @@
 #pragma once
 #include <string>
 #include <vector>
+#include <algorithm>
 #include <juce_core/juce_core.h>
 #include <state/StateModels.h>
 
@@ -20,6 +21,8 @@ inline juce::var serializeMidiNote(const MidiNote& note) {
     obj->setProperty("length_beats", note.lengthBeats);
     obj->setProperty("velocity", note.velocity);
     obj->setProperty("pitch_offset_cents", note.pitchOffsetCents);
+    obj->setProperty("lyric", juce::String(note.lyric));
+    obj->setProperty("is_melisma", note.isMelisma);
     return juce::var(obj);
 }
 
@@ -66,7 +69,28 @@ inline juce::var serializeRegion(const Region& region, const std::map<std::strin
     obj->setProperty("fade_out_beats", region.fadeOutBeats);
     obj->setProperty("loop_enabled", region.loopEnabled);
     obj->setProperty("loop_length_beats", region.loopLengthBeats);
-    obj->setProperty("lyrics", juce::String(region.lyrics));
+    
+    std::string derivedLyrics;
+    if (region.type == RegionType::Midi) {
+        std::vector<MidiNote> sortedNotes = region.midiNotes;
+        std::sort(sortedNotes.begin(), sortedNotes.end(), [](const MidiNote& a, const MidiNote& b) {
+            return a.startBeat < b.startBeat;
+        });
+        for (const auto& note : sortedNotes) {
+            if (!note.lyric.empty()) {
+                if (!derivedLyrics.empty()) {
+                    bool join = (derivedLyrics.back() == '-' || note.lyric.front() == '-');
+                    if (!join) {
+                        derivedLyrics += " ";
+                    }
+                }
+                derivedLyrics += note.lyric;
+            }
+        }
+    } else {
+        derivedLyrics = region.lyrics;
+    }
+    obj->setProperty("lyrics", juce::String(derivedLyrics));
     
     if (geometries.count(region.id)) {
         auto* geom = new juce::DynamicObject();
@@ -78,6 +102,12 @@ inline juce::var serializeRegion(const Region& region, const std::map<std::strin
     
     if (region.type == RegionType::Audio) {
         obj->setProperty("file_reference", juce::String(region.fileReference));
+        obj->setProperty("is_generated", region.isGenerated);
+        obj->setProperty("voice_id", juce::String(region.voiceId));
+        obj->setProperty("model_version", juce::String(region.modelVersion));
+        obj->setProperty("singing_request_payload", juce::String(region.singingRequestPayload));
+        obj->setProperty("source_midi_track_id", juce::String(region.sourceMidiTrackId));
+        obj->setProperty("source_midi_region_id", juce::String(region.sourceMidiRegionId));
     } else {
         juce::Array<juce::var> notes;
         for (const auto& note : region.midiNotes) {
@@ -164,6 +194,8 @@ inline juce::var serializeTrack(const Track& track, const std::map<std::string, 
     obj->setProperty("input_device_id", juce::String(track.inputDeviceId));
     obj->setProperty("row_height", track.rowHeight);
     obj->setProperty("color_hex", juce::String(track.colorHex));
+    obj->setProperty("sfz_path", juce::String(track.sfzPath));
+    obj->setProperty("is_timebase_musical", track.isTimebaseMusical);
 
     juce::Array<juce::var> autoLanes;
     for (const auto& lane : track.automationLanes) {
@@ -200,7 +232,7 @@ inline std::string serializeProject(const ProjectState& project, double playhead
     meta->setProperty("active_track_id", juce::String(activeTrackId));
     meta->setProperty("active_region_id", juce::String(activeRegionId));
     meta->setProperty("state_hash", juce::String("00000000"));
-    meta->setProperty("schema_version", 3);
+    meta->setProperty("schema_version", 4);
     meta->setProperty("plugin_scan_status", juce::String(scanStatus));
     meta->setProperty("scanned_plugins", scannedPlugins);
     meta->setProperty("mirror_desync_count", static_cast<juce::int64>(mirrorDesyncCount));
@@ -240,6 +272,12 @@ inline MidiNote deserializeMidiNote(const juce::var& var) {
         note.velocity = static_cast<float>(obj->getProperty("velocity"));
         if (obj->hasProperty("pitch_offset_cents")) {
             note.pitchOffsetCents = static_cast<double>(obj->getProperty("pitch_offset_cents"));
+        }
+        if (obj->hasProperty("lyric")) {
+            note.lyric = obj->getProperty("lyric").toString().toStdString();
+        }
+        if (obj->hasProperty("is_melisma")) {
+            note.isMelisma = static_cast<bool>(obj->getProperty("is_melisma"));
         }
     }
     return note;
@@ -300,6 +338,12 @@ inline Region deserializeRegion(const juce::var& var) {
         
         if (r.type == RegionType::Audio) {
             r.fileReference = obj->getProperty("file_reference").toString().toStdString();
+            r.isGenerated = obj->hasProperty("is_generated") ? static_cast<bool>(obj->getProperty("is_generated")) : false;
+            r.voiceId = obj->hasProperty("voice_id") ? obj->getProperty("voice_id").toString().toStdString() : "";
+            r.modelVersion = obj->hasProperty("model_version") ? obj->getProperty("model_version").toString().toStdString() : "";
+            r.singingRequestPayload = obj->hasProperty("singing_request_payload") ? obj->getProperty("singing_request_payload").toString().toStdString() : "";
+            r.sourceMidiTrackId = obj->hasProperty("source_midi_track_id") ? obj->getProperty("source_midi_track_id").toString().toStdString() : "";
+            r.sourceMidiRegionId = obj->hasProperty("source_midi_region_id") ? obj->getProperty("source_midi_region_id").toString().toStdString() : "";
         } else {
             if (auto* notesArray = obj->getProperty("midi_notes").getArray()) {
                 for (int i = 0; i < notesArray->size(); ++i) {
@@ -383,8 +427,17 @@ inline Track deserializeTrack(const juce::var& var) {
         t.drummerComplexity = obj->hasProperty("drummer_complexity") ? static_cast<float>(obj->getProperty("drummer_complexity")) : 0.5f;
         t.inputChannel = obj->hasProperty("input_channel") ? static_cast<int>(obj->getProperty("input_channel")) : -1;
         t.inputDeviceId = obj->hasProperty("input_device_id") ? obj->getProperty("input_device_id").toString().toStdString() : "";
-        t.rowHeight = obj->hasProperty("row_height") ? static_cast<float>(obj->getProperty("row_height")) : 45.0f;
+        t.rowHeight = obj->hasProperty("row_height") ? static_cast<float>(obj->getProperty("row_height")) : Layout::kDefaultTrackH;
+        if (t.rowHeight == 45.0f) {
+            t.rowHeight = Layout::kDefaultTrackH;
+        }
         t.colorHex = obj->hasProperty("color_hex") ? obj->getProperty("color_hex").toString().toStdString() : "";
+        t.sfzPath = obj->hasProperty("sfz_path") ? obj->getProperty("sfz_path").toString().toStdString() : "";
+        t.isTimebaseMusical = obj->hasProperty("is_timebase_musical") ? static_cast<bool>(obj->getProperty("is_timebase_musical")) : true;
+        if (t.type != TrackType::Audio && !t.isTimebaseMusical) {
+            t.isTimebaseMusical = true;
+            juce::Logger::writeToLog("Load Note: Track '" + t.name + "' is non-audio but has linear timebase; clamped to musical.");
+        }
 
         if (auto* autoLanesArray = obj->getProperty("automation_lanes").getArray()) {
             for (int i = 0; i < autoLanesArray->size(); ++i) {

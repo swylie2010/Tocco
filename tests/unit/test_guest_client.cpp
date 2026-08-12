@@ -184,3 +184,292 @@ TEST_CASE("GuestServiceClient Sandbox Path Safety Enforcement", "[guest_client]"
 
     client.removeListener(&listener);
 }
+
+static bool compareVars(const juce::var& a, const juce::var& b) {
+    if (a.isObject() && b.isObject()) {
+        auto* objA = a.getDynamicObject();
+        auto* objB = b.getDynamicObject();
+        if (!objA || !objB) return objA == objB;
+        if (objA->getProperties().size() != objB->getProperties().size()) return false;
+        for (const auto& prop : objA->getProperties()) {
+            if (prop.name.toString() == "filePath") continue;
+            if (!objB->hasProperty(prop.name)) return false;
+            if (!compareVars(prop.value, objB->getProperty(prop.name))) return false;
+        }
+        return true;
+    }
+    if (a.isArray() && b.isArray()) {
+        auto* arrA = a.getArray();
+        auto* arrB = b.getArray();
+        if (!arrA || !arrB) return arrA == arrB;
+        if (arrA->size() != arrB->size()) return false;
+        for (int i = 0; i < arrA->size(); ++i) {
+            if (!compareVars(arrA->getReference(i), arrB->getReference(i))) return false;
+        }
+        return true;
+    }
+    if (a.isDouble() || b.isDouble()) {
+        return std::abs(static_cast<double>(a) - static_cast<double>(b)) < 1e-4;
+    }
+    return a.toString() == b.toString();
+}
+
+TEST_CASE("GuestServiceClient createSingingPayload serialization", "[guest_client][singing_payload]") {
+    std::cout << "[CHECKPOINT 1]" << std::endl;
+    ProjectState project;
+    project.bpm = 135.0;
+    project.keyRoot = "A";
+    project.keyScale = "minor";
+    
+    Track track{"trk_voc", "Lead Vocals", TrackType::Midi};
+    Region rgn{"rgn_voc", RegionType::Midi, "Vocals Region", 0.0, 8.0, "", {}};
+    
+    MidiNote n1{"n1", 69, 0.0, 1.0, 0.9f};
+    n1.lyric = "glo-";
+    MidiNote n2{"n2", 71, 1.0, 1.0, 0.8f};
+    n2.lyric = "-ri-";
+    MidiNote n3{"n3", 72, 2.0, 2.0, 0.85f};
+    n3.lyric = "-a";
+    MidiNote n4{"n4", 74, 4.0, 1.0, 0.8f};
+    n4.isMelisma = true;
+    
+    rgn.midiNotes.push_back(n1);
+    rgn.midiNotes.push_back(n2);
+    rgn.midiNotes.push_back(n3);
+    rgn.midiNotes.push_back(n4);
+    track.regions.push_back(rgn);
+    project.tracks.push_back(track);
+    
+    std::cout << "[CHECKPOINT 2]" << std::endl;
+    GuestServiceClient client(project);
+    juce::File audioFile("C:/Users/user/AntiEverything/Tocco/.generated/job_test.wav");
+    std::cout << "[CHECKPOINT 3]" << std::endl;
+    juce::var payload = client.createSingingPayload(project, "trk_voc", "rgn_voc", 0.0, 8.0, audioFile, 44100);
+    std::cout << "[CHECKPOINT 4]" << std::endl;
+    
+    auto* obj = payload.getDynamicObject();
+    std::cout << "[CHECKPOINT 4.1]" << std::endl;
+    REQUIRE(obj != nullptr);
+    std::cout << "[CHECKPOINT 4.2]" << std::endl;
+    REQUIRE(static_cast<int>(obj->getProperty("sample_rate")) == 44100);
+    REQUIRE(obj->getProperty("project_key").toString() == "A");
+    REQUIRE(obj->getProperty("project_scale").toString() == "minor");
+    REQUIRE(static_cast<double>(obj->getProperty("bpm")) == 135.0);
+    std::cout << "[CHECKPOINT 4.3]" << std::endl;
+    
+    auto* tempoMap = obj->getProperty("tempo_map").getArray();
+    std::cout << "[CHECKPOINT 4.4]" << std::endl;
+    REQUIRE(tempoMap != nullptr);
+    REQUIRE(tempoMap->size() == 1);
+    REQUIRE(static_cast<double>(tempoMap->getReference(0).getDynamicObject()->getProperty("bpm")) == 135.0);
+    std::cout << "[CHECKPOINT 4.5]" << std::endl;
+    
+    auto* notes = obj->getProperty("notes").getArray();
+    std::cout << "[CHECKPOINT 4.6]" << std::endl;
+    REQUIRE(notes != nullptr);
+    REQUIRE(notes->size() == 4);
+    std::cout << "[CHECKPOINT 4.7]" << std::endl;
+    
+    auto note1 = notes->getReference(0).getDynamicObject();
+    REQUIRE(static_cast<int>(note1->getProperty("pitch")) == 69);
+    REQUIRE(note1->getProperty("lyric").toString() == "glo-");
+    REQUIRE(note1->getProperty("syllabic").toString() == "begin");
+    std::cout << "[CHECKPOINT 4.8]" << std::endl;
+    
+    auto note2 = notes->getReference(1).getDynamicObject();
+    REQUIRE(static_cast<int>(note2->getProperty("pitch")) == 71);
+    REQUIRE(note2->getProperty("lyric").toString() == "-ri-");
+    REQUIRE(note2->getProperty("syllabic").toString() == "middle");
+    std::cout << "[CHECKPOINT 4.9]" << std::endl;
+    
+    auto note3 = notes->getReference(2).getDynamicObject();
+    REQUIRE(static_cast<int>(note3->getProperty("pitch")) == 72);
+    REQUIRE(note3->getProperty("lyric").toString() == "-a");
+    REQUIRE(note3->getProperty("syllabic").toString() == "end");
+    std::cout << "[CHECKPOINT 4.10]" << std::endl;
+    
+    auto note4 = notes->getReference(3).getDynamicObject();
+    REQUIRE(static_cast<int>(note4->getProperty("pitch")) == 74);
+    REQUIRE(static_cast<bool>(note4->getProperty("is_melisma")) == true);
+    std::cout << "[CHECKPOINT 4.11]" << std::endl;
+    
+    // Set up request object to compare with golden
+    auto* submitJobParams = new juce::DynamicObject();
+    submitJobParams->setProperty("job_id", "job_golden_example");
+    submitJobParams->setProperty("type", "singing_request");
+    submitJobParams->setProperty("spec_version", "1.1");
+    submitJobParams->setProperty("params", payload);
+    
+    auto* submitJobReq = new juce::DynamicObject();
+    submitJobReq->setProperty("jsonrpc", "2.0");
+    submitJobReq->setProperty("id", 42);
+    submitJobReq->setProperty("method", "submit_job");
+    submitJobReq->setProperty("params", juce::var(submitJobParams));
+    std::cout << "[CHECKPOINT 4.12]" << std::endl;
+    
+    juce::File fixtureFile = juce::File::getCurrentWorkingDirectory().getChildFile("tests").getChildFile("singing_request_golden.json");
+    if (!fixtureFile.existsAsFile()) {
+        fixtureFile = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory().getChildFile("tests").getChildFile("singing_request_golden.json");
+    }
+    std::cout << "[CHECKPOINT 4.13]" << std::endl;
+    REQUIRE(fixtureFile.existsAsFile());
+    
+    juce::var expectedPayload = juce::JSON::parse(fixtureFile);
+    std::cout << "[CHECKPOINT 4.14]" << std::endl;
+    REQUIRE(compareVars(juce::var(submitJobReq), expectedPayload));
+    std::cout << "[CHECKPOINT 4.15]" << std::endl;
+
+    SECTION("Non-zero region start beat") {
+        ProjectState p2;
+        p2.bpm = 120.0;
+        Track t2{"trk_voc", "Lead Vocals", TrackType::Midi};
+        Region r2{"rgn_voc", RegionType::Midi, "Vocals Region", 4.0, 8.0, "", {}};
+        MidiNote n{"n1", 60, 1.0, 2.0, 0.8f};
+        n.lyric = "test";
+        r2.midiNotes.push_back(n);
+        t2.regions.push_back(r2);
+        p2.tracks.push_back(t2);
+
+        GuestServiceClient c2(p2);
+        juce::File audioFile2("C:/test.wav");
+        juce::var payload2 = c2.createSingingPayload(p2, "trk_voc", "rgn_voc", 4.0, 8.0, audioFile2, 44100);
+        
+        auto* obj2 = payload2.getDynamicObject();
+        REQUIRE(obj2 != nullptr);
+        auto* notes2 = obj2->getProperty("notes").getArray();
+        REQUIRE(notes2 != nullptr);
+        REQUIRE(notes2->size() == 1);
+        auto noteVal = notes2->getReference(0).getDynamicObject();
+        // Assert start_beat is absolute (5.0 = region 4.0 + note 1.0)
+        REQUIRE(static_cast<double>(noteVal->getProperty("start_beat")) == 5.0);
+    }
+}
+
+TEST_CASE("GuestServiceClient job cancellation", "[guest_client]") {
+    ProjectState project;
+    juce::File currentDir = juce::File::getCurrentWorkingDirectory();
+    project.sandboxProjectRoot = currentDir.getFullPathName().toStdString();
+
+    GuestServiceClient client(project);
+    MockGuestListener listener;
+    client.addListener(&listener);
+
+    // Handshake
+    client.handleIncomingLine("{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {\"protocol_version\": \"1.1\", \"capabilities\": [\"sine_test\", \"singing_request\"], \"model_name\": \"test_stub\"}}");
+    runMessageLoop();
+
+    project.tracks.push_back(Track{"trk_1", "Synth Track", TrackType::Audio});
+    std::string jobId = client.submitJob("trk_1", 0.0, 4.0, 60);
+    REQUIRE(client.hasActiveJob());
+    REQUIRE(client.getActiveJobId() == jobId);
+
+    // Cancel job
+    bool ok = client.cancelJob(jobId);
+    REQUIRE(ok);
+    REQUIRE_FALSE(client.hasActiveJob());
+
+    // Simulate guest returning job_result with cancelled status
+    client.handleIncomingLine("{\"jsonrpc\": \"2.0\", \"method\": \"job_result\", \"params\": {\"job_id\": \"" + jobId + "\", \"status\": \"cancelled\", \"audio_file\": \"\", \"reason\": \"cancelled by user\"}}");
+    runMessageLoop();
+
+    // Verify it is treated as cancelled, not failed (failedCount should be 0, finishedCount should be 0)
+    REQUIRE(listener.failedCount == 0);
+    REQUIRE(listener.finishedCount == 0);
+}
+
+TEST_CASE("GuestServiceClient createSingingPayload track isolation and lyric propagation (T2 test 3 & 7)", "[guest_client][singing_payload]") {
+    ProjectState project;
+    project.bpm = 120.0;
+    project.keyRoot = "C";
+    project.keyScale = "major";
+
+    Track t1{"trk_1", "Melody 1", TrackType::Midi};
+    Region r1{"rgn_1", RegionType::Midi, "Region 1", 0.0, 4.0, "", {}};
+    MidiNote n1{"n1", 60, 0.0, 1.0, 0.8f};
+    n1.lyric = "wrong";
+    r1.midiNotes.push_back(n1);
+    t1.regions.push_back(r1);
+    project.tracks.push_back(t1);
+
+    Track t2{"trk_2", "Melody 2", TrackType::Midi};
+    Region r2{"rgn_2", RegionType::Midi, "Region 2", 0.0, 4.0, "", {}};
+    MidiNote n2{"n2", 64, 1.0, 2.0, 0.9f};
+    n2.lyric = "right";
+    r2.midiNotes.push_back(n2);
+    t2.regions.push_back(r2);
+    project.tracks.push_back(t2);
+
+    GuestServiceClient client(project);
+    juce::File audioFile("C:/temp/job_test_track_iso.wav");
+    juce::var payload = client.createSingingPayload(project, "trk_2", "rgn_2", 0.0, 4.0, audioFile, 44100);
+
+    auto* obj = payload.getDynamicObject();
+    REQUIRE(obj != nullptr);
+    auto* notesArr = obj->getProperty("notes").getArray();
+    REQUIRE(notesArr != nullptr);
+    
+    REQUIRE(notesArr->size() == 1);
+    auto noteVal = notesArr->getReference(0).getDynamicObject();
+    REQUIRE(static_cast<int>(noteVal->getProperty("pitch")) == 64);
+    REQUIRE(noteVal->getProperty("lyric").toString() == "right");
+}
+
+TEST_CASE("GuestServiceClient Milestone T5 double submit and thread safety checks", "[guest_client][T5]") {
+    ProjectState project;
+    juce::File currentDir = juce::File::getCurrentWorkingDirectory();
+    project.sandboxProjectRoot = currentDir.getFullPathName().toStdString();
+
+    GuestServiceClient client(project);
+
+    // Handshake
+    client.handleIncomingLine("{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {\"protocol_version\": \"1.0\", \"capabilities\": [\"sine_test\"], \"model_name\": \"test_stub\", \"voices\": [\"voice_a\"]}}");
+    runMessageLoop();
+
+    project.tracks.push_back(Track{"trk_1", "Synth Track", TrackType::Audio});
+
+    SECTION("Double submit via submitJob returns empty string when active job running") {
+        std::string job1 = client.submitJob("trk_1", 0.0, 4.0, 60);
+        REQUIRE_FALSE(job1.empty());
+        REQUIRE(client.hasActiveJob());
+
+        std::string job2 = client.submitJob("trk_1", 4.0, 4.0, 62);
+        REQUIRE(job2.empty());
+        REQUIRE(client.getActiveJobId() == job1);
+    }
+
+    SECTION("Thread-safe getModelVersion and getAvailableVoices") {
+        REQUIRE(client.getModelVersion() == "test_stub");
+        auto voices = client.getAvailableVoices();
+        REQUIRE(voices.size() == 1);
+        REQUIRE(voices[0] == "voice_a");
+    }
+
+    SECTION("Concurrent getModelVersion reads and writes across threads") {
+        std::atomic<bool> readOk{true};
+        std::atomic<int> writeCount{0};
+        const int kIterations = 500;
+
+        std::thread writer([&client, &writeCount, kIterations]() {
+            for (int i = 0; i < kIterations; ++i) {
+                client.handleIncomingLine("{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {\"protocol_version\": \"1.0\", \"model_name\": \"version_" + std::to_string(i) + "\"}}");
+                writeCount.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+
+        std::thread reader([&client, &readOk, kIterations]() {
+            for (int i = 0; i < kIterations; ++i) {
+                std::string ver = client.getModelVersion();
+                if (ver.empty()) {
+                    readOk.store(false, std::memory_order_relaxed);
+                }
+            }
+        });
+
+        writer.join();
+        reader.join();
+
+        REQUIRE(writeCount.load() == kIterations);
+        REQUIRE(readOk.load() == true);
+    }
+}
+

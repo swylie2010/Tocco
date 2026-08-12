@@ -17,7 +17,9 @@ public:
         Automation,
         Mixer,
         Undo,
-        Audio
+        Audio,
+        CountIn,
+        Help
     };
 
     static juce::Path getPathForIcon(IconType type) {
@@ -105,6 +107,20 @@ public:
                 p.startNewSubPath(12.0f, 4.0f); p.lineTo(12.0f, 20.0f);
                 p.startNewSubPath(16.0f, 8.0f); p.lineTo(16.0f, 16.0f);
                 p.startNewSubPath(20.0f, 10.5f); p.lineTo(20.0f, 13.5f);
+                break;
+            case CountIn:
+                p.addEllipse(5.0f, 5.0f, 14.0f, 14.0f);
+                p.startNewSubPath(12.0f, 2.0f); p.lineTo(12.0f, 5.0f);
+                p.startNewSubPath(10.0f, 2.0f); p.lineTo(14.0f, 2.0f);
+                p.startNewSubPath(12.0f, 12.0f); p.lineTo(12.0f, 8.0f);
+                p.startNewSubPath(12.0f, 12.0f); p.lineTo(15.0f, 12.0f);
+                break;
+            case Help:
+                p.addEllipse(3.0f, 3.0f, 18.0f, 18.0f);
+                p.startNewSubPath(9.0f, 9.0f);
+                p.cubicTo(9.0f, 6.5f, 15.0f, 6.5f, 15.0f, 9.0f);
+                p.cubicTo(15.0f, 11.0f, 12.0f, 12.0f, 12.0f, 14.0f);
+                p.startNewSubPath(12.0f, 16.5f); p.lineTo(12.0f, 17.0f);
                 break;
         }
         return p;

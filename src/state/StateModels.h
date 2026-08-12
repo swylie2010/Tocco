@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include "../ui/LayoutMetrics.h"
 
 namespace MusiqueBox {
 
@@ -35,6 +36,8 @@ struct MidiNote {
     double lengthBeats{1.0};
     float velocity{0.8f}; // 0.0f to 1.0f
     double pitchOffsetCents{0.0}; // per-note pitch offset in cents (additive)
+    std::string lyric; // UTF-8 syllable text (default empty)
+    bool isMelisma{false}; // Melisma / continuation flag (default false)
 };
 
 struct MidiControllerEvent {
@@ -84,6 +87,12 @@ struct Region {
     double loopLengthBeats{0.0};
     std::vector<MidiControllerEvent> controllerEvents;
     std::string lyrics;
+    bool isGenerated{false};
+    std::string voiceId;
+    std::string modelVersion;
+    std::string singingRequestPayload;
+    std::string sourceMidiTrackId;
+    std::string sourceMidiRegionId;
 };
 
 enum class TrackType {
@@ -123,11 +132,17 @@ struct Track {
     // Row height in pixels for the timeline display (Phase 6 polish). Default
     // matches the fixed 45px row spacing every project used before this field
     // existed, so old saves render identically until a user resizes a row.
-    float rowHeight{45.0f};
+    float rowHeight{Layout::kDefaultTrackH};
 
     // Track color as a hex string ("#rrggbb"), empty means "use the default
     // palette color for this track's type" (Phase 6 polish).
     std::string colorHex;
+
+    // SFZ instrument path for sampled waveshapes (Milestone V3).
+    std::string sfzPath;
+
+    // Timebase setting (Milestone T1 - Timebases)
+    bool isTimebaseMusical{true};
 };
 
 struct ProjectState {

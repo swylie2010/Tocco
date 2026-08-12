@@ -9,12 +9,13 @@ namespace MusiqueBox {
 UndoStack::UndoStack(size_t maxDepth) : mMaxDepth(maxDepth) {}
 
 bool UndoStack::executeCommand(std::unique_ptr<Command> cmd, ProjectState& project, std::string* outCreatedId) {
-    mLastErrorMsg.clear();
+    mLastResultMessage.clear();
     if (!cmd) {
         mLastErrorMsg = "Command object is null.";
         return false;
     }
     if (cmd->execute(project)) {
+        mLastResultMessage = cmd->getResultMessage();
         if (outCreatedId) {
             *outCreatedId = cmd->getCreatedId();
         }
@@ -44,12 +45,13 @@ bool UndoStack::executeCommand(std::unique_ptr<Command> cmd, ProjectState& proje
 }
 
 bool UndoStack::executeDirect(std::unique_ptr<Command> cmd, ProjectState& project, std::string* outCreatedId) {
-    mLastErrorMsg.clear();
+    mLastResultMessage.clear();
     if (!cmd) {
         mLastErrorMsg = "Command object is null.";
         return false;
     }
     if (cmd->execute(project)) {
+        mLastResultMessage = cmd->getResultMessage();
         if (outCreatedId) {
             *outCreatedId = cmd->getCreatedId();
         }

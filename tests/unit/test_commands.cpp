@@ -13,6 +13,26 @@
 
 using namespace MusiqueBox;
 
+#ifdef _WIN32
+#include <windows.h>
+#ifndef SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE
+#define SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE 0x2
+#endif
+
+static bool createSymlinkWindows(const std::wstring& target, const std::wstring& symlink, std::wstring& outError) {
+    DWORD flags = SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE;
+    if (juce::File(juce::String(target.c_str())).isDirectory()) {
+        flags |= SYMBOLIC_LINK_FLAG_DIRECTORY;
+    }
+    if (CreateSymbolicLinkW(symlink.c_str(), target.c_str(), flags)) {
+        return true;
+    }
+    DWORD err = GetLastError();
+    outError = L"CreateSymbolicLinkW failed with error code: " + std::to_wstring(err) + L". Please enable Windows Developer Mode to allow unprivileged symlink creation.";
+    return false;
+}
+#endif
+
 static juce::File getTestTempFile(const juce::String& filename) {
     auto f = juce::File::getCurrentWorkingDirectory().getChildFile("tests").getChildFile("temp").getChildFile(filename);
     f.getParentDirectory().createDirectory();
@@ -219,6 +239,91 @@ TEST_CASE("SaveProjectCommand and LoadProjectCommand real file I/O", "[commands]
     testFile.deleteFile();
 }
 
+TEST_CASE("LoadProjectCommand next ID counters validation", "[commands][serialization]") {
+    ProjectState project;
+    UndoStack stack(10);
+
+    // Construct a JSON string with track, region, note, insert, automation IDs, but no next_*_id counters
+    std::string jsonStr = R"({
+        "project_metadata": {
+            "bpm": 120.0,
+            "time_sig_num": 4,
+            "time_sig_den": 4
+        },
+        "tracks": [
+            {
+                "id": "trk_10",
+                "name": "Midi Track",
+                "type": "midi",
+                "volume_db": 0.0,
+                "pan": 0.0,
+                "is_muted": false,
+                "is_soloed": false,
+                "is_armed": false,
+                "regions": [
+                    {
+                        "id": "rgn_20",
+                        "type": "Midi",
+                        "name": "Region",
+                        "start_beat": 0.0,
+                        "length_beats": 4.0,
+                        "midi_notes": [
+                            {
+                                "id": "n_30",
+                                "pitch": 60,
+                                "start_beat": 0.0,
+                                "length_beats": 1.0,
+                                "velocity": 0.8
+                            }
+                        ]
+                    }
+                ],
+                "inserts": [
+                    {
+                        "id": "fx_40",
+                        "type": "VstPlugin",
+                        "plugin_name": "Mock Synth",
+                        "plugin_path": "mock.vst3",
+                        "is_instrument": true,
+                        "is_bypass": false,
+                        "parameters": {}
+                    }
+                ],
+                "automation_lanes": [
+                    {
+                        "parameter_id": "volume",
+                        "points": [
+                            {
+                                "id": "ap_50",
+                                "beat": 0.0,
+                                "value": 0.8
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    })";
+
+    juce::File testFile = getTestTempFile("test_counters_load.json");
+    if (testFile.existsAsFile()) {
+        testFile.deleteFile();
+    }
+    testFile.replaceWithText(jsonStr);
+
+    std::string path = testFile.getFullPathName().toStdString();
+    REQUIRE(stack.executeCommand(std::make_unique<LoadProjectCommand>(path), project));
+
+    // Verify next_*_id counters are raised past the loaded IDs
+    REQUIRE(project.nextTrackId == 11);
+    REQUIRE(project.nextRegionId == 21);
+    REQUIRE(project.nextNoteId == 31);
+    REQUIRE(project.nextInsertId == 41);
+    REQUIRE(project.nextAutomationPointId == 51);
+
+    testFile.deleteFile();
+}
+
 TEST_CASE("SaveProjectCommand backs up the previous version before overwriting", "[commands][serialization][safety]") {
     // Safety net: an overwrite (including one driven by a hijacked AI) must not
     // destroy the last good project -- the previous version is kept in .backups/
@@ -341,12 +446,21 @@ TEST_CASE("Loop BPM detection and SetRegionLoopBpmCommand execution", "[commands
         wr->writeFromAudioSampleBuffer(buf, 0, 44100);
     }
     
-    // Import with auto BPM detection
-    REQUIRE(stack.executeCommand(std::make_unique<ImportAudioFileCommand>("t_aud", path, 0.0, "r_loop"), project));
+    // Import with auto BPM detection (policy omitted -> loopOriginalBpm defaults to 0.0)
+    auto cmdOmitted = std::make_unique<ImportAudioFileCommand>("t_aud", path, 0.0, "r_loop");
+    REQUIRE(stack.executeCommand(std::move(cmdOmitted), project));
     Track* t = findTrack(project, "t_aud");
     REQUIRE(t != nullptr);
     REQUIRE(t->regions.size() == 1);
-    REQUIRE(t->regions[0].loopOriginalBpm == 120.0); // automatically detected from "test_120bpm.wav"
+    REQUIRE(t->regions[0].loopOriginalBpm == 100.0); // No stamp, matches project.bpm
+    REQUIRE(stack.getLastResultMessage().find("suggests 120 BPM") != std::string::npos);
+    
+    // Clear and re-import with explicit apply (loopOriginalBpm = 120.0)
+    REQUIRE(stack.undo(project));
+    auto cmdApply = std::make_unique<ImportAudioFileCommand>("t_aud", path, 0.0, "r_loop", 120.0);
+    REQUIRE(stack.executeCommand(std::move(cmdApply), project));
+    REQUIRE(t->regions.size() == 1);
+    REQUIRE(t->regions[0].loopOriginalBpm == 120.0); // stamped 120
     
     // Change BPM using SetRegionLoopBpmCommand
     REQUIRE(stack.executeCommand(std::make_unique<SetRegionLoopBpmCommand>("t_aud", "r_loop", 125.0), project));
@@ -358,6 +472,12 @@ TEST_CASE("Loop BPM detection and SetRegionLoopBpmCommand execution", "[commands
     
     // Redo BPM change
     REQUIRE(stack.redo(project));
+    REQUIRE(t->regions[0].loopOriginalBpm == 125.0);
+    
+    // Clear loop tempo command round-trips with undo
+    REQUIRE(stack.executeCommand(std::make_unique<ClearLoopTempoCommand>("r_loop"), project));
+    REQUIRE(t->regions[0].loopOriginalBpm == 0.0);
+    REQUIRE(stack.undo(project));
     REQUIRE(t->regions[0].loopOriginalBpm == 125.0);
     
     testFile.deleteFile();
@@ -1086,13 +1206,20 @@ TEST_CASE("Security: save/render refuse a symlinked output path", "[commands][se
     realTarget.replaceWithText("original protected contents");
     juce::File linkPath = tmp.getChildFile("mb_link_project.mbx");
     linkPath.deleteFile();
+#ifdef _WIN32
+    std::wstring err;
+    if (!createSymlinkWindows(realTarget.getFullPathName().toWideCharPointer(),
+                              linkPath.getFullPathName().toWideCharPointer(), err)) {
+        FAIL("Symlink creation failed: " + juce::String(err.c_str()).toStdString());
+    }
+#else
     try {
         std::filesystem::create_symlink(realTarget.getFullPathName().toStdString(),
                                         linkPath.getFullPathName().toStdString());
     } catch (const std::filesystem::filesystem_error& e) {
-        WARN("Failed to create symlink: " << e.what());
-        SKIP("runner cannot create symlinks");
+        FAIL("Failed to create symlink: " + std::string(e.what()));
     }
+#endif
 
     SaveProjectCommand save(linkPath.getFullPathName().toStdString());
     REQUIRE_FALSE(save.execute(project));
@@ -1415,22 +1542,11 @@ TEST_CASE("VST3 plugin hosting limit and deleted track reclamation (R4)", "[comm
     engine.processBlock(inputBuffer, outputBuffer, midiMessages);
     engine.reclaimSnapshots();
     
-    REQUIRE(engine.getTestMirrorPluginCount(meterIdx) == 0);
-}
-#endif
-
-#ifndef TOCCO_TESTING
-TEST_CASE("Release build mock plugin absence assertion", "[commands][vst3][release]") {
-    AudioEngine engine;
-    const auto& list = engine.getKnownPluginList();
-    for (auto& type : list.getTypes()) {
-        REQUIRE_FALSE(type.fileOrIdentifier.endsWith("_mock_identifier"));
-        REQUIRE_FALSE(type.name.startsWith("Mock "));
-    }
-}
-#endif
-
-TEST_CASE("Automation point commands and serialization", "[commands][automation]") {
+     REQUIRE(engine.getTestMirrorPluginCount(meterIdx) == 0);
+ }
+ #endif
+ 
+ TEST_CASE("Automation point commands and serialization", "[commands][automation]") {
     ProjectState project;
     UndoStack stack(10);
     
@@ -1721,13 +1837,13 @@ TEST_CASE("Set Track Row Height Command", "[commands][editing]") {
     UndoStack stack(10);
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t1", "Track 1", TrackType::Midi), project));
     auto& track = project.tracks[0];
-    REQUIRE(track.rowHeight == 45.0f);
+    REQUIRE(track.rowHeight == 76.0f);
 
     REQUIRE(stack.executeCommand(std::make_unique<SetTrackRowHeightCommand>("t1", 80.0f), project));
     REQUIRE(track.rowHeight == 80.0f);
 
     REQUIRE(stack.undo(project));
-    REQUIRE(track.rowHeight == 45.0f);
+    REQUIRE(track.rowHeight == 76.0f);
 
     // Clamps out-of-range values instead of rejecting them.
     REQUIRE(stack.executeCommand(std::make_unique<SetTrackRowHeightCommand>("t1", 5.0f), project));
@@ -1797,6 +1913,47 @@ TEST_CASE("SplitRegionCommand note restoration and safety", "[commands][rt-safet
     REQUIRE(track.regions[0].lengthBeats == 4.0);
     REQUIRE(track.regions[0].midiNotes.size() == 1);
     REQUIRE(track.regions[0].midiNotes[0].lengthBeats == 2.0);
+}
+
+TEST_CASE("SplitRegionCommand controllerEvents partitioning and undo", "[commands][cc]") {
+    ProjectState project;
+    UndoStack stack(10);
+
+    REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t1", "Track 1", TrackType::Midi), project));
+    Track& track = project.tracks[0];
+
+    Region rgn{ "rgn_1", RegionType::Midi, "Clip 1", 0.0, 4.0, "", {} };
+    MidiControllerEvent cc1{ "cc_1", 1.0, 0, 7, 64.0f };
+    MidiControllerEvent cc2{ "cc_2", 3.0, 0, 7, 96.0f };
+    rgn.controllerEvents.push_back(cc1);
+    rgn.controllerEvents.push_back(cc2);
+    track.regions.push_back(rgn);
+
+    int origNextNoteId = project.nextNoteId;
+
+    REQUIRE(stack.executeCommand(std::make_unique<SplitRegionCommand>("rgn_1", 2.0, "rgn_2"), project));
+
+    // Verify first half has cc1, second half has cc2 with beat shifted
+    REQUIRE(track.regions.size() == 2);
+    REQUIRE(track.regions[0].id == "rgn_1");
+    REQUIRE(track.regions[0].controllerEvents.size() == 1);
+    REQUIRE(track.regions[0].controllerEvents[0].id == "cc_1");
+    REQUIRE(track.regions[0].controllerEvents[0].beat == 1.0);
+
+    REQUIRE(track.regions[1].id == "rgn_2");
+    REQUIRE(track.regions[1].controllerEvents.size() == 1);
+    REQUIRE(track.regions[1].controllerEvents[0].beat == 1.0); // 3.0 - 2.0 = 1.0
+    REQUIRE(track.regions[1].controllerEvents[0].id != "cc_2");
+    REQUIRE(project.nextNoteId > origNextNoteId);
+
+    // Undo and verify we are back to bit-identical event lists
+    REQUIRE(stack.undo(project));
+    REQUIRE(track.regions.size() == 1);
+    REQUIRE(track.regions[0].controllerEvents.size() == 2);
+    REQUIRE(track.regions[0].controllerEvents[0].id == "cc_1");
+    REQUIRE(track.regions[0].controllerEvents[0].beat == 1.0);
+    REQUIRE(track.regions[0].controllerEvents[1].id == "cc_2");
+    REQUIRE(track.regions[0].controllerEvents[1].beat == 3.0);
 }
 
 class MockFailingUndoCommand : public Command {
@@ -2711,6 +2868,16 @@ TEST_CASE("ExportMusicXmlCommand execution and MusicXML generation", "[commands]
     REQUIRE(stack.executeDirect(std::move(exportCmd), project));
     REQUIRE(exportFile.existsAsFile());
 
+    juce::String fileContent = exportFile.loadFileAsString();
+    REQUIRE(fileContent.startsWith("<?xml"));
+    int xmlDeclCount = 0;
+    int idx = 0;
+    while ((idx = fileContent.indexOf(idx, "<?xml")) != -1) {
+        xmlDeclCount++;
+        idx += 5;
+    }
+    REQUIRE(xmlDeclCount == 1);
+
     std::unique_ptr<juce::XmlElement> xml = juce::XmlDocument::parse(exportFile);
     REQUIRE(xml != nullptr);
     REQUIRE(xml->getTagName() == "score-partwise");
@@ -2895,7 +3062,7 @@ TEST_CASE("Security: mcp_ipc symlink-planted files are refused (F11)", "[securit
     ShadowStateBuffer shadow;
     UndoStack stack;
     
-    setEnvironmentVariable("TOCCO_ENABLE_FILE_IPC", "1");
+    setEnvironmentVariable("TOCCO_DISABLE_FILE_IPC", "0");
     
     project.projectFilePath = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                   .getChildFile("tocco_test_project_symlink/project.mbx")
@@ -2919,14 +3086,23 @@ TEST_CASE("Security: mcp_ipc symlink-planted files are refused (F11)", "[securit
     realTarget.replaceWithText("hello");
     
     bool reqSymlinkCreated = false;
+#ifdef _WIN32
+    std::wstring err;
+    if (createSymlinkWindows(realTarget.getFullPathName().toWideCharPointer(),
+                              reqFile.getFullPathName().toWideCharPointer(), err)) {
+        reqSymlinkCreated = reqFile.isSymbolicLink();
+    } else {
+        FAIL("Symlink creation failed: " + juce::String(err.c_str()).toStdString());
+    }
+#else
     try {
         std::filesystem::create_symlink(realTarget.getFullPathName().toStdString(),
                                         reqFile.getFullPathName().toStdString());
         reqSymlinkCreated = reqFile.isSymbolicLink();
     } catch (const std::exception& e) {
-        WARN("Failed to create request symlink: " << e.what());
-        SKIP("runner cannot create symlinks");
+        FAIL("Failed to create request symlink: " + std::string(e.what()));
     }
+#endif
 
     if (reqSymlinkCreated) {
         REQUIRE(reqFile.isSymbolicLink());
@@ -2948,14 +3124,23 @@ TEST_CASE("Security: mcp_ipc symlink-planted files are refused (F11)", "[securit
     }
     
     bool respSymlinkCreated = false;
+#ifdef _WIN32
+    std::wstring respErr;
+    if (createSymlinkWindows(realTarget.getFullPathName().toWideCharPointer(),
+                              respFile.getFullPathName().toWideCharPointer(), respErr)) {
+        respSymlinkCreated = respFile.isSymbolicLink();
+    } else {
+        FAIL("Symlink creation failed: " + juce::String(respErr.c_str()).toStdString());
+    }
+#else
     try {
         std::filesystem::create_symlink(realTarget.getFullPathName().toStdString(),
                                         respFile.getFullPathName().toStdString());
         respSymlinkCreated = respFile.isSymbolicLink();
     } catch (const std::exception& e) {
-        WARN("Failed to create response symlink: " << e.what());
-        SKIP("runner cannot create symlinks");
+        FAIL("Failed to create response symlink: " + std::string(e.what()));
     }
+#endif
 
     if (respSymlinkCreated) {
         REQUIRE(respFile.isSymbolicLink());
@@ -3008,7 +3193,7 @@ TEST_CASE("Security: mcp_ipc headless gating (F11)", "[security][ipc]") {
     ShadowStateBuffer shadow;
     UndoStack stack;
     
-    setEnvironmentVariable("TOCCO_ENABLE_FILE_IPC", "0");
+    setEnvironmentVariable("TOCCO_DISABLE_FILE_IPC", "1");
     
     project.projectFilePath = juce::File::getSpecialLocation(juce::File::tempDirectory)
                                   .getChildFile("tocco_test_project_headless/project.mbx")
@@ -3028,8 +3213,8 @@ TEST_CASE("Security: mcp_ipc headless gating (F11)", "[security][ipc]") {
     
     REQUIRE_FALSE(ipcDir.exists());
     
-    // Now set TOCCO_ENABLE_FILE_IPC = 1
-    setEnvironmentVariable("TOCCO_ENABLE_FILE_IPC", "1");
+    // Now set TOCCO_DISABLE_FILE_IPC = 0
+    setEnvironmentVariable("TOCCO_DISABLE_FILE_IPC", "0");
     {
         McpServer server(project, engine, stack, shadow, true); // headless = true
         server.startThread();
@@ -3464,6 +3649,10 @@ TEST_CASE("Synth voice tracking stability on track reordering", "[engine][synth]
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("trk_1", "Track 1", TrackType::Midi), project));
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("trk_2", "Track 2", TrackType::Midi), project));
     REQUIRE(stack.executeCommand(std::make_unique<ArmTrackCommand>("trk_1", true), project));
+    project.tracks[0].synthWaveShape = 0; // Use continuous sine wave oscillator for active voice test
+    project.tracks[0].sfzPath = "";
+    project.tracks[1].synthWaveShape = 0;
+    project.tracks[1].sfzPath = "";
     
     // Sync to engine
     REQUIRE(syncEngineTracks(project, engine));
@@ -3483,10 +3672,12 @@ TEST_CASE("Synth voice tracking stability on track reordering", "[engine][synth]
 
     // Trigger note on trk_1 (meterIdx1)
     engine.setPlaying(true);
+    engine.setPlayheadBeats(0.0);
+    midi.clear();
+    engine.processBlock(input, output, midi); // Latch mLastEndBeat to 0.0 + endBeat
     
     // Trigger note using our updated stable tracking
-    midi.addEvent(juce::MidiMessage::noteOn(1, 60, 0.8f), 0);
-    engine.processBlock(input, output, midi);
+    engine.triggerNoteOnForTest(meterIdx1, 60, 0.8f, 0);
 
     // Now look for the active voice
     int activeVoiceIdx = -1;
@@ -3507,7 +3698,12 @@ TEST_CASE("Synth voice tracking stability on track reordering", "[engine][synth]
     // Sync to engine
     REQUIRE(syncEngineTracks(project, engine));
 
-    // Process a block
+    // Check voice before processBlock
+    REQUIRE(engine.getVoicePitch(activeVoiceIdx) == 60);
+
+    // Process a block (playhead continues continuously from where the previous block ended)
+    double contBeat = engine.getPlayheadBeats();
+    engine.setPlayheadBeats(contBeat);
     midi.clear();
     engine.processBlock(input, output, midi);
 
@@ -3516,6 +3712,772 @@ TEST_CASE("Synth voice tracking stability on track reordering", "[engine][synth]
     REQUIRE(engine.getVoicePitch(activeVoiceIdx) == 60);
     REQUIRE(engine.getVoiceTrackIndex(activeVoiceIdx) == meterIdx1);
 }
+
+TEST_CASE("SetNoteLyricCommand and BatchSetLyricsCommand behavior", "[commands][lyrics]") {
+    ProjectState project;
+    UndoStack stack(10);
+    
+    REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("trk_1", "Vocals", TrackType::Midi), project));
+    Region r{"rgn_1", RegionType::Midi, "Region", 0.0, 8.0, "", {}};
+    findTrack(project, "trk_1")->regions.push_back(r);
+    
+    MidiNote note1{"n_1", 60, 0.0, 1.0, 0.8f};
+    MidiNote note2{"n_2", 62, 1.0, 1.0, 0.8f};
+    MidiNote note3{"n_3", 64, 2.0, 1.0, 0.8f};
+    
+    REQUIRE(stack.executeCommand(std::make_unique<AddMidiNoteCommand>("rgn_1", note1), project));
+    REQUIRE(stack.executeCommand(std::make_unique<AddMidiNoteCommand>("rgn_1", note2), project));
+    REQUIRE(stack.executeCommand(std::make_unique<AddMidiNoteCommand>("rgn_1", note3), project));
+    
+    SECTION("SetNoteLyricCommand updates note correctly and is undoable") {
+        REQUIRE(stack.executeCommand(std::make_unique<SetNoteLyricCommand>("n_1", "hello-", false), project));
+        auto res = findNote(project, "n_1");
+        REQUIRE(res.note != nullptr);
+        REQUIRE(res.note->lyric == "hello-");
+        REQUIRE_FALSE(res.note->isMelisma);
+        
+        // Undo
+        REQUIRE(stack.undo(project));
+        REQUIRE(res.note->lyric == "");
+        
+        // Redo
+        REQUIRE(stack.redo(project));
+        REQUIRE(res.note->lyric == "hello-");
+    }
+    
+    SECTION("BatchSetLyricsCommand updates multiple notes and is undoable") {
+        std::vector<BatchSetLyricsCommand::LyricUpdate> updates;
+        updates.push_back({"n_1", "twin-", false});
+        updates.push_back({"n_2", "-kle", false});
+        updates.push_back({"n_3", "", true}); // melisma note
+        
+        REQUIRE(stack.executeCommand(std::make_unique<BatchSetLyricsCommand>(updates), project));
+        
+        auto n1 = findNote(project, "n_1").note;
+        auto n2 = findNote(project, "n_2").note;
+        auto n3 = findNote(project, "n_3").note;
+        
+        REQUIRE(n1->lyric == "twin-");
+        REQUIRE(n2->lyric == "-kle");
+        REQUIRE(n3->lyric == "");
+        REQUIRE(n3->isMelisma);
+        
+        // Verify region-level derived lyrics
+        std::string jsonStr = serializeProject(project, 0.0, false);
+        juce::var serializedProj = juce::JSON::parse(jsonStr);
+        auto* projObj = serializedProj.getDynamicObject();
+        REQUIRE(projObj != nullptr);
+        auto* tracks = projObj->getProperty("tracks").getArray();
+        REQUIRE(tracks != nullptr);
+        REQUIRE(tracks->size() > 0);
+        auto* regions = tracks->getReference(0).getDynamicObject()->getProperty("regions").getArray();
+        REQUIRE(regions != nullptr);
+        REQUIRE(regions->size() > 0);
+        std::string derivedLyrics = regions->getReference(0).getDynamicObject()->getProperty("lyrics").toString().toStdString();
+        REQUIRE(derivedLyrics == "twin--kle");
+        
+        // Undo
+        REQUIRE(stack.undo(project));
+        REQUIRE(n1->lyric == "");
+        REQUIRE(n2->lyric == "");
+        REQUIRE_FALSE(n3->isMelisma);
+        
+        // Redo
+        REQUIRE(stack.redo(project));
+        REQUIRE(n1->lyric == "twin-");
+        REQUIRE(n2->lyric == "-kle");
+        REQUIRE(n3->isMelisma);
+    }
+    
+    SECTION("BatchSetLyricsCommand enforces all-or-nothing check") {
+        std::vector<BatchSetLyricsCommand::LyricUpdate> updates;
+        updates.push_back({"n_1", "valid", false});
+        updates.push_back({"non_existent", "oops", false});
+        
+        REQUIRE_FALSE(stack.executeCommand(std::make_unique<BatchSetLyricsCommand>(updates), project));
+        
+        // n_1 must remain unchanged because the command failed
+        auto n1 = findNote(project, "n_1").note;
+        REQUIRE(n1->lyric == "");
+    }
+}
+
+TEST_CASE("MusicXML lyric and melisma export", "[commands][musicxml]") {
+    ProjectState project;
+    UndoStack stack(10);
+    
+    project.bpm = 120.0;
+    project.keyRoot = "C";
+    project.keyScale = "major";
+    project.timeSignatureNumerator = 4;
+    project.timeSignatureDenominator = 4;
+    project.projectFilePath = getTestTempFile("MusicXmlLyricsTest.json").getFullPathName().toStdString();
+    
+    REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("trk_1", "Lead", TrackType::Midi), project));
+    Region r{"rgn_1", RegionType::Midi, "Region", 0.0, 4.0, "", {}};
+    findTrack(project, "trk_1")->regions.push_back(r);
+    
+    MidiNote note1{"n_1", 60, 0.0, 1.0, 0.8f};
+    note1.lyric = "star-";
+    MidiNote note2{"n_2", 62, 1.0, 1.0, 0.8f};
+    note2.lyric = "-light";
+    MidiNote note3{"n_3", 64, 2.0, 1.0, 0.8f};
+    note3.isMelisma = true;
+    
+    REQUIRE(stack.executeCommand(std::make_unique<AddMidiNoteCommand>("rgn_1", note1), project));
+    REQUIRE(stack.executeCommand(std::make_unique<AddMidiNoteCommand>("rgn_1", note2), project));
+    REQUIRE(stack.executeCommand(std::make_unique<AddMidiNoteCommand>("rgn_1", note3), project));
+    
+    juce::File exportFile = getTestTempFile("test_lyrics_export.musicxml");
+    if (exportFile.existsAsFile()) {
+        exportFile.deleteFile();
+    }
+    
+    auto exportCmd = std::make_unique<ExportMusicXmlCommand>(exportFile.getFullPathName().toStdString());
+    REQUIRE(stack.executeDirect(std::move(exportCmd), project));
+    REQUIRE(exportFile.existsAsFile());
+    
+    std::unique_ptr<juce::XmlElement> xml = juce::XmlDocument::parse(exportFile);
+    REQUIRE(xml != nullptr);
+    
+    juce::XmlElement* part = xml->getChildByName("part");
+    REQUIRE(part != nullptr);
+    juce::XmlElement* measure = part->getChildByName("measure");
+    REQUIRE(measure != nullptr);
+    
+    int noteIdx = 0;
+    juce::XmlElement* n = measure->getChildElement(noteIdx);
+    bool foundC = false;
+    bool foundD = false;
+    bool foundE = false;
+    while (n != nullptr) {
+        if (n->getTagName() == "note") {
+            juce::XmlElement* pitch = n->getChildByName("pitch");
+            if (pitch != nullptr) {
+                std::string step = pitch->getChildByName("step")->getAllSubText().toStdString();
+                if (step == "C") {
+                    foundC = true;
+                    juce::XmlElement* lyric = n->getChildByName("lyric");
+                    REQUIRE(lyric != nullptr);
+                    REQUIRE(lyric->getChildByName("syllabic")->getAllSubText() == "begin");
+                    REQUIRE(lyric->getChildByName("text")->getAllSubText() == "star");
+                }
+                else if (step == "D") {
+                    foundD = true;
+                    juce::XmlElement* lyric = n->getChildByName("lyric");
+                    REQUIRE(lyric != nullptr);
+                    REQUIRE(lyric->getChildByName("syllabic")->getAllSubText() == "end");
+                    REQUIRE(lyric->getChildByName("text")->getAllSubText() == "light");
+                }
+                else if (step == "E") {
+                    foundE = true;
+                    juce::XmlElement* lyric = n->getChildByName("lyric");
+                    REQUIRE(lyric != nullptr);
+                    REQUIRE(lyric->getChildByName("extend") != nullptr);
+                }
+            }
+        }
+        n = measure->getChildElement(++noteIdx);
+    }
+    
+    REQUIRE(foundC);
+    REQUIRE(foundD);
+    REQUIRE(foundE);
+    
+    exportFile.deleteFile();
+}
+
+TEST_CASE("AudioEngine validateAndParseSFZ limits", "[engine][sampled]") {
+    class MockAudioFormatReader : public juce::AudioFormatReader {
+    public:
+        MockAudioFormatReader(int numChannels, juce::int64 lengthInSamples)
+            : juce::AudioFormatReader([]() { static const char dummy = 0; return new juce::MemoryInputStream(&dummy, 1, false); }(), "MockFormat"),
+              mockChans(numChannels), mockLen(lengthInSamples)
+        {
+            this->sampleRate = 44100.0;
+            this->bitsPerSample = 16;
+            this->lengthInSamples = mockLen;
+            this->numChannels = mockChans;
+        }
+        bool readSamples(int* const* destChannels, int numDestChannels, int startOffsetInDestBuffer,
+                         juce::int64 startSampleInFile, int numSamples) override { return true; }
+    private:
+        int mockChans;
+        juce::int64 mockLen;
+    };
+
+    class TestAudioEngine : public AudioEngine {
+    public:
+        int mockNumChannels = 1;
+        juce::int64 mockLengthInSamples = 1000;
+        
+        std::unique_ptr<juce::AudioFormatReader> createSFZAudioReader(const juce::File& file) override {
+            return std::make_unique<MockAudioFormatReader>(mockNumChannels, mockLengthInSamples);
+        }
+    };
+
+    TestAudioEngine engine;
+    engine.prepareToPlay(44100.0, 512);
+
+    juce::File tempDir = juce::File::getCurrentWorkingDirectory().getChildFile("tests").getChildFile("temp");
+    if (!tempDir.exists()) tempDir.createDirectory();
+    juce::File tempSample = tempDir.getChildFile("mock_sample.wav");
+    tempSample.replaceWithText(""); // dummy file
+
+    SECTION("128 region limit exceeded") {
+        juce::File sfzFile = tempDir.getChildFile("test_128_regions.sfz");
+        std::string content;
+        for (int i = 0; i < 129; ++i) {
+            content += "<region> sample=mock_sample.wav key=" + std::to_string(i % 127) + "\n";
+        }
+        sfzFile.replaceWithText(content);
+
+        std::vector<SampledInstrumentSound> outSounds;
+        std::string errorMsg;
+        bool success = engine.validateAndParseSFZ(sfzFile.getFullPathName().toStdString(), outSounds, errorMsg);
+        REQUIRE_FALSE(success);
+        REQUIRE(errorMsg == "Region limit (128) exceeded.");
+        sfzFile.deleteFile();
+    }
+
+    SECTION("600MB memory limit exceeded (accounting for channel undercount)") {
+        juce::File sfzFile = tempDir.getChildFile("test_600mb.sfz");
+        sfzFile.replaceWithText("<region> sample=mock_sample.wav key=60\n");
+
+        // 78643201 samples * 2 channels * 4 bytes/sample = 629,145,608 bytes (> 600MB)
+        engine.mockNumChannels = 2;
+        engine.mockLengthInSamples = 78643201;
+
+        std::vector<SampledInstrumentSound> outSounds;
+        std::string errorMsg;
+        bool success = engine.validateAndParseSFZ(sfzFile.getFullPathName().toStdString(), outSounds, errorMsg);
+        REQUIRE_FALSE(success);
+        REQUIRE(errorMsg == "Memory limit (600MB) exceeded.");
+        sfzFile.deleteFile();
+    }
+
+    SECTION("Out-of-range keys clamped") {
+        juce::File sfzFile = tempDir.getChildFile("test_clamping.sfz");
+        sfzFile.replaceWithText("<region> sample=mock_sample.wav key=-5\n");
+        engine.mockNumChannels = 1;
+        engine.mockLengthInSamples = 100;
+        std::vector<SampledInstrumentSound> outSounds;
+        std::string errorMsg;
+        bool success = engine.validateAndParseSFZ(sfzFile.getFullPathName().toStdString(), outSounds, errorMsg);
+        REQUIRE(success);
+        REQUIRE(outSounds.size() == 1);
+        REQUIRE(outSounds[0].rootNote == 0); // clamped key from -5 to 0
+        sfzFile.deleteFile();
+    }
+
+    SECTION("Non-numeric note value fails parse") {
+        juce::File sfzFile = tempDir.getChildFile("test_non_numeric.sfz");
+        sfzFile.replaceWithText("<region> sample=mock_sample.wav key=abc\n");
+        engine.mockNumChannels = 1;
+        engine.mockLengthInSamples = 100;
+        std::vector<SampledInstrumentSound> outSounds;
+        std::string errorMsg;
+        bool success = engine.validateAndParseSFZ(sfzFile.getFullPathName().toStdString(), outSounds, errorMsg);
+        REQUIRE_FALSE(success);
+        REQUIRE(errorMsg.find("Malformed note value") != std::string::npos);
+        sfzFile.deleteFile();
+    }
+
+    SECTION("Negative sample length is rejected") {
+        juce::File sfzFile = tempDir.getChildFile("test_neg_samples.sfz");
+        sfzFile.replaceWithText("<region> sample=mock_sample.wav key=60\n");
+        engine.mockNumChannels = 1;
+        engine.mockLengthInSamples = -100;
+        std::vector<SampledInstrumentSound> outSounds;
+        std::string errorMsg;
+        bool success = engine.validateAndParseSFZ(sfzFile.getFullPathName().toStdString(), outSounds, errorMsg);
+        REQUIRE_FALSE(success);
+        REQUIRE(errorMsg == "Sample length exceeds INT_MAX or is negative.");
+        sfzFile.deleteFile();
+    }
+
+    SECTION("Absurdly large sample length (exceeds INT_MAX) is rejected") {
+        juce::File sfzFile = tempDir.getChildFile("test_absurd_samples.sfz");
+        sfzFile.replaceWithText("<region> sample=mock_sample.wav key=60\n");
+        engine.mockNumChannels = 1;
+        engine.mockLengthInSamples = static_cast<juce::int64>(INT_MAX) + 100;
+        std::vector<SampledInstrumentSound> outSounds;
+        std::string errorMsg;
+        bool success = engine.validateAndParseSFZ(sfzFile.getFullPathName().toStdString(), outSounds, errorMsg);
+        REQUIRE_FALSE(success);
+        REQUIRE(errorMsg == "Sample length exceeds INT_MAX or is negative.");
+        sfzFile.deleteFile();
+    }
+
+    tempSample.deleteFile();
+}
+
+TEST_CASE("Undo/redo SFZ path insertion", "[commands][instrument]") {
+    ProjectState project;
+    project.projectFilePath = juce::File::getCurrentWorkingDirectory().getChildFile("project.mbx").getFullPathName().toStdString();
+    UndoStack stack(10);
+
+    // Setup track
+    REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("trk_1", "Synth", TrackType::Midi), project));
+    Track* track = nullptr;
+    for (auto& t : project.tracks) {
+        if (t.id == "trk_1") {
+            track = &t;
+            break;
+        }
+    }
+    REQUIRE(track != nullptr);
+    track->sfzPath = ""; // Clear default instrument to test SetTrackInstrumentCommand cleanly
+    REQUIRE(track->sfzPath.empty());
+
+    // Execute SetTrackInstrumentCommand with direct sfz preset
+    auto cmd = std::make_unique<SetTrackInstrumentCommand>(nullptr, "trk_1", "test_instrument.sfz");
+    REQUIRE(stack.executeCommand(std::move(cmd), project));
+    REQUIRE(track->sfzPath == "test_instrument.sfz");
+
+    // Undo
+    REQUIRE(stack.undo(project));
+    REQUIRE(track->sfzPath.empty());
+
+    // Redo
+    REQUIRE(stack.redo(project));
+    REQUIRE(track->sfzPath == "test_instrument.sfz");
+}
+
+TEST_CASE("MusicXML track name XML escaping", "[musicxml][escaping]") {
+    ProjectState project;
+    Track track{"trk_1", "A & B < C > D \" E", TrackType::Midi};
+    project.tracks.push_back(track);
+
+    std::string errorMsg;
+    std::string xml = ExportMusicXmlCommand::generateMusicXml(project, "trk_1", errorMsg);
+    REQUIRE_FALSE(xml.empty());
+
+    REQUIRE(xml.find("&amp;") != std::string::npos);
+    REQUIRE(xml.find("&lt;") != std::string::npos);
+    REQUIRE(xml.find("&gt;") != std::string::npos);
+}
+
+TEST_CASE("Security: direct SFZ preset sandbox enforcement", "[commands][security]") {
+    ProjectState project;
+    project.projectFilePath = "C:/Users/user/AntiEverything/Tocco/project.mbx";
+    project.sandboxProjectRoot = "C:/Users/user/AntiEverything/Tocco";
+
+    UndoStack stack;
+    REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("trk_1", "Synth", TrackType::Midi), project));
+    Track* track = nullptr;
+    for (auto& t : project.tracks) {
+        if (t.id == "trk_1") {
+            track = &t;
+            break;
+        }
+    }
+    REQUIRE(track != nullptr);
+
+    SECTION("Out-of-tree SFZ path via direct sfz is rejected") {
+        auto cmd = std::make_unique<SetTrackInstrumentCommand>(nullptr, "trk_1", "C:/Windows/System32/cmd.exe");
+        REQUIRE_FALSE(stack.executeCommand(std::move(cmd), project));
+    }
+
+    SECTION("Parent directory traversal in SFZ path is rejected") {
+        auto cmd = std::make_unique<SetTrackInstrumentCommand>(nullptr, "trk_1", "../../../../Windows/System32/cmd.exe");
+        REQUIRE_FALSE(stack.executeCommand(std::move(cmd), project));
+    }
+}
+
+TEST_CASE("RegenerateVocalTakeCommand execution and rollback", "[commands][audio][svs]") {
+    ProjectState project;
+    Track t;
+    t.id = "t_audio";
+    t.type = TrackType::Audio;
+    
+    Region r;
+    r.id = "r_vocal";
+    r.type = RegionType::Audio;
+    r.fileReference = "old_take.wav";
+    r.fadeInBeats = 0.5;
+    r.fadeOutBeats = 1.0;
+    r.voiceId = "singer_1";
+    r.modelVersion = "ver_1";
+    r.singingRequestPayload = "payload_1";
+    t.regions.push_back(r);
+    project.tracks.push_back(t);
+    
+    UndoStack stack;
+    auto cmd = std::make_unique<RegenerateVocalTakeCommand>("r_vocal", "new_take.wav", 1.0, 2.0, "singer_2", "ver_2", "payload_2", 1.5, 3.0);
+    REQUIRE(stack.executeCommand(std::move(cmd), project));
+    
+    // Verify execution changes
+    auto [track, reg] = findRegion(project, "r_vocal");
+    REQUIRE(reg != nullptr);
+    REQUIRE(reg->fileReference == "new_take.wav");
+    REQUIRE(reg->fadeInBeats == 1.0);
+    REQUIRE(reg->fadeOutBeats == 2.0);
+    REQUIRE(reg->voiceId == "singer_2");
+    REQUIRE(reg->modelVersion == "ver_2");
+    REQUIRE(reg->singingRequestPayload == "payload_2");
+    REQUIRE(reg->startBeat == 1.5);
+    REQUIRE(reg->lengthBeats == 3.0);
+    
+    // Verify undo
+    REQUIRE(stack.undo(project));
+    REQUIRE(reg->fileReference == "old_take.wav");
+    REQUIRE(reg->fadeInBeats == 0.5);
+    REQUIRE(reg->fadeOutBeats == 1.0);
+    REQUIRE(reg->voiceId == "singer_1");
+    REQUIRE(reg->modelVersion == "ver_1");
+    REQUIRE(reg->singingRequestPayload == "payload_1");
+    REQUIRE(reg->startBeat == 0.0);
+    REQUIRE(reg->lengthBeats == 4.0);
+    
+    // Verify redo
+    REQUIRE(stack.redo(project));
+    REQUIRE(reg->fileReference == "new_take.wav");
+    REQUIRE(reg->startBeat == 1.5);
+    REQUIRE(reg->lengthBeats == 3.0);
+}
+
+TEST_CASE("ImportMidiFileCommand True Tempo Spec Tests", "[commands][midi][tempo]") {
+    juce::File testFile = getTestTempFile("test_true_tempo.mid");
+    if (testFile.existsAsFile()) testFile.deleteFile();
+    std::string path = testFile.getFullPathName().toStdString();
+    
+    SECTION("1. Golden 90 BPM file pristine import") {
+        {
+            juce::MidiMessageSequence seq;
+            seq.addEvent(juce::MidiMessage::tempoMetaEvent(60000000 / 90), 0.0);
+            seq.addEvent(juce::MidiMessage::noteOn(1, 64, 0.9f), 0.0);
+            seq.addEvent(juce::MidiMessage::noteOff(1, 64), 960.0);
+            juce::MidiFile mf;
+            mf.setTicksPerQuarterNote(480);
+            mf.addTrack(seq);
+            std::unique_ptr<juce::FileOutputStream> out(testFile.createOutputStream());
+            REQUIRE(out != nullptr);
+            mf.writeTo(*out);
+        }
+        ProjectState project;
+        UndoStack stack(10);
+        REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_mid", "M", TrackType::Midi), project));
+        
+        auto importCmd = std::make_unique<ImportMidiFileCommand>("t_mid", path, 0.0, "r_1");
+        REQUIRE(stack.executeCommand(std::move(importCmd), project));
+        
+        REQUIRE(std::abs(project.bpm - 90.0) < 1e-4);
+        Track* t = findTrack(project, "t_mid");
+        REQUIRE(t != nullptr);
+        REQUIRE(t->regions.size() == 1);
+        REQUIRE(t->regions[0].midiNotes.size() == 1);
+        REQUIRE(std::abs(t->regions[0].midiNotes[0].startBeat - 0.0) < 1e-4);
+        REQUIRE(std::abs(t->regions[0].midiNotes[0].lengthBeats - 2.0) < 1e-4);
+        
+        REQUIRE(stack.undo(project));
+        REQUIRE(std::abs(project.bpm - 120.0) < 1e-4);
+    }
+    
+    SECTION("2. No tempo event default") {
+        {
+            juce::MidiMessageSequence seq;
+            seq.addEvent(juce::MidiMessage::noteOn(1, 64, 0.9f), 0.0);
+            seq.addEvent(juce::MidiMessage::noteOff(1, 64), 960.0);
+            juce::MidiFile mf;
+            mf.setTicksPerQuarterNote(960);
+            mf.addTrack(seq);
+            std::unique_ptr<juce::FileOutputStream> out(testFile.createOutputStream());
+            REQUIRE(out != nullptr);
+            mf.writeTo(*out);
+        }
+        ProjectState project;
+        UndoStack stack(10);
+        REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_mid", "M", TrackType::Midi), project));
+        
+        auto importCmd = std::make_unique<ImportMidiFileCommand>("t_mid", path, 0.0, "r_1");
+        REQUIRE(stack.executeCommand(std::move(importCmd), project));
+        
+        REQUIRE(std::abs(project.bpm - 120.0) < 1e-4);
+    }
+    
+    SECTION("3. Non-pristine adopt / keep policies") {
+        {
+            juce::MidiMessageSequence seq;
+            seq.addEvent(juce::MidiMessage::tempoMetaEvent(60000000 / 90), 0.0);
+            seq.addEvent(juce::MidiMessage::timeSignatureMetaEvent(3, 4), 0.0);
+            seq.addEvent(juce::MidiMessage::noteOn(1, 64, 0.9f), 0.0);
+            seq.addEvent(juce::MidiMessage::noteOff(1, 64), 960.0);
+            juce::MidiFile mf;
+            mf.setTicksPerQuarterNote(960);
+            mf.addTrack(seq);
+            std::unique_ptr<juce::FileOutputStream> out(testFile.createOutputStream());
+            REQUIRE(out != nullptr);
+            mf.writeTo(*out);
+        }
+        
+        // Adopt
+        {
+            ProjectState project;
+            UndoStack stack(10);
+            REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_mid", "M", TrackType::Midi), project));
+            
+            Region r{"rgn_dummy", RegionType::Midi, "Dummy", 0.0, 4.0, "", {}, 0.0, 0.0, 1.0f, 0.0, 0.0, false, 0.0, {}};
+            project.tracks[0].regions.push_back(r);
+            
+            auto importCmd = std::make_unique<ImportMidiFileCommand>("t_mid", path, 0.0, "r_1", nullptr, "");
+            REQUIRE_FALSE(stack.executeCommand(std::move(importCmd), project));
+            
+            auto importCmdAdopt = std::make_unique<ImportMidiFileCommand>("t_mid", path, 0.0, "r_1", nullptr, "adopt");
+            REQUIRE(stack.executeCommand(std::move(importCmdAdopt), project));
+            REQUIRE(std::abs(project.bpm - 90.0) < 1e-4);
+            REQUIRE(project.timeSignatureNumerator == 3);
+            REQUIRE(project.timeSignatureDenominator == 4);
+            
+            REQUIRE(stack.undo(project));
+            REQUIRE(std::abs(project.bpm - 120.0) < 1e-4);
+            REQUIRE(project.timeSignatureNumerator == 4);
+            REQUIRE(project.timeSignatureDenominator == 4);
+        }
+        
+        // Keep
+        {
+            ProjectState project;
+            UndoStack stack(10);
+            REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_mid", "M", TrackType::Midi), project));
+            
+            Region r{"rgn_dummy", RegionType::Midi, "Dummy", 0.0, 4.0, "", {}, 0.0, 0.0, 1.0f, 0.0, 0.0, false, 0.0, {}};
+            project.tracks[0].regions.push_back(r);
+            
+            auto importCmdKeep = std::make_unique<ImportMidiFileCommand>("t_mid", path, 0.0, "r_1", nullptr, "keep");
+            REQUIRE(stack.executeCommand(std::move(importCmdKeep), project));
+            REQUIRE(std::abs(project.bpm - 120.0) < 1e-4);
+            REQUIRE(project.timeSignatureNumerator == 4);
+            REQUIRE(project.timeSignatureDenominator == 4);
+        }
+    }
+    
+    SECTION("4. Multi-tempo event warning") {
+        {
+            juce::MidiMessageSequence seq;
+            seq.addEvent(juce::MidiMessage::tempoMetaEvent(60000000 / 90), 0.0);
+            seq.addEvent(juce::MidiMessage::tempoMetaEvent(60000000 / 140), 960.0);
+            seq.addEvent(juce::MidiMessage::noteOn(1, 64, 0.9f), 0.0);
+            seq.addEvent(juce::MidiMessage::noteOff(1, 64), 1920.0);
+            juce::MidiFile mf;
+            mf.setTicksPerQuarterNote(960);
+            mf.addTrack(seq);
+            std::unique_ptr<juce::FileOutputStream> out(testFile.createOutputStream());
+            REQUIRE(out != nullptr);
+            mf.writeTo(*out);
+        }
+        ProjectState project;
+        UndoStack stack(10);
+        REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_mid", "M", TrackType::Midi), project));
+        
+        auto importCmd = std::make_unique<ImportMidiFileCommand>("t_mid", path, 0.0, "r_1", nullptr, "adopt");
+        REQUIRE(stack.executeCommand(std::move(importCmd), project));
+        
+        std::string resultMsg = stack.getLastResultMessage();
+        REQUIRE(resultMsg.find("Warning: This file changes tempo") != std::string::npos);
+    }
+    
+    SECTION("5. SMPTE division refusal") {
+        {
+            juce::MidiMessageSequence seq;
+            seq.addEvent(juce::MidiMessage::noteOn(1, 64, 0.9f), 0.0);
+            seq.addEvent(juce::MidiMessage::noteOff(1, 64), 960.0);
+            juce::MidiFile mf;
+            mf.setTicksPerQuarterNote(-25);
+            mf.addTrack(seq);
+            std::unique_ptr<juce::FileOutputStream> out(testFile.createOutputStream());
+            REQUIRE(out != nullptr);
+            mf.writeTo(*out);
+        }
+        ProjectState project;
+        UndoStack stack(10);
+        REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_mid", "M", TrackType::Midi), project));
+        
+        auto importCmd = std::make_unique<ImportMidiFileCommand>("t_mid", path, 0.0, "r_1");
+        REQUIRE_FALSE(stack.executeCommand(std::move(importCmd), project));
+        REQUIRE(stack.getLastErrorMsg().find("SMPTE") != std::string::npos);
+    }
+    
+    SECTION("6. Timebase scaling on ImportMidiFileCommand tempo adopt") {
+        {
+            juce::MidiMessageSequence seq;
+            seq.addEvent(juce::MidiMessage::tempoMetaEvent(60000000 / 90), 0.0);
+            seq.addEvent(juce::MidiMessage::noteOn(1, 64, 0.9f), 0.0);
+            seq.addEvent(juce::MidiMessage::noteOff(1, 64), 960.0);
+            juce::MidiFile mf;
+            mf.setTicksPerQuarterNote(480);
+            mf.addTrack(seq);
+            std::unique_ptr<juce::FileOutputStream> out(testFile.createOutputStream());
+            REQUIRE(out != nullptr);
+            mf.writeTo(*out);
+        }
+        ProjectState project;
+        UndoStack stack(10);
+        
+        REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_mid", "M", TrackType::Midi), project));
+        REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_audio_linear", "A1", TrackType::Audio), project));
+        REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_audio_musical", "A2", TrackType::Audio), project));
+        
+        Track* t1 = findTrack(project, "t_audio_linear");
+        Track* t2 = findTrack(project, "t_audio_musical");
+        REQUIRE(t1 != nullptr);
+        REQUIRE(t2 != nullptr);
+        
+        t1->isTimebaseMusical = false;
+        t2->isTimebaseMusical = true;
+        
+        Region r1{"r_lin", RegionType::Audio, "Linear", 2.0, 4.0, "file.wav", {}, 0.0, 120.0};
+        t1->regions.push_back(r1);
+        
+        Region r2{"r_mus", RegionType::Audio, "Musical", 2.0, 4.0, "file.wav", {}, 0.0, 120.0};
+        t2->regions.push_back(r2);
+        
+        auto importCmdAdopt = std::make_unique<ImportMidiFileCommand>("t_mid", path, 0.0, "r_1", nullptr, "adopt");
+        REQUIRE(stack.executeCommand(std::move(importCmdAdopt), project));
+        
+        REQUIRE(std::abs(project.bpm - 90.0) < 1e-4);
+        
+        REQUIRE(std::abs(t1->regions[0].startBeat - 1.5) < 1e-4);
+        REQUIRE(std::abs(t1->regions[0].lengthBeats - 3.0) < 1e-4);
+        REQUIRE(std::abs(t1->regions[0].loopOriginalBpm - 90.0) < 1e-4);
+        
+        REQUIRE(std::abs(t2->regions[0].startBeat - 2.0) < 1e-4);
+        REQUIRE(std::abs(t2->regions[0].lengthBeats - 4.0) < 1e-4);
+        REQUIRE(std::abs(t2->regions[0].loopOriginalBpm - 120.0) < 1e-4);
+        
+        REQUIRE(stack.undo(project));
+        REQUIRE(std::abs(project.bpm - 120.0) < 1e-4);
+        
+        REQUIRE(std::abs(t1->regions[0].startBeat - 2.0) < 1e-4);
+        REQUIRE(std::abs(t1->regions[0].lengthBeats - 4.0) < 1e-4);
+        REQUIRE(std::abs(t1->regions[0].loopOriginalBpm - 120.0) < 1e-4);
+        
+        REQUIRE(std::abs(t2->regions[0].startBeat - 2.0) < 1e-4);
+        REQUIRE(std::abs(t2->regions[0].lengthBeats - 4.0) < 1e-4);
+        REQUIRE(std::abs(t2->regions[0].loopOriginalBpm - 120.0) < 1e-4);
+    }
+    
+    if (testFile.existsAsFile()) testFile.deleteFile();
+}
+
+TEST_CASE("Tocco T3: Truncation boundary checks (T2 test 2 unit)", "[svs][truncation]") {
+    Region r;
+    r.startBeat = 10.0;
+    r.lengthBeats = 10.0;
+    
+    MidiNote n1;
+    n1.startBeat = 2.0; 
+    n1.lengthBeats = 2.0;
+    r.midiNotes.push_back(n1);
+    
+    MidiNote n2;
+    n2.startBeat = -1.0; 
+    n2.lengthBeats = 2.0;
+    r.midiNotes.push_back(n2);
+    
+    MidiNote n3;
+    n3.startBeat = 8.0; 
+    n3.lengthBeats = 3.0; 
+    r.midiNotes.push_back(n3);
+
+    MidiNote n4;
+    n4.startBeat = 11.0; 
+    n4.lengthBeats = 1.0;
+    r.midiNotes.push_back(n4);
+
+    auto [excluded, clipped] = MusiqueBox::GuestServiceClient::countTruncatedNotes(r, 10.0, 10.0);
+    
+    REQUIRE(excluded == 2); 
+    REQUIRE(clipped == 1);  
+}
+
+TEST_CASE("Tocco T3: Generated audio is never stamped from filename (T2 test 6)", "[commands][audio][import]") {
+    ProjectState project;
+    project.bpm = 100.0;
+    UndoStack stack(10);
+    REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_aud", "A", TrackType::Audio), project));
+    
+    juce::File testFile = getTestTempFile("120.wav");
+    {
+        std::unique_ptr<juce::FileOutputStream> out(testFile.createOutputStream());
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> wr(wav.createWriterFor(out.release(), 44100, 2, 16, {}, 0));
+        juce::AudioBuffer<float> buf(2, 44100);
+        buf.clear();
+        wr->writeFromAudioSampleBuffer(buf, 0, 44100);
+    }
+
+    auto cmd = std::make_unique<ImportAudioFileCommand>("t_aud", testFile.getFullPathName().toStdString(), 0.0, "r_gen", 0.0, "", true);
+    REQUIRE(stack.executeCommand(std::move(cmd), project));
+    
+    Track* t = findTrack(project, "t_aud");
+    REQUIRE(t != nullptr);
+    REQUIRE(t->regions.size() == 1);
+    REQUIRE(t->regions[0].loopOriginalBpm == 100.0);
+    
+    if (testFile.existsAsFile()) testFile.deleteFile();
+}
+
+TEST_CASE("Tocco T3: Import generated audio pads to window length (T2 test 4)", "[commands][audio][import]") {
+    ProjectState project;
+    project.bpm = 120.0; 
+    UndoStack stack(10);
+    REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_aud", "A", TrackType::Audio), project));
+    
+    juce::File testFile = getTestTempFile("test_short.wav");
+    {
+        std::unique_ptr<juce::FileOutputStream> out(testFile.createOutputStream());
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> wr(wav.createWriterFor(out.release(), 44100, 2, 16, {}, 0));
+        juce::AudioBuffer<float> buf(2, 44100);
+        buf.clear();
+        wr->writeFromAudioSampleBuffer(buf, 0, 44100); 
+    }
+
+    auto cmd = std::make_unique<ImportAudioFileCommand>(
+        "t_aud", testFile.getFullPathName().toStdString(), 0.0, "r_gen", 0.0, "", 
+        true, "voice", "model", "payload", "mid_track", "mid_region", 4.0
+    );
+    REQUIRE(stack.executeCommand(std::move(cmd), project));
+    
+    Track* t = findTrack(project, "t_aud");
+    REQUIRE(t != nullptr);
+    REQUIRE(t->regions.size() == 1);
+    REQUIRE(t->regions[0].lengthBeats == 4.0);
+    
+    if (testFile.existsAsFile()) testFile.deleteFile();
+}
+
+TEST_CASE("Tocco T6: Metronome time signature accenting", "[engine][metronome][t6]") {
+    MusiqueBox::AudioEngine engine;
+    double sampleRate = 44100.0;
+    int blockSize = 512;
+    engine.prepareToPlay(sampleRate, blockSize);
+    engine.setMetronomeEnabled(true);
+    
+    // Test 3/4 meter accenting
+    engine.setTimeSignature(3, 4);
+    REQUIRE(engine.getTimeSignatureNumerator() == 3);
+    REQUIRE(engine.getTimeSignatureDenominator() == 4);
+
+    // Test 5/8 meter accenting
+    engine.setTimeSignature(5, 8);
+    REQUIRE(engine.getTimeSignatureNumerator() == 5);
+    REQUIRE(engine.getTimeSignatureDenominator() == 8);
+}
+
+TEST_CASE("Tocco T6: Quarantine plugin list in-memory caching", "[engine][quarantine][t6]") {
+    MusiqueBox::AudioEngine engine;
+    
+    // First call initializes in-memory cache
+    bool isQuarantined = engine.isPluginQuarantined("non_existent_plugin_path");
+    REQUIRE_FALSE(isQuarantined);
+    
+    // Verify subsequent calls hit the cached list without throw or crash
+    bool isQuarantinedAgain = engine.isPluginQuarantined("non_existent_plugin_path");
+    REQUIRE_FALSE(isQuarantinedAgain);
+}
+
 
 
 

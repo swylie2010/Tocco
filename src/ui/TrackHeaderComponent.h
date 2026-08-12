@@ -50,6 +50,7 @@ public:
     std::function<void(float)> onVolumeDragStarted;
     std::function<void(float)> onVolumeDragEnded;
     std::function<void()> onInstrumentClick;
+    std::function<void(bool)> onTimebaseToggled;
 
     // Test accessors: bounds for assertions that don't need to drive JUCE's
     // mouse-event machinery, and direct button/slider access for tests that
@@ -86,6 +87,7 @@ private:
     bool mArmed{false};
     float mVolumeDb{0.0f};
     bool mPluginFailed{false};
+    bool mIsTimebaseMusical{true};
 
     // Real child components (rule G1): each owns its own hit-testing and
     // fires a callback from its own onClick/onValueChange -- the tile never
@@ -95,6 +97,7 @@ private:
     juce::TextButton mArmChip{juce::String::charToString(0x25cf)}; // filled dot glyph
     juce::Slider mFader;
     juce::TextButton mInstrumentChip;
+    juce::TextButton mTimebaseChip;
 
     // Cached by resized(), read by paint() -- the band where name/sub-type
     // text is drawn (text itself needs no hit-testing, so it stays painted).

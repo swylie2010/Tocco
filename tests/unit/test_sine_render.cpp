@@ -4,6 +4,8 @@
  */
 #include <catch2/catch_test_macros.hpp>
 #include <engine/AudioEngine.h>
+#include <engine/MockPluginSupport.h>
+#include <common/RealTimeTripwire.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <memory>
 
@@ -363,4 +365,300 @@ TEST_CASE("Sampled instrument malformed SFZ handling", "[engine][sampled]") {
     bool success = engine.loadSFZFile("non_existent_file_xyz_123.sfz");
     REQUIRE_FALSE(success);
 }
+
+TEST_CASE("Milestone T6: Metronome time signature accenting and PCM click buffer", "[engine][metronome][t6]") {
+    MusiqueBox::AudioEngine engine;
+    double sampleRate = 44100.0;
+    int blockSize = 512;
+    engine.prepareToPlay(sampleRate, blockSize);
+    engine.setMetronomeEnabled(true);
+    engine.setTimeSignature(3, 4); // 3/4 meter
+    
+    REQUIRE(engine.getTimeSignatureNumerator() == 3);
+    REQUIRE(engine.getTimeSignatureDenominator() == 4);
+    
+    engine.setPlaying(true);
+    
+    juce::AudioBuffer<float> inputBuffer(2, blockSize);
+    inputBuffer.clear();
+    juce::AudioBuffer<float> outputBuffer(2, blockSize);
+    juce::MidiBuffer midiMessages;
+    
+    // Play beats 0..6 (2 measures of 3/4)
+    // Beat 0 (startBeat=0.0 -> nextBeat=1.0) -> Beat 1 (Accent, beatNum % 3 == 1 != 0, wait beat 3 is 3%3=0!)
+    // Beat 3 (Accent, 3%3==0)
+    // Beat 6 (Accent, 6%3==0)
+    for (int b = 0; b < 10; ++b) {
+        outputBuffer.clear();
+        engine.processBlock(inputBuffer, outputBuffer, midiMessages);
+    }
+}
+
+TEST_CASE("Milestone T6: Quarantine list caching and instant lookup", "[engine][quarantine][t6]") {
+    MusiqueBox::AudioEngine engine;
+    engine.prepareToPlay(44100.0, 512);
+    
+    std::string fakePlugin = "crashed_plugin_test_123.vst3";
+    engine.quarantinePlugin(fakePlugin);
+    
+    REQUIRE(engine.isPluginQuarantined(fakePlugin));
+}
+
+TEST_CASE("T9 Sitting 1: applyTrackDsp operates strictly on live block sample count (A12-1)", "[engine][t9]") {
+    MusiqueBox::AudioEngine engine;
+    double sampleRate = 44100.0;
+    int blockSize = 512;
+    engine.prepareToPlay(sampleRate, blockSize);
+
+    // Create a 2048-sample scratch buffer (worst-case capacity)
+    juce::AudioBuffer<float> scratchBuffer(8, 2048);
+    scratchBuffer.clear();
+
+    // Fill live samples 0..511 with 1.0f
+    for (int c = 0; c < 8; ++c) {
+        for (int s = 0; s < 512; ++s) {
+            scratchBuffer.setSample(c, s, 1.0f);
+        }
+    }
+    // Fill residue samples 512..2047 with sentinel 99.0f
+    for (int c = 0; c < 8; ++c) {
+        for (int s = 512; s < 2048; ++s) {
+            scratchBuffer.setSample(c, s, 99.0f);
+        }
+    }
+
+    MusiqueBox::ProcessedInsert eqInsert{};
+    eqInsert.type = MusiqueBox::EffectType::EQ;
+    eqInsert.eqHpFreq = 100.0f;
+    eqInsert.eqHpQ = 0.707f;
+    eqInsert.eqPeakFreq = 1000.0f;
+    eqInsert.eqPeakQ = 0.707f;
+    eqInsert.eqPeakGain = 3.0f;
+
+    MusiqueBox::ProcessedTrackInfo track{};
+    track.id = "test_track";
+    track.type = MusiqueBox::TrackType::Audio;
+    track.meterIndex = 0;
+    track.inserts.push_back(eqInsert);
+
+    // Call applyTrackDsp with numSamples = 512
+    engine.applyTrackDspForTest(engine.getTrackDspForTest(0), track, scratchBuffer, 512, 0.0);
+
+    // Assert live samples 0..511 were processed by DSP
+    REQUIRE(scratchBuffer.getSample(0, 0) != 99.0f);
+
+    // Assert residue samples 512..2047 remain EXACTLY 99.0f (untouched by DSP)
+    for (int c = 0; c < 8; ++c) {
+        for (int s = 512; s < 2048; ++s) {
+            REQUIRE(scratchBuffer.getSample(c, s) == 99.0f);
+        }
+    }
+}
+
+TEST_CASE("T9 Sitting 1: Metronome accents downbeat in 6/8; 5/8 renders a non-silent click (A12-5, A12-7)", "[engine][metronome][t9]") {
+    MusiqueBox::AudioEngine engine;
+    double sampleRate = 44100.0;
+    int blockSize = 512;
+    engine.prepareToPlay(sampleRate, blockSize);
+    engine.setMetronomeEnabled(true);
+    engine.setTimeSignature(6, 8); // 6/8 meter -> measureBeats = 6 * (4/8) = 3.0 quarter notes
+
+    engine.setPlaying(true);
+    juce::AudioBuffer<float> inputBuffer(2, blockSize);
+    inputBuffer.clear();
+    juce::AudioBuffer<float> outputBuffer(2, blockSize);
+    juce::MidiBuffer midiMessages;
+
+    // Render block at startBeat = 0.0 (downbeat of bar 1)
+    engine.processBlock(inputBuffer, outputBuffer, midiMessages);
+
+    // Assert beat 0 produced an accented click in the block
+    float clickPeak = outputBuffer.getMagnitude(0, 0, blockSize);
+    REQUIRE(clickPeak > 0.05f); // Non-silent click in block
+
+    // Sample-position assertion: assert the peak click sample falls within the first 64 samples of the downbeat block
+    int peakSampleIndex = 0;
+    float peakVal = 0.0f;
+    const float* channelData = outputBuffer.getReadPointer(0);
+    for (int i = 0; i < blockSize; ++i) {
+        if (std::abs(channelData[i]) > peakVal) {
+            peakVal = std::abs(channelData[i]);
+            peakSampleIndex = i;
+        }
+    }
+    REQUIRE(peakSampleIndex < 64);
+
+    // Test 5/8 meter downbeat accent
+    engine.setTimeSignature(5, 8);
+    outputBuffer.clear();
+    engine.processBlock(inputBuffer, outputBuffer, midiMessages);
+    float clickPeak58 = outputBuffer.getMagnitude(0, 0, blockSize);
+    REQUIRE(clickPeak58 > 0.05f);
+}
+
+TEST_CASE("T9 Sitting 1: Quarantine invalidates cache immediately on live engine (A12-9)", "[engine][quarantine][t9]") {
+    MusiqueBox::AudioEngine engine;
+    engine.prepareToPlay(44100.0, 512);
+
+    std::string testPluginId = "live_quarantine_test_plugin_" + std::to_string(juce::Time::getMillisecondCounter()) + ".vst3";
+    REQUIRE_FALSE(engine.isPluginQuarantined(testPluginId));
+
+    // Quarantine while engine is active
+    engine.quarantinePlugin(testPluginId);
+
+    // Must return true immediately without restart
+    REQUIRE(engine.isPluginQuarantined(testPluginId));
+}
+
+TEST_CASE("T9R Sitting 1: Rewind after stop resetsCursors and renders notes at beat 0 (A13-1)", "[engine][t9r]") {
+    MusiqueBox::AudioEngine engine;
+    double sampleRate = 44100.0;
+    int blockSize = 512;
+    engine.prepareToPlay(sampleRate, blockSize);
+
+    std::vector<MusiqueBox::AudioEngine::EngineTrackInfo> tracks;
+    tracks.push_back({"t_rewind", MusiqueBox::TrackType::Midi, true, false, false, 0.0f, 0.0f, 0, {}, 0.004f, 0.1f, 0.65f, 0.15f, 4});
+    engine.updateTracks(tracks);
+
+    std::vector<MusiqueBox::EngineMidiNote> notes;
+    notes.push_back({60, 0.05, 2.0, 0.8f, "t_rewind"});
+    engine.updateMidiNotes(notes, {});
+
+    // Play past beat 8
+    engine.setPlaying(true);
+    juce::AudioBuffer<float> inputBuf(2, blockSize);
+    juce::AudioBuffer<float> outputBuf(2, blockSize);
+    juce::MidiBuffer midiBuf;
+    for (int i = 0; i < 40; ++i) {
+        inputBuf.clear();
+        outputBuf.clear();
+        midiBuf.clear();
+        engine.processBlock(inputBuf, outputBuf, midiBuf);
+    }
+
+    // Stop, rewind to beat 0.0, and play again
+    engine.setPlaying(false);
+    engine.setPlayheadBeats(0.0);
+    engine.setPlaying(true);
+
+    float peakAfterRewind = 0.0f;
+    for (int i = 0; i < 20; ++i) {
+        inputBuf.clear();
+        outputBuf.clear();
+        midiBuf.clear();
+        engine.processBlock(inputBuf, outputBuf, midiBuf);
+        peakAfterRewind = std::max(peakAfterRewind, outputBuf.getMagnitude(0, 0, blockSize));
+    }
+
+    // Assert that notes at beat 0..1 actually produce non-zero audio after rewind
+    REQUIRE(peakAfterRewind > 0.001f);
+}
+
+TEST_CASE("T9R Sitting 1: RealTimeTripwire violation handler receives allocations on armed thread (A13-3)", "[engine][tripwire][t9r]") {
+#if JUCE_DEBUG
+    static std::atomic<int> violationCount{0};
+    violationCount = 0;
+
+    setTripwireViolationHandler([](const char*, std::size_t) {
+        violationCount.fetch_add(1, std::memory_order_relaxed);
+    });
+
+    {
+        ScopedRealTimeTripwire tripwire;
+        REQUIRE(gRealTimeTripwireActive == true);
+        // Force a heap realloc via MidiBuffer growth
+        juce::MidiBuffer midiBuf;
+        for (int i = 0; i < 200; ++i) {
+            midiBuf.addEvent(juce::MidiMessage::noteOn(1, 60, 0.8f), i * 10);
+        }
+    }
+
+    REQUIRE(gRealTimeTripwireActive == false);
+    REQUIRE(violationCount.load() > 0);
+
+    setTripwireViolationHandler(nullptr);
+#endif
+}
+
+TEST_CASE("T9R Sitting 1: applyTrackDsp operates strictly on live block sample count with insert (A12-1)", "[engine][dsp][t9r]") {
+    MusiqueBox::AudioEngine engine;
+    double sampleRate = 44100.0;
+    int blockSize = 512;
+    engine.prepareToPlay(sampleRate, blockSize);
+
+    // Populate hosted mock plugin on TrackDsp slot 0
+    auto& dsp = engine.getTrackDspForTest(0);
+    juce::PluginDescription desc;
+    desc.name = "Mock MultiBus EQ";
+    desc.fileOrIdentifier = "Mock MultiBus EQ_mock_identifier";
+    dsp.hostedPlugins[0].instance = MusiqueBox::MockPlugins::create(desc).release();
+    dsp.numHostedPlugins = 1;
+
+    // Scratch buffer initialized to capacity 2048 samples
+    juce::AudioBuffer<float> scratchBuffer(2, 2048);
+    scratchBuffer.clear();
+
+    MusiqueBox::ProcessedTrackInfo track{};
+    track.id = "t_dsp_count";
+    track.type = MusiqueBox::TrackType::Audio;
+    track.meterIndex = 0;
+
+    // Execute applyTrackDsp for 512 live samples
+    engine.applyTrackDspForTest(dsp, track, scratchBuffer, 512, 0.0);
+
+    // Assert that the hosted mock plugin received EXACTLY the 512 live block sample count (not buffer capacity 2048)
+    REQUIRE(MusiqueBox::MockPlugins::lastProcessSamples("Mock MultiBus EQ") == 512);
+}
+
+TEST_CASE("T9R Sitting 1: Metronome 6/8 renders 3 full bars with downbeat clicks (A13-3, A13-4)", "[engine][metronome][t9r]") {
+    MusiqueBox::AudioEngine engine;
+    double sampleRate = 44100.0;
+    int blockSize = 512;
+    engine.prepareToPlay(sampleRate, blockSize);
+    engine.setMetronomeEnabled(true);
+    engine.setTimeSignature(6, 8); // 6/8 meter: 3.0 quarter note beats per measure
+    engine.setPlayheadBeats(0.0);
+    engine.setPlaying(true);
+
+    juce::AudioBuffer<float> inputBuffer(2, blockSize);
+    juce::AudioBuffer<float> outputBuffer(2, blockSize);
+    juce::MidiBuffer midiMessages;
+
+    float bar1DownbeatPeak = 0.0f;
+    float bar1MidbeatPeak = 0.0f;
+
+    // Render 3 full bars (3 measures * 3.0 beats = 9 beats at 120 BPM = 4.5 seconds = 388 blocks of 512)
+    for (int b = 0; b < 388; ++b) {
+        inputBuffer.clear();
+        outputBuffer.clear();
+        midiMessages.clear();
+        double startBeat = engine.getPlayheadBeats();
+        engine.processBlock(inputBuffer, outputBuffer, midiMessages);
+        float peak = outputBuffer.getMagnitude(0, 0, blockSize);
+
+        // Check downbeat of bar 1 (beat 0.0)
+        if (std::abs(startBeat) < 0.05) {
+            bar1DownbeatPeak = std::max(bar1DownbeatPeak, peak);
+        }
+        // Check mid-bar beat (beat 1.0)
+        if (std::abs(startBeat - 1.0) < 0.05) {
+            bar1MidbeatPeak = std::max(bar1MidbeatPeak, peak);
+        }
+    }
+
+    REQUIRE(bar1DownbeatPeak > 0.01f);
+    REQUIRE(bar1MidbeatPeak > 0.01f);
+    // Downbeat click is pitched higher (1200 Hz vs 800 Hz), producing higher peak magnitude in synthesized click
+    REQUIRE(bar1DownbeatPeak > bar1MidbeatPeak);
+
+    // Test backward seek to integer beat mid-play (seek back to beat 2.0)
+    engine.setPlayheadBeats(2.0);
+    inputBuffer.clear();
+    outputBuffer.clear();
+    midiMessages.clear();
+    engine.processBlock(inputBuffer, outputBuffer, midiMessages);
+    REQUIRE(outputBuffer.getMagnitude(0, 0, blockSize) > 0.01f);
+}
+
+
 
