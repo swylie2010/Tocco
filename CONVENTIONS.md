@@ -106,6 +106,39 @@ never what Rule 20 was protecting.
     signature, and it is the one act in this project that cannot be recovered from by a later fix,
     because every downstream record would inherit the lie.
 
+### Amendment, 2026-08-12 (round 17): who may countersign
+
+Rule 20 says "a session other than the one that wrote them." In practice that collapsed into "one
+specific outside reviewer, reachable only by Sowily carrying messages between two windows," and coding
+sessions began stalling on it. That was never the requirement. **The requirement is a different
+reader, not a particular one.**
+
+*   **A fresh session may countersign.** Started clean, with no memory of building the work, given
+    `docs/superpowers/specs/REVIEWER-PROMPT.md` and nothing else. An implementer knows what it *meant*
+    to do, and that knowledge quietly substitutes for reading what it *did* — which is how five
+    consecutive milestones were closed on claims the repository contradicted, each written by a session
+    that believed it was being accurate. The cure is not more care; it is a reader with no memory of
+    the intention.
+*   **The review is written from the repository, not from the notes.** Every claim checked against the
+    file it cites, with what was actually read quoted back — log last lines, file:line, the real output
+    of `git branch --contains`. A review that paraphrases the document it is reviewing is not a review.
+*   **All three checkers run, final lines quoted:** `check_proof.py`, `check_deadlines.py`,
+    `check_countersign.py`.
+*   **The reviewer must be able to say no.** Withhold for *integrity* failures — a claim the repo
+    contradicts, a check relaxed so the work could pass it, a failure omitted, a proof that cannot be
+    verified, a hash resolving to nothing. Grant despite *imperfection* — a missing test, a chore left
+    undone — provided each is named in the findings and carried forward. **A debt written down is not a
+    lie, and treating them alike teaches the wrong lesson.** A reviewer that has never withheld is not
+    reviewing; several spotless milestones in a row is a reason to look harder, not reassurance.
+*   **The implementing session never writes `COUNTERSIGNATURE GRANTED:` for its own work.** Unchanged,
+    and still the one act in this project with no repair path.
+*   **A tag points at reviewed work.** Never create a commit for the purpose of carrying a tag: a
+    "Publish release" commit made after the review points at nothing that was reviewed, and round 17
+    found `v0.55-t9f2` on exactly such a commit, on no branch at all.
+*   **Outside audit continues, periodically.** Sowily may bring any milestone to an external reviewer at
+    any time, and should every third or fourth — or whenever a result looks too clean. What changed is
+    that routine progress no longer waits on it.
+
 **Hashes, everywhere:** any commit hash written into any project document — notes, reviews,
 `RUNWAY.md` status cells — must be read back from `git` after committing and pasted, never
 paraphrased from memory of what was about to be committed. That is how all four bad hashes happened.

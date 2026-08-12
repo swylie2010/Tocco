@@ -27,6 +27,18 @@ struct ScopedRealTimeTripwire {
 private:
     bool mPrevious;
 };
+
+struct ScopedTripwireDisabler {
+    ScopedTripwireDisabler() {
+        mPrevious = gRealTimeTripwireActive;
+        gRealTimeTripwireActive = false;
+    }
+    ~ScopedTripwireDisabler() {
+        gRealTimeTripwireActive = mPrevious;
+    }
+private:
+    bool mPrevious;
+};
 #else
 using TripwireViolationHandler = void(*)(const char* msg, std::size_t size);
 inline void setTripwireViolationHandler(TripwireViolationHandler) {}
@@ -35,6 +47,11 @@ inline TripwireViolationHandler getTripwireViolationHandler() { return nullptr; 
 struct ScopedRealTimeTripwire {
     ScopedRealTimeTripwire() {}
     ~ScopedRealTimeTripwire() {}
+};
+
+struct ScopedTripwireDisabler {
+    ScopedTripwireDisabler() {}
+    ~ScopedTripwireDisabler() {}
 };
 #endif
 

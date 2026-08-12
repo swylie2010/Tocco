@@ -1445,6 +1445,10 @@ TEST_CASE("VST3 plugin hosting error hardening, fencing, and channel rejection (
     
     // Verify it is now marked as failed
     REQUIRE(engine.isPluginFailedForTrack("trk_midi"));
+
+    // Subsequent processBlock calls keep it bypassed (it stays dead)
+    engine.processBlock(inputBuffer, outputBuffer, midiMessages);
+    REQUIRE(engine.isPluginFailedForTrack("trk_midi"));
     
     // Cleaning up the bomb
     REQUIRE(stack.executeCommand(std::make_unique<RemoveInsertEffectCommand>(engine, "trk_midi", "fx_bomb"), project));

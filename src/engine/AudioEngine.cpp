@@ -673,6 +673,7 @@ void AudioEngine::renderSingleTrack(const ProcessedTrackInfo& track, const juce:
                 float* const* scratchChannels = scratch.getArrayOfWritePointers();
                 juce::AudioBuffer<float> pluginBuffer (const_cast<float**>(scratchChannels), channelsToUse, samples);
                 
+                ScopedTripwireDisabler disabler;
                 try {
                     instrumentInstance->processBlock(pluginBuffer, mTrackMidiBuffer);
                 } catch (...) {
@@ -2290,6 +2291,7 @@ void AudioEngine::applyTrackDsp(TrackDsp& dsp, const ProcessedTrackInfo& track, 
                 float* const* scratchChannels = scratch.getArrayOfWritePointers();
                 juce::AudioBuffer<float> pluginBuffer (const_cast<float**>(scratchChannels), channelsToUse, samples);
                 
+                ScopedTripwireDisabler disabler;
                 try {
                     inst->processBlock(pluginBuffer, emptyMidi);
                 } catch (...) {
