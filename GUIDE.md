@@ -14,6 +14,14 @@ This document establishes the protocols, prompt packs, and worked workflows for 
 
 ---
 
+## 0.2 Fundamental Operating Rule: The Sanctioned GUI Door (Rule 24 / R12)
+
+> **CRITICAL RULE FOR ALL AI AGENTS:**
+> - When launching or ensuring the Tocco GUI is open on the user's desktop, agents **MUST** execute `tools/open_tocco_gui.ps1` (or verify via MCP tool `get_gui_status`).
+> - Agents are **FORBIDDEN** from claiming the GUI is open by any other evidence than `tools/open_tocco_gui.ps1`'s exit code 0 or `get_gui_status` reporting `visible: true`.
+
+---
+
 ## 0.1 Fundamental Operating Rule: The Runway (Rule 22)
 
 > **CRITICAL RULE FOR ALL CODING SESSIONS:**

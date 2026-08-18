@@ -9,17 +9,30 @@
 # It never touches processes outside this project: only Tocco's own binaries
 # and python processes whose command line points at this repo's tests/.
 
+param(
+    [string]$TargetCommand = ""
+)
+
 $ErrorActionPreference = "SilentlyContinue"
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 Write-Host "[preflight] Clearing stale project processes..."
 
-# 1. Kill stale app/test binaries by name (project-specific names only).
-foreach ($name in @("Tocco", "unit_tests")) {
-    $procs = Get-Process -Name $name -ErrorAction SilentlyContinue
-    foreach ($p in $procs) {
-        Write-Host "[preflight] Killing stale $($p.ProcessName) (PID $($p.Id))"
-        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+# 1. Kill stale test binaries by name, and ONLY headless Tocco processes.
+$unitTestProcs = Get-Process -Name "unit_tests" -ErrorAction SilentlyContinue
+foreach ($p in $unitTestProcs) {
+    Write-Host "[preflight] Killing stale unit_tests (PID $($p.Id))"
+    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+}
+
+$toccoCim = Get-CimInstance Win32_Process -Filter "Name = 'Tocco.exe' OR Name = 'Tocco'" -ErrorAction SilentlyContinue
+foreach ($p in $toccoCim) {
+    $cmd = $p.CommandLine
+    if ($cmd -and ($cmd -like "*--headless*" -or $cmd -like "*--mcp*")) {
+        Write-Host "[preflight] Killing headless Tocco zombie (PID $($p.ProcessId))"
+        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+    } else {
+        Write-Host "[preflight] Preserving visible Tocco GUI process (PID $($p.ProcessId))"
     }
 }
 
@@ -50,8 +63,26 @@ foreach ($rel in $exesToCheck) {
             $fs = [System.IO.File]::Open($f, 'Open', 'ReadWrite', 'None')
             $fs.Close()
         } catch {
-            Write-Warning "[preflight] LOCKED: $rel - something still holds it. Find it with: openfiles or Resource Monitor (CPU tab -> Associated Handles), or reboot-level fix: sign out/in."
-            $lockedSomething = $true
+            $allProcs = Get-CimInstance Win32_Process -Filter "Name = 'Tocco.exe' OR Name = 'Tocco'" -ErrorAction SilentlyContinue
+            $guiP = $null
+            foreach ($proc in $allProcs) {
+                if ($proc.CommandLine -and -not ($proc.CommandLine.Contains("--headless") -or $proc.CommandLine.Contains("--mcp"))) {
+                    $guiP = $proc
+                    break
+                }
+            }
+            if ($guiP) {
+                $isBuildingTocco = (-not $TargetCommand) -or ($TargetCommand.Contains("Tocco.exe")) -or ($TargetCommand.Contains("target Tocco"))
+                if (($rel -like "*Tocco.exe") -and (-not $isBuildingTocco)) {
+                    Write-Host "[preflight] Preserving visible Tocco GUI (PID $($guiP.ProcessId)) - Tocco.exe lock not required for this run."
+                } else {
+                    Write-Warning "[preflight] LOCKED: $rel - held by visible Tocco GUI process (PID $($guiP.ProcessId)). Stopping so human can decide."
+                    $lockedSomething = $true
+                }
+            } else {
+                Write-Warning "[preflight] LOCKED: $rel - something still holds it. Find it with: openfiles or Resource Monitor (CPU tab -> Associated Handles)."
+                $lockedSomething = $true
+            }
         }
     }
 }
@@ -61,9 +92,9 @@ foreach ($rel in $exesToCheck) {
 $os = Get-CimInstance Win32_OperatingSystem
 $freeGB = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
 if ($freeGB -lt 4) {
-    Write-Warning "[preflight] Only ${freeGB}GB RAM free. Builds may crawl or freeze the machine. Close heavy apps (browser tabs, Antigravity previews) before big builds."
+    Write-Warning "[preflight] Only $freeGB GB RAM free. Builds may crawl or freeze the machine. Close heavy apps (browser tabs, Antigravity previews) before big builds."
 } else {
-    Write-Host "[preflight] RAM headroom OK (${freeGB}GB free)."
+    Write-Host "[preflight] RAM headroom OK ($freeGB GB free)."
 }
 
 if ($lockedSomething) {

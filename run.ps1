@@ -43,12 +43,12 @@ $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 # --- Refuse the classic mistake: launching the GUI and waiting on it. ---
 if (($Command -join " ") -match "Tocco\.exe") {
-    Write-Error "run.ps1 will not launch Tocco.exe: a GUI app never 'finishes', so the run would hang by design. Start the app by hand, or use the headless/MCP mode for agent-driven runs."
+    Write-Error "run.ps1 will not launch Tocco.exe: a GUI app never 'finishes', so the run would hang by design. To open the Tocco GUI, use tools/open_tocco_gui.ps1 instead."
     exit 2
 }
 
 # --- Preflight: clear zombies and locks. ---
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "preflight.ps1")
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "preflight.ps1") -TargetCommand ($Command -join " ")
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # --- Ensure CMake and build tools are on PATH if available ---

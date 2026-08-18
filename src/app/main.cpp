@@ -37,22 +37,16 @@ public:
                MusiqueBox::AudioEngine& engine, MusiqueBox::UndoStack& undoStack)
         : DocumentWindow(name, juce::Colour(0xff181926), DocumentWindow::allButtons, true) {
         writeGlobalAppLog("MainWindow", "DocumentWindow base constructor (addToDesktop=true) completed.");
-        try {
-            writeGlobalAppLog("MainWindow", "Creating MainComponent...");
-            auto* mainComp = new MusiqueBox::MainComponent(project, engine, undoStack);
-            writeGlobalAppLog("MainWindow", "MainComponent created successfully.");
-            setContentOwned(mainComp, true);
-            writeGlobalAppLog("MainWindow", "setContentOwned completed successfully.");
-            setResizable(true, false);
-            writeGlobalAppLog("MainWindow", "setResizable done.");
-            setResizeLimits(800, 600, 10000, 10000);
-            writeGlobalAppLog("MainWindow", "setResizeLimits done.");
-            writeGlobalAppLog("MainWindow", "MainWindow constructor completed successfully.");
-        } catch (const std::exception& ex) {
-            writeGlobalAppLog("MainWindow", "EXCEPTIONAL ERROR inside MainWindow constructor: " + std::string(ex.what()));
-        } catch (...) {
-            writeGlobalAppLog("MainWindow", "UNKNOWN EXCEPTIONAL ERROR inside MainWindow constructor.");
-        }
+        writeGlobalAppLog("MainWindow", "Creating MainComponent...");
+        auto* mainComp = new MusiqueBox::MainComponent(project, engine, undoStack);
+        writeGlobalAppLog("MainWindow", "MainComponent created successfully.");
+        setContentOwned(mainComp, true);
+        writeGlobalAppLog("MainWindow", "setContentOwned completed successfully.");
+        setResizable(true, false);
+        writeGlobalAppLog("MainWindow", "setResizable done.");
+        setResizeLimits(800, 600, 10000, 10000);
+        writeGlobalAppLog("MainWindow", "setResizeLimits done.");
+        writeGlobalAppLog("MainWindow", "MainWindow constructor completed successfully.");
     }
 
     ~MainWindow() override {
@@ -129,17 +123,7 @@ public:
         }
         mProject->sandboxProjectRoot = sandboxDir.getFullPathName().toStdString();
 
-        juce::File logDir = sandboxDir.getChildFile("logs");
-        logDir.createDirectory();
-        mLogFile = logDir.getChildFile("tocco_app.log");
-
         logMessage("Starting Tocco Application... (headless=" + std::string(headless ? "true" : "false") + ")");
-        juce::LookAndFeel::setDefaultLookAndFeel(&mGlobalLnf);
-        logMessage("Default global LookAndFeel set to MetalLookAndFeel.");
-
-#if JUCE_WINDOWS
-        OleInitialize(NULL);
-#endif
 
         logMessage("Allocating AudioEngine...");
         try {
@@ -237,7 +221,6 @@ public:
 
 private:
     MusiqueBox::MetalLookAndFeel mGlobalLnf;
-    juce::File mLogFile;
     std::unique_ptr<MusiqueBox::ProjectState> mProject;
     std::unique_ptr<MusiqueBox::AudioEngine> mEngine;
     std::unique_ptr<MusiqueBox::UndoStack> mUndoStack;
