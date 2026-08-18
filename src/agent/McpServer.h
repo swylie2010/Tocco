@@ -24,7 +24,7 @@ inline std::string formatJobFailure(const std::string& jobId, const std::string&
 
 class McpServer : public juce::Thread, public GuestServiceClientListener {
 public:
-    McpServer(ProjectState& project, AudioEngine& engine, UndoStack& undoStack, ShadowStateBuffer& shadowBuffer, bool isHeadless = false);
+    McpServer(ProjectState& project, AudioEngine& engine, UndoStack& undoStack, ShadowStateBuffer& shadowBuffer, bool isHeadless = false, bool enableFileIpcExplicit = false);
     ~McpServer() override;
 
     /**
@@ -44,6 +44,9 @@ public:
      */
     bool waitForMessageThread(juce::WaitableEvent& done, int timeoutMs, const char* whatFor);
 
+    void updateGuiSentinel();
+    void sweepIpcLitter();
+
 private:
     void sendResponse(const juce::var& responseObj, const std::string& projectFilePath = "");
     void sendNotification(const juce::var& notificationObj);
@@ -62,6 +65,7 @@ private:
     void executeGetShadowState(const juce::var& reqId);
     void executeDispatchCommand(const juce::var& reqId, const std::string& cmdName, const juce::var& args);
     void executeGetEngineStatus(const juce::var& reqId);
+    void executeGetGuiStatus(const juce::var& reqId);
     void executeGetMidiNotes(const juce::var& reqId, const juce::var& params);
     void executeGetUndoHistory(const juce::var& reqId);
     void executeAnalyzeAudioFile(const juce::var& reqId, const juce::var& params);
@@ -91,10 +95,12 @@ private:
     UndoStack& mUndoStack;
     ShadowStateBuffer& mShadowBuffer;
     bool mIsHeadless;
+    bool mEnableFileIpcExplicit{false};
 
     uint64_t mLastSerializedVersion{0};
     std::string mCachedShadowState;
     std::string mSessionToken;
+    std::string mStartedAtIso;
     juce::File mIpcDir;
     std::shared_ptr<std::atomic<bool>> mAliveToken;
 

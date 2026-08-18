@@ -11,7 +11,7 @@ void writeGlobalAppLog(const std::string& tag, const std::string& msg) {
     std::lock_guard<std::recursive_mutex> lock(gAppLogMutex);
     std::string timeStr = juce::Time::getCurrentTime().toString(true, true).toStdString();
     std::string line = timeStr + " [" + tag + "] " + msg + "\n";
-    std::cout << "[" << tag << "] " << msg << std::endl;
+    std::cerr << "[" << tag << "] " << msg << std::endl;
     
     if (!gLogFileHandle) {
         juce::File userLog = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Tocco").getChildFile("logs").getChildFile("tocco_app.log");

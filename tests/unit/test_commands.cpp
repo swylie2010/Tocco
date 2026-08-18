@@ -3146,7 +3146,7 @@ TEST_CASE("Security: mcp_ipc symlink-planted files are refused (F11)", "[securit
         REQUIRE(reqFile.isSymbolicLink());
         
         // Start McpServer to let it process and delete the symlink request file
-        McpServer server(project, engine, stack, shadow, true); // headless = true
+        McpServer server(project, engine, stack, shadow, true, true); // headless = true, enableFileIpcExplicit = true
         server.startThread();
         
         // Wait for the thread loop to process the file
@@ -3189,7 +3189,7 @@ TEST_CASE("Security: mcp_ipc symlink-planted files are refused (F11)", "[securit
         if (tokenFile.exists()) tokenFile.deleteFile();
         
         // Start McpServer first so it writes the session token file
-        McpServer server(project, engine, stack, shadow, true); // headless = true
+        McpServer server(project, engine, stack, shadow, true, true); // headless = true, enableFileIpcExplicit = true
         server.startThread();
         
         // Wait for the new token file to be written and read it
@@ -3244,7 +3244,7 @@ TEST_CASE("Security: mcp_ipc headless gating (F11)", "[security][ipc]") {
     if (ipcDir.exists()) ipcDir.deleteRecursively();
     
     {
-        McpServer server(project, engine, stack, shadow, true); // headless = true
+        McpServer server(project, engine, stack, shadow, true, true); // headless = true, enableFileIpcExplicit = true
         server.startThread();
         server.stopThread(1000);
     }
@@ -3254,7 +3254,7 @@ TEST_CASE("Security: mcp_ipc headless gating (F11)", "[security][ipc]") {
     // Now set TOCCO_DISABLE_FILE_IPC = 0
     setEnvironmentVariable("TOCCO_DISABLE_FILE_IPC", "0");
     {
-        McpServer server(project, engine, stack, shadow, true); // headless = true
+        McpServer server(project, engine, stack, shadow, true, true); // headless = true, enableFileIpcExplicit = true
         server.startThread();
         server.stopThread(1000);
     }

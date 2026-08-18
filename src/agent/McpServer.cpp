@@ -24,6 +24,37 @@
 
 namespace MusiqueBox {
 
+static juce::File resolveIpcDir(const ProjectState& project) {
+    if (!project.sandboxProjectRoot.empty()) {
+        juce::File sandbox(project.sandboxProjectRoot);
+        if (sandbox.exists()) {
+            return sandbox.getChildFile("mcp_ipc");
+        }
+    }
+    if (!project.projectFilePath.empty()) {
+        return juce::File(project.projectFilePath).getParentDirectory().getChildFile("mcp_ipc");
+    }
+    juce::File exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    juce::File curr = exeDir;
+    while (curr.getParentDirectory() != curr) {
+        if (curr.getChildFile("mcp_ipc").isDirectory() || curr.getChildFile("CMakeLists.txt").exists()) {
+            return curr.getChildFile("mcp_ipc");
+        }
+        curr = curr.getParentDirectory();
+    }
+    return exeDir.getChildFile("mcp_ipc");
+}
+
+static bool constantTimeCompare(const std::string& a, const std::string& b) {
+    if (a.length() != b.length()) return false;
+    unsigned char result = 0;
+    for (size_t i = 0; i < a.length(); ++i) {
+        result |= (static_cast<unsigned char>(a[i]) ^ static_cast<unsigned char>(b[i]));
+    }
+    return result == 0;
+}
+
+
 namespace {
 
 bool isStdinReady() {
@@ -203,14 +234,15 @@ inline bool parseSetInsertEffectParameter(const juce::var& args, AudioEngine& en
 // MCPSERVER CORE CLASS METHODS
 // ==========================================
 
-McpServer::McpServer(ProjectState& project, AudioEngine& engine, UndoStack& undoStack, ShadowStateBuffer& shadowBuffer, bool isHeadless)
-    : juce::Thread("McpServerThread"), mProject(project), mEngine(engine), mUndoStack(undoStack), mShadowBuffer(shadowBuffer), mIsHeadless(isHeadless) {
+McpServer::McpServer(ProjectState& project, AudioEngine& engine, UndoStack& undoStack, ShadowStateBuffer& shadowBuffer, bool isHeadless, bool enableFileIpcExplicit)
+    : juce::Thread("McpServerThread"), mProject(project), mEngine(engine), mUndoStack(undoStack), mShadowBuffer(shadowBuffer), mIsHeadless(isHeadless), mEnableFileIpcExplicit(enableFileIpcExplicit) {
     auto logStep = [](const std::string& step) {
         writeGlobalAppLog("McpServer", step);
     };
     logStep("Constructor entry.");
     mAliveToken = std::make_shared<std::atomic<bool>>(true);
-    mSessionToken = juce::String(juce::Random::getSystemRandom().nextInt64()).toStdString();
+    mSessionToken = juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()).toStdString();
+    mStartedAtIso = juce::Time::getCurrentTime().toString(true, true).toStdString();
     
     // --- STDOUT HARDENING FOR HEADLESS MCP ---
     if (mIsHeadless) {
@@ -233,13 +265,9 @@ McpServer::McpServer(ProjectState& project, AudioEngine& engine, UndoStack& undo
         mOldCoutBuffer = std::cout.rdbuf(std::cerr.rdbuf());
     }
 
-    juce::File projectFolder;
-    if (!mProject.projectFilePath.empty()) {
-        projectFolder = juce::File(mProject.projectFilePath).getParentDirectory();
-    } else {
-        projectFolder = juce::File::getCurrentWorkingDirectory();
-    }
-    mIpcDir = projectFolder.getChildFile("mcp_ipc");
+    mIpcDir = resolveIpcDir(mProject);
+    logStep("Resolved IPC directory: " + mIpcDir.getFullPathName().toStdString());
+    sweepIpcLitter();
 
     logStep("Calling initializeRegistry...");
     initializeRegistry();
@@ -2264,7 +2292,7 @@ bool McpServer::validateAndCleanArgs(const CommandInfo& cmd, const juce::var& in
 void McpServer::run() {
     std::string lineBuffer;
     
-    bool allowFileIpc = true; // Enabled by default to support seamless human-agent co-collaboration in the GUI
+    bool allowFileIpc = (!mIsHeadless || mEnableFileIpcExplicit);
     const char* disableEnv = std::getenv("TOCCO_DISABLE_FILE_IPC");
     if (disableEnv != nullptr && std::string(disableEnv) == "1") {
         allowFileIpc = false;
@@ -2281,9 +2309,15 @@ void McpServer::run() {
     bool stdinClosed = false;
     juce::uint32 lastReclaimTime = juce::Time::getMillisecondCounter();
     juce::uint32 lastIpcCheckTime = 0;
+    juce::uint32 lastSentinelTime = 0;
 
     while (!threadShouldExit()) {
         auto now = juce::Time::getMillisecondCounter();
+
+        if (!mIsHeadless && (now - lastSentinelTime >= 1000)) {
+            lastSentinelTime = now;
+            updateGuiSentinel();
+        }
 
         // --- FILE-BASED IPC FALLBACK ---
         if (allowFileIpc && (now - lastIpcCheckTime >= 100)) {
@@ -2315,7 +2349,7 @@ void McpServer::run() {
                             if (!reqParsed.isVoid() && reqParsed.getDynamicObject()) {
                                 auto* reqObj = reqParsed.getDynamicObject();
                                 std::string reqToken = reqObj->getProperty("token").toString().toStdString();
-                                if (reqToken != mSessionToken) {
+                                if (!constantTimeCompare(reqToken, mSessionToken)) {
                                     std::cerr << "Security Violation: File IPC request token mismatch.\n";
                                     juce::var reqId = reqObj->getProperty("id");
                                     sendErrorResponse(reqId, -32000, "Security Violation: File IPC token mismatch");
@@ -2534,6 +2568,13 @@ void McpServer::handleToolsList(const juce::var& reqId) {
     tool1->setProperty("inputSchema", juce::var(new juce::DynamicObject()));
     tools.add(juce::var(tool1));
     
+    // get_gui_status
+    auto* toolGuiStatus = new juce::DynamicObject();
+    toolGuiStatus->setProperty("name", "get_gui_status");
+    toolGuiStatus->setProperty("description", "Get live GUI visibility sentinel state, session metadata, window bounds, and IPC directory path.");
+    toolGuiStatus->setProperty("inputSchema", juce::var(new juce::DynamicObject()));
+    tools.add(juce::var(toolGuiStatus));
+    
     // dispatch_command
     auto* tool2 = new juce::DynamicObject();
     tool2->setProperty("name", "dispatch_command");
@@ -2680,6 +2721,8 @@ void McpServer::handleToolsCall(const juce::var& reqId, const juce::var& params)
         executeGetJobStatus(reqId, toolArgs);
     } else if (toolName == "get_state_delta") {
         executeGetStateDelta(reqId, toolArgs);
+    } else if (toolName == "get_gui_status") {
+        executeGetGuiStatus(reqId);
     } else if (toolName == "get_engine_status") {
         executeGetEngineStatus(reqId);
     } else if (toolName == "get_midi_notes") {
@@ -4008,6 +4051,176 @@ void McpServer::onGuestStatusChanged(bool isAlive) {
     params->setProperty("is_alive", isAlive);
     root->setProperty("params", juce::var(params));
     sendNotification(juce::var(root));
+}
+
+
+void McpServer::sweepIpcLitter() {
+    if (!mIpcDir.isDirectory()) return;
+    auto childFiles = mIpcDir.findChildFiles(juce::File::findFiles, false, "*");
+    for (const auto& f : childFiles) {
+        juce::String name = f.getFileName();
+        if (name.startsWith(".gui_alive_temp_") || name.startsWith(".token_temp")) {
+            f.deleteFile();
+        }
+    }
+}
+
+void McpServer::updateGuiSentinel() {
+    if (mIsHeadless) return;
+
+    uint64_t pid = 0;
+    uint64_t sessionId = 0;
+    std::string hwndStr = "0x0";
+    bool visible = false;
+    bool minimized = false;
+    int boundsX = 0, boundsY = 0, boundsW = 0, boundsH = 0;
+
+#if JUCE_WINDOWS
+    pid = static_cast<uint64_t>(GetCurrentProcessId());
+    DWORD sid = 0;
+    if (ProcessIdToSessionId(static_cast<DWORD>(pid), &sid)) {
+        sessionId = static_cast<uint64_t>(sid);
+    }
+#else
+    pid = static_cast<uint64_t>(getpid());
+#endif
+
+    if (juce::TopLevelWindow::getNumTopLevelWindows() > 0) {
+        auto* top = juce::TopLevelWindow::getTopLevelWindow(0);
+        if (top != nullptr) {
+            auto b = top->getScreenBounds();
+            boundsX = b.getX(); boundsY = b.getY();
+            boundsW = b.getWidth(); boundsH = b.getHeight();
+
+            if (auto* peer = top->getPeer()) {
+                void* nativeHandle = peer->getNativeHandle();
+                if (nativeHandle != nullptr) {
+                    char buf[32];
+                    snprintf(buf, sizeof(buf), "0x%p", nativeHandle);
+                    hwndStr = buf;
+#if JUCE_WINDOWS
+                    HWND hwnd = static_cast<HWND>(nativeHandle);
+                    visible = (IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0);
+                    minimized = (IsIconic(hwnd) != 0);
+#else
+                    visible = top->isShowing();
+#endif
+                }
+            }
+        }
+    }
+
+    juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+    obj->setProperty("pid", static_cast<int64_t>(pid));
+    obj->setProperty("session_id", static_cast<int64_t>(sessionId));
+    obj->setProperty("hwnd", juce::String(hwndStr));
+    obj->setProperty("visible", visible);
+    obj->setProperty("minimized", minimized);
+
+    juce::Array<juce::var> boundsArr;
+    boundsArr.add(boundsX); boundsArr.add(boundsY);
+    boundsArr.add(boundsW); boundsArr.add(boundsH);
+    obj->setProperty("bounds", boundsArr);
+
+    obj->setProperty("project_root", juce::String(mProject.sandboxProjectRoot));
+    obj->setProperty("started_at", juce::String(mStartedAtIso));
+    obj->setProperty("timestamp", juce::Time::getCurrentTime().toString(true, true));
+    obj->setProperty("timestamp_unix", juce::Time::currentTimeMillis() / 1000.0);
+
+    juce::String jsonStr = juce::JSON::toString(juce::var(obj), false);
+
+    if (!mIpcDir.exists()) {
+        mIpcDir.createDirectory();
+    }
+
+    std::string tempName = ".gui_alive_temp_" + std::to_string(pid);
+    juce::File tempFile = mIpcDir.getChildFile(tempName);
+    tempFile.replaceWithText(jsonStr);
+
+    juce::File targetFile = mIpcDir.getChildFile("gui_alive.json");
+    tempFile.moveFileTo(targetFile);
+}
+
+void McpServer::executeGetGuiStatus(const juce::var& reqId) {
+    uint64_t pid = 0;
+    uint64_t sessionId = 0;
+    std::string hwndStr = "0x0";
+    bool visible = false;
+    bool minimized = false;
+    int boundsX = 0, boundsY = 0, boundsW = 0, boundsH = 0;
+
+#if JUCE_WINDOWS
+    pid = static_cast<uint64_t>(GetCurrentProcessId());
+    DWORD sid = 0;
+    if (ProcessIdToSessionId(static_cast<DWORD>(pid), &sid)) {
+        sessionId = static_cast<uint64_t>(sid);
+    }
+#else
+    pid = static_cast<uint64_t>(getpid());
+#endif
+
+    if (juce::TopLevelWindow::getNumTopLevelWindows() > 0) {
+        auto* top = juce::TopLevelWindow::getTopLevelWindow(0);
+        if (top != nullptr) {
+            auto b = top->getScreenBounds();
+            boundsX = b.getX(); boundsY = b.getY();
+            boundsW = b.getWidth(); boundsH = b.getHeight();
+
+            if (auto* peer = top->getPeer()) {
+                void* nativeHandle = peer->getNativeHandle();
+                if (nativeHandle != nullptr) {
+                    char buf[32];
+                    snprintf(buf, sizeof(buf), "0x%p", nativeHandle);
+                    hwndStr = buf;
+#if JUCE_WINDOWS
+                    HWND hwnd = static_cast<HWND>(nativeHandle);
+                    visible = (IsWindowVisible(hwnd) != 0 && IsIconic(hwnd) == 0);
+                    minimized = (IsIconic(hwnd) != 0);
+#else
+                    visible = top->isShowing();
+#endif
+                }
+            }
+        }
+    }
+
+    juce::DynamicObject::Ptr result = new juce::DynamicObject();
+    result->setProperty("pid", static_cast<int64_t>(pid));
+    result->setProperty("session_id", static_cast<int64_t>(sessionId));
+    result->setProperty("hwnd", juce::String(hwndStr));
+    result->setProperty("visible", visible);
+    result->setProperty("minimized", minimized);
+
+    juce::Array<juce::var> boundsArr;
+    boundsArr.add(boundsX); boundsArr.add(boundsY);
+    boundsArr.add(boundsW); boundsArr.add(boundsH);
+    result->setProperty("bounds", boundsArr);
+
+    result->setProperty("project_root", juce::String(mProject.sandboxProjectRoot));
+    result->setProperty("started_at", juce::String(mStartedAtIso));
+    result->setProperty("timestamp", juce::Time::getCurrentTime().toString(true, true));
+    result->setProperty("timestamp_unix", juce::Time::currentTimeMillis() / 1000.0);
+    result->setProperty("ipc_dir", mIpcDir.getFullPathName());
+
+    injectResponseMeta(result.get());
+
+    juce::DynamicObject::Ptr contentObj = new juce::DynamicObject();
+    contentObj->setProperty("type", "text");
+    contentObj->setProperty("text", juce::JSON::toString(juce::var(result), false));
+
+    juce::Array<juce::var> contentArray;
+    contentArray.add(juce::var(contentObj));
+
+    juce::DynamicObject::Ptr resObj = new juce::DynamicObject();
+    resObj->setProperty("content", contentArray);
+    resObj->setProperty("isError", false);
+
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    root->setProperty("result", juce::var(resObj));
+
+    sendResponse(juce::var(root));
 }
 
 } // namespace MusiqueBox

@@ -96,12 +96,16 @@ public:
         
         auto args = getCommandLineParameterArray();
         bool headless = false;
+        bool enableFileIpc = false;
         std::string projectRootPath;
 
         for (int i = 0; i < args.size(); ++i) {
             auto arg = args[i];
             if (arg == "--headless" || arg == "--mcp") {
                 headless = true;
+            }
+            if (arg == "--enable-file-ipc") {
+                enableFileIpc = true;
             }
             if (arg == "--project-root" && i + 1 < args.size()) {
                 projectRootPath = args[i + 1].toStdString();
@@ -163,7 +167,7 @@ public:
         if (headless) {
             std::cout << "Tocco Version 0.1.0-mvp\nRunning in HEADLESS MCP Agent mode.\n";
             logMessage("Starting Headless MCP Server...");
-            mMcpServer = std::make_unique<MusiqueBox::McpServer>(*mProject, *mEngine, *mUndoStack, *mShadowBuffer, true);
+            mMcpServer = std::make_unique<MusiqueBox::McpServer>(*mProject, *mEngine, *mUndoStack, *mShadowBuffer, true, enableFileIpc);
             mEngine->prepareToPlay(44100.0, 512);
             mMcpServer->startServer();
         } else {
@@ -172,7 +176,7 @@ public:
             
             try {
                 logMessage("Constructing GUI McpServer...");
-                mMcpServer = std::make_unique<MusiqueBox::McpServer>(*mProject, *mEngine, *mUndoStack, *mShadowBuffer, false);
+                mMcpServer = std::make_unique<MusiqueBox::McpServer>(*mProject, *mEngine, *mUndoStack, *mShadowBuffer, false, enableFileIpc);
                 logMessage("GUI McpServer constructed. Calling prepareToPlay...");
                 mEngine->prepareToPlay(44100.0, 512);
                 logMessage("prepareToPlay completed. Starting McpServer thread...");

@@ -63,6 +63,9 @@ if (Test-Path $pioCmakePath) {
 # --- Cap build parallelism (cmake --build respects this env var). ---
 if (-not $env:CMAKE_BUILD_PARALLEL_LEVEL) { $env:CMAKE_BUILD_PARALLEL_LEVEL = "4" }
 
+# --- Disable file IPC for agent-driven headless/test runs ---
+$env:TOCCO_DISABLE_FILE_IPC = "1"
+
 # --- Log file. ---
 $logDir = Join-Path $repoRoot "logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
