@@ -57,3 +57,12 @@ stdout
 
 unit_tests_report.txt
 test_results.xml
+
+# R12 Sitting 0 sweep additions
+scratch_diff.txt
+catch2_run.log
+test_err.txt
+test_out.txt
+output.log
+*.TMP
+tocco_*.tar.gz
