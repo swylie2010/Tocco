@@ -8,6 +8,7 @@
 #include <state/PathUtils.h>
 #include <shadow/ShadowState.h>
 #include <common/Version.h>
+#include <common/AppLogger.h>
 #include <iostream>
 #include <filesystem>
 
@@ -204,27 +205,33 @@ inline bool parseSetInsertEffectParameter(const juce::var& args, AudioEngine& en
 
 McpServer::McpServer(ProjectState& project, AudioEngine& engine, UndoStack& undoStack, ShadowStateBuffer& shadowBuffer, bool isHeadless)
     : juce::Thread("McpServerThread"), mProject(project), mEngine(engine), mUndoStack(undoStack), mShadowBuffer(shadowBuffer), mIsHeadless(isHeadless) {
-    mAliveToken = std::make_shared<bool>(true);
+    auto logStep = [](const std::string& step) {
+        writeGlobalAppLog("McpServer", step);
+    };
+    logStep("Constructor entry.");
+    mAliveToken = std::make_shared<std::atomic<bool>>(true);
     mSessionToken = juce::String(juce::Random::getSystemRandom().nextInt64()).toStdString();
     
     // --- STDOUT HARDENING FOR HEADLESS MCP ---
-    std::cout.flush();
-    fflush(stdout);
+    if (mIsHeadless) {
+        std::cout.flush();
+        fflush(stdout);
 
 #ifdef _WIN32
-    mOriginalStdoutFd = _dup(1);
-    if (_dup2(2, 1) != 0) {
-        std::cerr << "Warning: Failed to redirect stdout to stderr on Windows.\n";
-    }
+        mOriginalStdoutFd = _dup(1);
+        if (_dup2(2, 1) != 0) {
+            std::cerr << "Warning: Failed to redirect stdout to stderr on Windows.\n";
+        }
 #else
-    mOriginalStdoutFd = dup(1);
-    if (dup2(2, 1) != 0) {
-        std::cerr << "Warning: Failed to redirect stdout to stderr on POSIX.\n";
-    }
+        mOriginalStdoutFd = dup(1);
+        if (dup2(2, 1) != 0) {
+            std::cerr << "Warning: Failed to redirect stdout to stderr on POSIX.\n";
+        }
 #endif
 
-    mPrivateStdoutFd = mOriginalStdoutFd;
-    mOldCoutBuffer = std::cout.rdbuf(std::cerr.rdbuf());
+        mPrivateStdoutFd = mOriginalStdoutFd;
+        mOldCoutBuffer = std::cout.rdbuf(std::cerr.rdbuf());
+    }
 
     juce::File projectFolder;
     if (!mProject.projectFilePath.empty()) {
@@ -234,13 +241,14 @@ McpServer::McpServer(ProjectState& project, AudioEngine& engine, UndoStack& undo
     }
     mIpcDir = projectFolder.getChildFile("mcp_ipc");
 
+    logStep("Calling initializeRegistry...");
     initializeRegistry();
 
-    if (mIsHeadless) {
-        if (auto* client = GuestServiceClient::getActiveInstance()) {
-            client->addListener(this);
-        }
+    logStep("Adding listener to GuestServiceClient...");
+    if (auto* client = GuestServiceClient::getActiveInstance()) {
+        client->addListener(this);
     }
+    logStep("Constructor finished.");
 }
 
 McpServer::~McpServer() {
@@ -249,10 +257,8 @@ McpServer::~McpServer() {
     }
     stopServer();
 
-    if (mIsHeadless) {
-        if (auto* client = GuestServiceClient::getActiveInstance()) {
-            client->removeListener(this);
-        }
+    if (auto* client = GuestServiceClient::getActiveInstance()) {
+        client->removeListener(this);
     }
 
     if (mOldCoutBuffer != nullptr) {
@@ -289,9 +295,29 @@ juce::File McpServer::getAssetsDir() const {
     return assetDir;
 }
 
+bool McpServer::waitForMessageThread(juce::WaitableEvent& done, int timeoutMs, const char* whatFor) {
+    const auto startTime = juce::Time::getMillisecondCounterHiRes();
+    const double deadline = startTime + static_cast<double>(timeoutMs);
+    while (!threadShouldExit()) {
+        if (done.wait(50)) {
+            return true;
+        }
+        if (juce::Time::getMillisecondCounterHiRes() >= deadline) {
+            const double elapsed = juce::Time::getMillisecondCounterHiRes() - startTime;
+            DBG("McpServer: Timeout waiting for message thread (" << whatFor << ") after " << elapsed << " ms");
+            juce::Logger::writeToLog("McpServer: Timeout waiting for message thread (" + juce::String(whatFor) + ") after " + juce::String(elapsed, 1) + " ms");
+            return false;
+        }
+    }
+    return false;
+}
+
 std::string McpServer::serializeProjectStateSafe(std::string* outProjectPath) {
     uint64_t currentVersion = mUndoStack.getVersion();
     if (currentVersion == mLastSerializedVersion && !mCachedShadowState.empty()) {
+        if (outProjectPath != nullptr) {
+            *outProjectPath = mProject.projectFilePath;
+        }
         return mCachedShadowState;
     }
 
@@ -332,10 +358,13 @@ std::string McpServer::serializeProjectStateSafe(std::string* outProjectPath) {
                 context->finishedEvent.signal();
             });
 
-            while (!threadShouldExit() && !context->finishedEvent.wait(50)) {}
-            currentJson = std::move(context->json);
-            if (outProjectPath != nullptr) {
-                *outProjectPath = context->projectFilePath;
+            if (waitForMessageThread(context->finishedEvent, 5000, "serializeProjectSafe")) {
+                currentJson = std::move(context->json);
+                if (outProjectPath != nullptr) {
+                    *outProjectPath = context->projectFilePath;
+                }
+            } else {
+                currentJson = mCachedShadowState;
             }
         }
     } else {
@@ -536,6 +565,40 @@ void McpServer::initializeRegistry() {
             if (!obj) return false;
             bool enabled = static_cast<bool>(obj->getProperty("enabled"));
             return stack.executeCommand(std::make_unique<SetCountInCommand>(eng, enabled), proj);
+        }
+    });
+
+    // 8b. set_cycle_region
+    mRegistry.push_back({
+        "set_cycle_region",
+        "Set transport cycle / loop region start and end beats.",
+        true,
+        makeSchema({
+            {"start_beat", makeProp("number", "Cycle start beat (>= 0).")},
+            {"end_beat", makeProp("number", "Cycle end beat (> start_beat).")}
+        }, {"start_beat", "end_beat"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            double startBeat = static_cast<double>(obj->getProperty("start_beat"));
+            double endBeat = static_cast<double>(obj->getProperty("end_beat"));
+            return stack.executeCommand(std::make_unique<SetCycleRegionCommand>(startBeat, endBeat, &eng), proj);
+        }
+    });
+
+    // 8c. set_cycle_enabled
+    mRegistry.push_back({
+        "set_cycle_enabled",
+        "Enable or disable transport cycle / loop playback.",
+        true,
+        makeSchema({
+            {"enabled", makeProp("boolean", "Cycle enabled status.")}
+        }, {"enabled"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            bool enabled = static_cast<bool>(obj->getProperty("enabled"));
+            return stack.executeCommand(std::make_unique<SetCycleEnabledCommand>(enabled, &eng), proj);
         }
     });
 
@@ -815,23 +878,29 @@ void McpServer::initializeRegistry() {
         makeSchema({
             {"region_id", makeProp("string", "Target MIDI region ID.")},
             {"note_id", makeProp("string", "Optional custom note ID.")},
+            {"id", makeProp("string", "Optional custom note ID (alias for note_id).")},
             {"pitch", makeProp("integer", "MIDI pitch (0-127).")},
             {"start_beat", makeProp("number", "Start position relative to the region start.")},
             {"length_beats", makeProp("number", "Note length in beats.")},
             {"velocity", makeProp("number", "Optional velocity (0.0-1.0, default 0.8).")},
-            {"pitch_offset_cents", makeProp("number", "Optional pitch offset in cents (default 0.0).")}
+            {"pitch_offset_cents", makeProp("number", "Optional pitch offset in cents (default 0.0).")},
+            {"lyric", makeProp("string", "Optional lyric syllable associated with this note.")}
         }, {"region_id", "pitch", "start_beat", "length_beats"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
             auto* obj = args.getDynamicObject();
             if (!obj) return false;
             std::string regionId = obj->getProperty("region_id").toString().toStdString();
             MidiNote note;
-            note.id = obj->getProperty("note_id").toString().toStdString();
+            note.id = obj->hasProperty("note_id") ? obj->getProperty("note_id").toString().toStdString() : (obj->hasProperty("id") ? obj->getProperty("id").toString().toStdString() : "");
             note.pitch = static_cast<int>(obj->getProperty("pitch"));
             note.startBeat = static_cast<double>(obj->getProperty("start_beat"));
             note.lengthBeats = static_cast<double>(obj->getProperty("length_beats"));
-            note.velocity = obj->hasProperty("velocity") ? static_cast<float>(obj->getProperty("velocity")) : 0.8f;
+            float rawVel = obj->hasProperty("velocity") ? static_cast<float>(obj->getProperty("velocity")) : 0.8f;
+            note.velocity = (rawVel > 1.0f) ? (rawVel / 127.0f) : rawVel;
             note.pitchOffsetCents = obj->hasProperty("pitch_offset_cents") ? static_cast<double>(obj->getProperty("pitch_offset_cents")) : 0.0;
+            if (obj->hasProperty("lyric")) {
+                note.lyric = obj->getProperty("lyric").toString().toStdString();
+            }
             return stack.executeCommand(std::make_unique<AddMidiNoteCommand>(regionId, note), proj, &outCreatedId);
         }
     });
@@ -1294,10 +1363,7 @@ void McpServer::initializeRegistry() {
         [](const juce::var&, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
             bool success = stack.executeCommand(std::make_unique<NewProjectCommand>(), proj);
             if (success) {
-                eng.setBpm(proj.bpm);
-                eng.setMasterVolumeDb(proj.masterVolumeDb);
-                eng.setMetronomeEnabled(proj.metronomeEnabled);
-                eng.setCountInEnabled(proj.countInEnabled);
+                eng.syncProjectGlobalState(proj);
             }
             return success;
         }
@@ -1343,10 +1409,7 @@ void McpServer::initializeRegistry() {
             }
             bool success = stack.executeCommand(std::make_unique<LoadProjectCommand>(resolvedFile.getFullPathName().toStdString(), &eng), proj);
             if (success) {
-                eng.setBpm(proj.bpm);
-                eng.setMasterVolumeDb(proj.masterVolumeDb);
-                eng.setMetronomeEnabled(proj.metronomeEnabled);
-                eng.setCountInEnabled(proj.countInEnabled);
+                eng.syncProjectGlobalState(proj);
                 syncEngineTracks(proj, eng);
                 syncEngineMidiNotes(proj, eng);
             }
@@ -1716,6 +1779,53 @@ void McpServer::initializeRegistry() {
         }
     });
 
+    // 47c. distribute_lyrics
+    auto* distLyricsSchema = new juce::DynamicObject();
+    distLyricsSchema->setProperty("type", "object");
+
+    auto* distLyricsProps = new juce::DynamicObject();
+    distLyricsProps->setProperty("region_id", makeProp("string", "The ID of the target MIDI region."));
+    distLyricsProps->setProperty("syllables", makeProp("string", "Hyphenated string or list of syllables to distribute across region notes in onset order."));
+    distLyricsProps->setProperty("allow_partial", makeProp("boolean", "Optional: if true, apply partial mapping when syllable count exceeds note count (default false)."));
+
+    distLyricsSchema->setProperty("properties", juce::var(distLyricsProps));
+    juce::Array<juce::var> distLyricsRequired;
+    distLyricsRequired.add("region_id");
+    distLyricsRequired.add("syllables");
+    distLyricsSchema->setProperty("required", distLyricsRequired);
+
+    mRegistry.push_back({
+        "distribute_lyrics",
+        "Distribute hyphenated lyrics across MIDI notes in onset order.",
+        true,
+        juce::var(distLyricsSchema),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            bool allowPartial = obj->hasProperty("allow_partial") ? static_cast<bool>(obj->getProperty("allow_partial")) : false;
+
+            std::vector<std::string> syllables;
+            juce::var syllVar = obj->getProperty("syllables");
+            if (syllVar.isArray()) {
+                auto* arr = syllVar.getArray();
+                for (int i = 0; i < arr->size(); ++i) {
+                    syllables.push_back(arr->getReference(i).toString().toStdString());
+                }
+            } else if (syllVar.isString()) {
+                syllables = tocco::parseHyphenatedSyllables(syllVar.toString().toStdString());
+            } else {
+                stack.setLastErrorMsg("Invalid syllables parameter: must be a hyphenated string or array of strings.");
+                return false;
+            }
+
+            auto cmd = std::make_unique<DistributeLyricsCommand>(regionId, syllables, allowPartial);
+            bool ok = stack.executeDirect(std::move(cmd), proj);
+            return ok;
+        }
+    });
+
     // 48. create_midi_region
     mRegistry.push_back({
         "create_midi_region",
@@ -1861,6 +1971,28 @@ void McpServer::initializeRegistry() {
             {"mode", makeProp("string", "Regeneration mode: 'as_recorded' or 'from_current_notes'.")}
         }, {"region_id", "mode"}),
         [](const juce::var&, ProjectState&, AudioEngine&, UndoStack&, std::string&) { return false; }
+    });
+
+    // 53. set_region_singing_payload
+    mRegistry.push_back({
+        "set_region_singing_payload",
+        "Set the recorded singing request payload on a generated audio region.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "Target audio region ID.")},
+            {"payload_json", makeProp("string", "JSON string of the singing request payload.")},
+            {"source_midi_track_id", makeProp("string", "Optional source MIDI track ID.")},
+            {"source_midi_region_id", makeProp("string", "Optional source MIDI region ID.")}
+        }, {"region_id", "payload_json"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regionId = obj->getProperty("region_id").toString().toStdString();
+            std::string payloadJson = obj->getProperty("payload_json").toString().toStdString();
+            std::string sourceTrackId = obj->hasProperty("source_midi_track_id") ? obj->getProperty("source_midi_track_id").toString().toStdString() : "";
+            std::string sourceRegionId = obj->hasProperty("source_midi_region_id") ? obj->getProperty("source_midi_region_id").toString().toStdString() : "";
+            return stack.executeCommand(std::make_unique<SetRegionSingingPayloadCommand>(regionId, payloadJson, sourceTrackId, sourceRegionId), proj);
+        }
     });
 }
 
@@ -2148,10 +2280,14 @@ void McpServer::run() {
     
     bool stdinClosed = false;
     juce::uint32 lastReclaimTime = juce::Time::getMillisecondCounter();
+    juce::uint32 lastIpcCheckTime = 0;
 
     while (!threadShouldExit()) {
+        auto now = juce::Time::getMillisecondCounter();
+
         // --- FILE-BASED IPC FALLBACK ---
-        if (allowFileIpc) {
+        if (allowFileIpc && (now - lastIpcCheckTime >= 100)) {
+            lastIpcCheckTime = now;
             juce::File reqFile = mIpcDir.getChildFile("request.json");
             if (reqFile.existsAsFile()) {
                 if (reqFile.isSymbolicLink()) {
@@ -2223,12 +2359,14 @@ void McpServer::run() {
                 }
             } else {
                 stdinClosed = true; // Stdin reached EOF or error, stop checking it
+                if (mIsHeadless) {
+                    signalThreadShouldExit();
+                }
             }
         } else {
             wait(10); // Polling timeout
         }
 
-        auto now = juce::Time::getMillisecondCounter();
         if (now - lastReclaimTime >= 100) {
             lastReclaimTime = now;
             mEngine.reclaimSnapshots();
@@ -2246,10 +2384,8 @@ void McpServer::sendResponse(const juce::var& responseObj, const std::string& pr
     juce::String responseJson = juce::JSON::toString(responseObj, true);
     std::string responseStr = responseJson.toStdString() + "\n";
     
-    std::lock_guard<std::mutex> lock(mResponseMutex);
-    
-    if (mLastIpcRequestWasFile) {
-        mLastIpcRequestWasFile = false; // Reset the flag
+    bool isFileIpc = mLastIpcRequestWasFile.exchange(false);
+    if (isFileIpc) {
         juce::File respFile = mIpcDir.getChildFile("response.json");
         
         if (respFile.isSymbolicLink()) {
@@ -2268,6 +2404,7 @@ void McpServer::sendResponse(const juce::var& responseObj, const std::string& pr
         return;
     }
     
+    std::lock_guard<std::mutex> lock(mResponseMutex);
     if (mPrivateStdoutFd != -1) {
 #ifdef _WIN32
         _write(mPrivateStdoutFd, responseStr.c_str(), static_cast<unsigned int>(responseStr.size()));
@@ -2282,6 +2419,13 @@ void McpServer::sendResponse(const juce::var& responseObj, const std::string& pr
 void McpServer::sendNotification(const juce::var& notificationObj) {
     juce::String notificationJson = juce::JSON::toString(notificationObj, true);
     std::string notificationStr = notificationJson.toStdString() + "\n";
+
+    bool isFileIpc = mLastIpcRequestWasFile.exchange(false);
+    if (isFileIpc) {
+        // Decision of record (A21-13 / R11 Spec §4.5): get_job_status polling is the supported outcome channel on file IPC.
+        // Notifications are not written to response.json to avoid overwriting pending command responses.
+        return;
+    }
 
     std::lock_guard<std::mutex> lock(mResponseMutex);
     if (mPrivateStdoutFd != -1) {
@@ -2494,6 +2638,26 @@ void McpServer::handleToolsList(const juce::var& reqId) {
     }));
     tools.add(juce::var(toolStateDelta));
 
+    // distribute_lyrics
+    auto* toolDistributeLyrics = new juce::DynamicObject();
+    toolDistributeLyrics->setProperty("name", "distribute_lyrics");
+    toolDistributeLyrics->setProperty("description", "Distribute hyphenated lyrics across MIDI notes in onset order.");
+    toolDistributeLyrics->setProperty("inputSchema", makeSchema({
+        {"region_id", makeProp("string", "The ID of the target MIDI region.")},
+        {"syllables", makeProp("string", "Hyphenated string or list of syllables to distribute across region notes in onset order.")},
+        {"allow_partial", makeProp("boolean", "Optional: if true, apply partial mapping when syllable count exceeds note count (default false).")}
+    }, {"region_id", "syllables"}));
+    tools.add(juce::var(toolDistributeLyrics));
+
+    // get_job_status
+    auto* toolGetJobStatus = new juce::DynamicObject();
+    toolGetJobStatus->setProperty("name", "get_job_status");
+    toolGetJobStatus->setProperty("description", "Get the status and progress of SVS generation jobs.");
+    toolGetJobStatus->setProperty("inputSchema", makeSchema({
+        {"job_id", makeProp("string", "Optional: filter by specific job ID")}
+    }));
+    tools.add(juce::var(toolGetJobStatus));
+
     result->setProperty("tools", tools);
     injectResponseMeta(result);
     root->setProperty("result", juce::var(result));
@@ -2512,6 +2676,8 @@ void McpServer::handleToolsCall(const juce::var& reqId, const juce::var& params)
     
     if (toolName == "get_shadow_state") {
         executeGetShadowState(reqId);
+    } else if (toolName == "get_job_status") {
+        executeGetJobStatus(reqId, toolArgs);
     } else if (toolName == "get_state_delta") {
         executeGetStateDelta(reqId, toolArgs);
     } else if (toolName == "get_engine_status") {
@@ -2528,6 +2694,8 @@ void McpServer::handleToolsCall(const juce::var& reqId, const juce::var& params)
         executeRegenerateVocalTake(reqId, toolArgs);
     } else if (toolName == "delete_track") {
         executeDispatchCommand(reqId, "delete_track", toolArgs);
+    } else if (toolName == "distribute_lyrics") {
+        executeDispatchCommand(reqId, "distribute_lyrics", toolArgs);
     } else if (toolName == "dispatch_command") {
         auto* argsObj = toolArgs.getDynamicObject();
         if (!argsObj) {
@@ -2598,7 +2766,10 @@ void McpServer::executeGetStateDelta(const juce::var& reqId, const juce::var& pa
                 context->server->executeGetStateDelta(context->reqId, context->params);
                 context->finished.signal();
             });
-            while (!threadShouldExit() && !context->finished.wait(50)) {}
+            if (!waitForMessageThread(context->finished, 5000, "executeGetStateDelta")) {
+                sendErrorResponse(reqId, -32000, "Timeout waiting for message thread in executeGetStateDelta");
+                return;
+            }
             return;
         }
     }
@@ -2806,7 +2977,11 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
                     context->finishedEvent.signal();
                 });
 
-                while (!threadShouldExit() && !context->finishedEvent.wait(50)) {}
+                int timeoutMs = (cmdName == "scan_plugins") ? 120000 : 10000;
+                if (!waitForMessageThread(context->finishedEvent, timeoutMs, "executeDispatchCommand")) {
+                    sendErrorResponse(reqId, -32000, "Timeout waiting for message thread in executeDispatchCommand: " + cmdName);
+                    return;
+                }
                 
                 success = context->success;
                 createdId = context->createdId;
@@ -3114,7 +3289,10 @@ void McpServer::executeGetEngineStatus(const juce::var& reqId) {
                 context->server->executeGetEngineStatus(context->reqId);
                 context->finished.signal();
             });
-            while (!threadShouldExit() && !context->finished.wait(50)) {}
+            if (!waitForMessageThread(context->finished, 5000, "executeGetEngineStatus")) {
+                sendErrorResponse(reqId, -32000, "Timeout waiting for message thread in executeGetEngineStatus");
+                return;
+            }
             return;
         }
     }
@@ -3180,7 +3358,10 @@ void McpServer::executeGetMidiNotes(const juce::var& reqId, const juce::var& par
                 context->server->executeGetMidiNotes(context->reqId, context->params);
                 context->finished.signal();
             });
-            while (!threadShouldExit() && !context->finished.wait(50)) {}
+            if (!waitForMessageThread(context->finished, 5000, "executeGetMidiNotes")) {
+                sendErrorResponse(reqId, -32000, "Timeout waiting for message thread in executeGetMidiNotes");
+                return;
+            }
             return;
         }
     }
@@ -3290,7 +3471,10 @@ void McpServer::executeGetUndoHistory(const juce::var& reqId) {
                 context->server->executeGetUndoHistory(context->reqId);
                 context->finished.signal();
             });
-            while (!threadShouldExit() && !context->finished.wait(50)) {}
+            if (!waitForMessageThread(context->finished, 5000, "executeGetUndoHistory")) {
+                sendErrorResponse(reqId, -32000, "Timeout waiting for message thread in executeGetUndoHistory");
+                return;
+            }
             return;
         }
     }
@@ -3329,7 +3513,10 @@ void McpServer::executeAnalyzeAudioFile(const juce::var& reqId, const juce::var&
                 context->server->executeAnalyzeAudioFile(context->reqId, context->params);
                 context->finished.signal();
             });
-            while (!threadShouldExit() && !context->finished.wait(50)) {}
+            if (!waitForMessageThread(context->finished, 10000, "executeAnalyzeAudioFile")) {
+                sendErrorResponse(reqId, -32000, "Timeout waiting for message thread in executeAnalyzeAudioFile");
+                return;
+            }
             return;
         }
     }
@@ -3433,7 +3620,10 @@ void McpServer::executeGenerateAudioStub(const juce::var& reqId, const juce::var
                 context->server->executeGenerateAudioStub(context->reqId, context->params);
                 context->finished.signal();
             });
-            while (!threadShouldExit() && !context->finished.wait(50)) {}
+            if (!waitForMessageThread(context->finished, 10000, "executeGenerateAudioStub")) {
+                sendErrorResponse(reqId, -32000, "Timeout waiting for message thread in executeGenerateAudioStub");
+                return;
+            }
             return;
         }
     }
@@ -3443,6 +3633,7 @@ void McpServer::executeGenerateAudioStub(const juce::var& reqId, const juce::var
         sendErrorResponse(reqId, -32603, "GuestServiceClient is not instantiated");
         return;
     }
+    client->addListener(this);
 
     if (client->hasActiveJob()) {
         sendErrorResponse(reqId, -32001, "A generation job is already active. Only one SVS generation job may run at a time.");
@@ -3501,18 +3692,18 @@ void McpServer::executeGenerateAudioStub(const juce::var& reqId, const juce::var
         return;
     }
 
-    if (!client->isGuestAlive()) {
+    if (!client->isGuestAlive() || !client->isHandshakeCompleted()) {
         if (!client->startGuest()) {
             sendErrorResponse(reqId, -32603, "Failed to start guest process");
             return;
         }
-        // Wait up to 3 seconds for version handshake to complete on background thread
+        // Wait up to 5 seconds for version handshake to complete on background thread
         int attempts = 0;
-        while (!client->isGuestAlive() && attempts < 30) {
+        while ((!client->isGuestAlive() || !client->isHandshakeCompleted()) && attempts < 50) {
             juce::Thread::sleep(100);
             attempts++;
         }
-        if (!client->isGuestAlive()) {
+        if (!client->isGuestAlive() || !client->isHandshakeCompleted()) {
             sendErrorResponse(reqId, -32603, "Guest process started but handshake did not complete in time.");
             return;
         }
@@ -3568,7 +3759,10 @@ void McpServer::executeRegenerateVocalTake(const juce::var& reqId, const juce::v
                 context->server->executeRegenerateVocalTake(context->reqId, context->params);
                 context->finished.signal();
             });
-            while (!threadShouldExit() && !context->finished.wait(50)) {}
+            if (!waitForMessageThread(context->finished, 10000, "executeRegenerateVocalTake")) {
+                sendErrorResponse(reqId, -32000, "Timeout waiting for message thread in executeRegenerateVocalTake");
+                return;
+            }
             return;
         }
     }
@@ -3680,60 +3874,108 @@ void McpServer::executeRegenerateVocalTake(const juce::var& reqId, const juce::v
     sendResponse(juce::var(root));
 }
 
-void McpServer::onJobFinished(const std::string& jobId, const std::string& audioFile, const std::string& trackId, double startBeat, double lengthBeats) {
-    if (mIsHeadless) {
-        auto aliveToken = mAliveToken;
-        juce::MessageManager::callAsync([this, aliveToken, jobId, audioFile, trackId, startBeat, lengthBeats]() {
-            if (!*aliveToken) return;
-            
-            bool isRegen = false;
-            std::string regenRegionId;
-            std::string voice;
-            std::string modelVer;
-            std::string payloadJson;
-            std::string sourceMidiTrackId;
-            std::string sourceMidiRegionId;
-
-            double requestBpm = mProject.bpm;
-            if (auto* client = GuestServiceClient::getActiveInstance()) {
-                for (const auto& job : client->getJobs()) {
-                    if (job.jobId == jobId) {
-                        if (!job.regenerateRegionId.empty()) {
-                            isRegen = true;
-                            regenRegionId = job.regenerateRegionId;
-                        }
-                        voice = job.voice;
-                        modelVer = job.modelVersion;
-                        payloadJson = job.singingRequestPayload;
-                        sourceMidiTrackId = job.sourceMidiTrackId;
-                        sourceMidiRegionId = job.sourceMidiRegionId;
-                        requestBpm = job.requestBpm;
-                        break;
-                    }
-                }
-            }
-
-            std::unique_ptr<DescriptiveCommand> cmd;
-            if (isRegen) {
-                auto [t, r] = findRegion(mProject, regenRegionId);
-                double fIn = r ? r->fadeInBeats : 0.0;
-                double fOut = r ? r->fadeOutBeats : 0.0;
-                cmd = std::make_unique<RegenerateVocalTakeCommand>(regenRegionId, audioFile, fIn, fOut, voice, modelVer, payloadJson, startBeat, lengthBeats);
-            } else {
-                cmd = std::make_unique<ImportAudioFileCommand>(trackId, audioFile, startBeat, "", requestBpm, "", true, voice, modelVer, payloadJson, sourceMidiTrackId, sourceMidiRegionId, lengthBeats);
-            }
-
-            if (mUndoStack.executeCommand(std::move(cmd), mProject)) {
-                if (mUndoStack.isTracksDirty()) {
-                    syncEngineTracks(mProject, mEngine);
-                    mUndoStack.clearTracksDirty();
-                }
-            } else {
-                juce::Logger::writeToLog("McpServer: Import command failed for job " + juce::String(jobId));
-                onJobFailed(jobId, "Failed to execute import command");
-            }
-        });
+void McpServer::executeGetJobStatus(const juce::var& reqId, const juce::var& params) {
+    std::string targetJobId;
+    if (auto* obj = params.getDynamicObject()) {
+        if (obj->hasProperty("job_id")) {
+            targetJobId = obj->getProperty("job_id").toString().toStdString();
+        }
     }
+
+    juce::Array<juce::var> jobList;
+    if (auto* client = GuestServiceClient::getActiveInstance()) {
+        for (const auto& job : client->getJobs()) {
+            if (!targetJobId.empty() && job.jobId != targetJobId) continue;
+
+            auto* jobObj = new juce::DynamicObject();
+            jobObj->setProperty("job_id", juce::String(job.jobId));
+            jobObj->setProperty("type", juce::String(job.type));
+            jobObj->setProperty("track_id", juce::String(job.trackId));
+            jobObj->setProperty("status", juce::String(job.status));
+            jobObj->setProperty("progress", job.progress);
+            jobObj->setProperty("audio_file", juce::String(job.audioFile));
+            jobObj->setProperty("error_reason", juce::String(job.errorReason));
+            jobObj->setProperty("latency_seconds", job.latencySeconds);
+            jobObj->setProperty("voice", juce::String(job.voice));
+            jobList.add(juce::var(jobObj));
+        }
+    }
+
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+
+    auto* result = new juce::DynamicObject();
+    result->setProperty("jobs", jobList);
+    injectResponseMeta(result);
+    root->setProperty("result", juce::var(result));
+
+    sendResponse(juce::var(root));
+}
+
+void McpServer::onJobFinished(const std::string& jobId, const std::string& audioFile, const std::string& trackId, double startBeat, double lengthBeats) {
+    auto aliveToken = mAliveToken;
+    juce::MessageManager::callAsync([this, aliveToken, jobId, audioFile, trackId, startBeat, lengthBeats]() {
+        if (!*aliveToken) return;
+        
+        bool isRegen = false;
+        std::string regenRegionId;
+        std::string voice;
+        std::string modelVer;
+        std::string payloadJson;
+        std::string sourceMidiTrackId;
+        std::string sourceMidiRegionId;
+
+        double requestBpm = mProject.bpm;
+        if (auto* client = GuestServiceClient::getActiveInstance()) {
+            for (const auto& job : client->getJobs()) {
+                if (job.jobId == jobId) {
+                    if (!job.regenerateRegionId.empty()) {
+                        isRegen = true;
+                        regenRegionId = job.regenerateRegionId;
+                    }
+                    voice = job.voice;
+                    modelVer = job.modelVersion;
+                    payloadJson = job.singingRequestPayload;
+                    sourceMidiTrackId = job.sourceMidiTrackId;
+                    sourceMidiRegionId = job.sourceMidiRegionId;
+                    requestBpm = job.requestBpm;
+                    break;
+                }
+            }
+        }
+
+        std::unique_ptr<DescriptiveCommand> cmd;
+        if (isRegen) {
+            auto [t, r] = findRegion(mProject, regenRegionId);
+            double fIn = r ? r->fadeInBeats : 0.0;
+            double fOut = r ? r->fadeOutBeats : 0.0;
+            cmd = std::make_unique<RegenerateVocalTakeCommand>(regenRegionId, audioFile, fIn, fOut, voice, modelVer, payloadJson, startBeat, lengthBeats);
+        } else {
+            cmd = std::make_unique<ImportAudioFileCommand>(trackId, audioFile, startBeat, "", requestBpm, "", true, voice, modelVer, payloadJson, sourceMidiTrackId, sourceMidiRegionId, lengthBeats);
+        }
+
+        if (mUndoStack.executeCommand(std::move(cmd), mProject)) {
+            if (mUndoStack.isTracksDirty()) {
+                syncEngineTracks(mProject, mEngine);
+                mUndoStack.clearTracksDirty();
+            }
+            auto* root = new juce::DynamicObject();
+            root->setProperty("jsonrpc", "2.0");
+            root->setProperty("method", "notifications/job_finished");
+            auto* params = new juce::DynamicObject();
+            params->setProperty("job_id", juce::String(jobId));
+            params->setProperty("audio_file", juce::String(audioFile));
+            params->setProperty("track_id", juce::String(trackId));
+            params->setProperty("start_beat", startBeat);
+            params->setProperty("length_beats", lengthBeats);
+            root->setProperty("params", juce::var(params));
+            sendNotification(juce::var(root));
+        } else {
+            juce::Logger::writeToLog("McpServer: Import command failed for job " + juce::String(jobId));
+            onJobFailed(jobId, "Failed to execute import command");
+        }
+    });
 }
 
 void McpServer::onJobFailed(const std::string& jobId, const std::string& reason) {

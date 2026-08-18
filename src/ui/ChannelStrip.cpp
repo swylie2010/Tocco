@@ -10,7 +10,6 @@ ChannelStrip::ChannelStrip() {
     mFader.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     mFader.setScrollWheelEnabled(true);
     mFader.setDoubleClickReturnValue(true, 0.0);
-    mFader.setPopupDisplayEnabled(true, false, this);
     mFader.setTooltip("Track volume (dB)");
     mFader.onValueChange = [this] {
         if (onVolumeChanged) onVolumeChanged(static_cast<float>(mFader.getValue()));
@@ -28,7 +27,6 @@ ChannelStrip::ChannelStrip() {
     mPan.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     mPan.setScrollWheelEnabled(true);
     mPan.setDoubleClickReturnValue(true, 0.0);
-    mPan.setPopupDisplayEnabled(true, false, this);
     mPan.setTooltip("Track stereo pan");
     mPan.onValueChange = [this] {
         if (onPanChanged) onPanChanged(static_cast<float>(mPan.getValue()));
@@ -131,9 +129,70 @@ void ChannelStrip::setPluginFailed(bool failed) {
     }
 }
 
+void ChannelStrip::updateMeter(float rawPeak, int64_t nowMs) {
+    float levelDb = rawPeak > 0.00001f ? juce::Decibels::gainToDecibels(rawPeak) : -100.0f;
+    if (levelDb > mCurrentLevelDb) {
+        mCurrentLevelDb = levelDb;
+    } else {
+        mCurrentLevelDb = std::max(-100.0f, mCurrentLevelDb * kMeterDecayRate + levelDb * (1.0f - kMeterDecayRate));
+    }
+
+    if (levelDb >= mPeakHoldDb || (nowMs - mPeakHoldTimeMs > kPeakHoldTimeMs)) {
+        mPeakHoldDb = levelDb;
+        mPeakHoldTimeMs = nowMs;
+    } else if (mPeakHoldDb > -100.0f) {
+        mPeakHoldDb = std::max(-100.0f, mPeakHoldDb - 0.5f);
+    }
+
+    if (rawPeak >= 0.99f || levelDb >= -0.1f) {
+        mClipLatched = true;
+    }
+}
+
+void ChannelStrip::clearClip() {
+    mClipLatched = false;
+    repaint();
+}
+
 juce::Colour ChannelStrip::stripeColour() const {
     return mColorHex.empty() ? juce::Colours::grey
                              : juce::Colour::fromString(juce::String("ff") + mColorHex.substr(1).c_str());
+}
+
+void ChannelStrip::setStripWidthMode(StripWidthMode mode) {
+    if (mWidthMode != mode) {
+        mWidthMode = mode;
+        resized();
+        repaint();
+    }
+}
+
+void ChannelStrip::startInlineRenaming() {
+    if (mNameEditor) return;
+    mNameEditor = std::make_unique<juce::TextEditor>();
+    mNameEditor->setText(mName, false);
+    mNameEditor->selectAll();
+    mNameEditor->setFont(juce::Font(11.0f, juce::Font::bold));
+    mNameEditor->setSelectAllWhenFocused(true);
+    mNameEditor->onReturnKey = [this] { commitInlineRenaming(); };
+    mNameEditor->onFocusLost = [this] { commitInlineRenaming(); };
+    mNameEditor->onEscapeKey = [this] {
+        mNameEditor.reset();
+        repaint();
+    };
+    addAndMakeVisible(mNameEditor.get());
+    mNameEditor->setBounds(4, 4, getWidth() - 8, 16);
+    mNameEditor->grabKeyboardFocus();
+}
+
+void ChannelStrip::commitInlineRenaming() {
+    if (!mNameEditor) return;
+    std::string newName = mNameEditor->getText().trim().toStdString();
+    mNameEditor.reset();
+    if (!newName.empty() && newName != mName.toStdString() && onNameRenamed) {
+        onNameRenamed(newName);
+    }
+    repaint();
 }
 
 void ChannelStrip::paint(juce::Graphics& g) {
@@ -145,21 +204,65 @@ void ChannelStrip::paint(juce::Graphics& g) {
     g.setColour(stripeColour());
     g.fillRect(top.removeFromTop(4));
     
-    juce::String displayName = mName;
-    if (mPluginFailed) {
-        displayName += " (failed)";
-        g.setColour(juce::Colours::red.withAlpha(0.9f));
-    } else {
-        g.setColour(f.ink.withAlpha(0.9f));
+    if (!mNameEditor) {
+        juce::String displayName = mName;
+        if (mPluginFailed) {
+            displayName += " (failed)";
+            g.setColour(juce::Colours::red.withAlpha(0.9f));
+        } else {
+            g.setColour(f.ink.withAlpha(0.9f));
+        }
+        
+        g.setFont(juce::Font(11.0f, juce::Font::bold));
+        g.drawText(displayName, top, juce::Justification::centred, true);
     }
-    
-    g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
-    g.drawText(displayName, top, juce::Justification::centred, true);
+
+    // Paint Level Meter
+    if (mMeterArea.getWidth() > 0 && mMeterArea.getHeight() > 0) {
+        auto mBounds = mMeterArea;
+        // Clip LED at top (6px high)
+        auto clipBox = mBounds.removeFromTop(6);
+        mBounds.removeFromTop(2);
+        
+        g.setColour(mClipLatched ? juce::Colours::red : juce::Colours::red.withAlpha(0.2f));
+        g.fillRect(clipBox);
+        g.setColour(juce::Colours::black.withAlpha(0.4f));
+        g.drawRect(clipBox);
+        
+        // Meter background groove
+        g.setColour(juce::Colour(0xff181920));
+        g.fillRect(mBounds);
+        
+        // Draw level bar
+        float normLevel = std::clamp((mCurrentLevelDb + 60.0f) / 66.0f, 0.0f, 1.0f);
+        if (normLevel > 0.0f) {
+            int fillH = static_cast<int>(std::round(normLevel * mBounds.getHeight()));
+            auto fillRect = mBounds.removeFromBottom(fillH);
+            
+            juce::ColourGradient grad(juce::Colours::green, (float)fillRect.getX(), (float)fillRect.getBottom(),
+                                     juce::Colours::red, (float)fillRect.getX(), (float)fillRect.getY(), false);
+            grad.addColour(0.7, juce::Colours::yellow);
+            g.setGradientFill(grad);
+            g.fillRect(fillRect);
+        }
+        
+        // Draw peak hold tick line
+        float normPeak = std::clamp((mPeakHoldDb + 60.0f) / 66.0f, 0.0f, 1.0f);
+        if (normPeak > 0.0f) {
+            int peakY = mBounds.getBottom() - static_cast<int>(std::round(normPeak * mBounds.getHeight()));
+            g.setColour(juce::Colours::yellow);
+            g.drawHorizontalLine(peakY, (float)mMeterArea.getX(), (float)mMeterArea.getRight());
+        }
+    }
 }
 
 void ChannelStrip::resized() {
     auto area = getLocalBounds().reduced(4);
     area.removeFromTop(20);                         // stripe + name band (painted)
+
+    if (mNameEditor) {
+        mNameEditor->setBounds(4, 4, getWidth() - 8, 16);
+    }
 
     if (mType != TrackType::Audio) {
         mInstrumentChip.setBounds(area.removeFromTop(18).reduced(1));
@@ -173,10 +276,22 @@ void ChannelStrip::resized() {
     mSolo.setBounds(buttons.reduced(1));
     mPan.setBounds(area.removeFromBottom(18));
     area.removeFromBottom(4);
-    mFader.setBounds(area);                          // fader fills the middle
+
+    auto faderArea = area;
+    int meterW = (mWidthMode == StripWidthMode::Narrow) ? 4 : (mWidthMode == StripWidthMode::Wide ? 8 : 6);
+    mMeterArea = faderArea.removeFromRight(meterW);
+    faderArea.removeFromRight(2);
+    mFader.setBounds(faderArea);                    // fader fills the middle
 }
 
-void ChannelStrip::mouseDown(const juce::MouseEvent&) {
+void ChannelStrip::mouseDown(const juce::MouseEvent& e) {
+    if (e.getNumberOfClicks() >= 2 && e.position.y <= 24) {
+        startInlineRenaming();
+        return;
+    }
+    if (mMeterArea.contains(e.getPosition()) || e.position.y < 30) {
+        clearClip();
+    }
     if (onSelect) onSelect();                        // click empty strip area = select track
 }
 

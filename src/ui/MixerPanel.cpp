@@ -6,16 +6,18 @@
 #include <ui/MixerPanel.h>
 #include <ui/MetalLookAndFeel.h>
 #include <ui/Finish.h>
+#include <common/AppLogger.h>
 
 namespace MusiqueBox {
 
 MixerPanel::MixerPanel(const Widgets& w) : mW(w) {
+    writeGlobalAppLog("MixerPanel", "Constructor entry");
     mTitleLabel.setText("MIXER", juce::dontSendNotification);
-    mTitleLabel.setFont(juce::FontOptions(14.0f, juce::Font::bold));
+    mTitleLabel.setFont(juce::Font(14.0f, juce::Font::bold));
     mTitleLabel.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(mTitleLabel);
 
-    mTrackNameLabel.setFont(juce::FontOptions(12.0f, juce::Font::bold));
+    mTrackNameLabel.setFont(juce::Font(12.0f, juce::Font::bold));
     mTrackNameLabel.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(mTrackNameLabel);
 
@@ -23,13 +25,11 @@ MixerPanel::MixerPanel(const Widgets& w) : mW(w) {
     mInsertLabel.setText("Insert FX", juce::dontSendNotification);
     mInputLabel.setText("Input", juce::dontSendNotification);
     for (auto* l : { &mPanLabel, &mInsertLabel, &mInputLabel }) {
-        l->setFont(juce::FontOptions(12.0f));
+        l->setFont(juce::Font(12.0f));
         addChildComponent(*l); // shown only when a track's routing is set
     }
+    writeGlobalAppLog("MixerPanel", "Labels created");
 
-    // Reparent the shared "selected track" widgets in as children so that
-    // showing the panel shows them (G2). addChildComponent keeps each widget's
-    // current visibility -- MainComponent::updateParamsPanel owns that (S3).
     auto adopt = [this](juce::Component* c) { if (c) addChildComponent(*c); };
     adopt(mW.volumeLabel);     adopt(mW.volumeSlider);
     adopt(mW.instrumentLabel); adopt(mW.instrumentCombo);
@@ -40,13 +40,20 @@ MixerPanel::MixerPanel(const Widgets& w) : mW(w) {
     adopt(mW.sustainLabel);    adopt(mW.sustainSlider);
     adopt(mW.releaseLabel);    adopt(mW.releaseSlider);
     adopt(mW.editRegionButton);
-    // Master volume shows whenever the panel shows: make it visible now (the
-    // panel itself is hidden until the user docks the Mixer column).
-    if (mW.masterLabel)  addAndMakeVisible(*mW.masterLabel);
-    if (mW.masterSlider) addAndMakeVisible(*mW.masterSlider);
+    adopt(mW.drummerStyleLabel);      adopt(mW.drummerStyleCombo);
+    adopt(mW.drummerIntensityLabel);  adopt(mW.drummerIntensitySlider);
+    adopt(mW.drummerComplexityLabel); adopt(mW.drummerComplexitySlider);
+    adopt(mW.drummerFillButton);      adopt(mW.drummerGenerateButton);
+    adopt(mW.drummerMeterWarningLabel);
+    writeGlobalAppLog("MixerPanel", "Adopt completed");
 
-    // Segmented This Track / All Tracks toggle: UI-only (S3) -- these buttons
-    // never drive state directly, they just call setMode().
+    if (mW.masterLabel)       addAndMakeVisible(*mW.masterLabel);
+    if (mW.masterSlider)      addAndMakeVisible(*mW.masterSlider);
+    if (mW.masterMuteButton)  addAndMakeVisible(*mW.masterMuteButton);
+    if (mW.masterDimButton)   addAndMakeVisible(*mW.masterDimButton);
+    if (mW.masterOutputCombo) addAndMakeVisible(*mW.masterOutputCombo);
+    writeGlobalAppLog("MixerPanel", "Master controls adopt completed");
+
     for (auto* tab : { &mThisTrackTab, &mAllTracksTab }) {
         tab->setClickingTogglesState(false);
         tab->getProperties().set("metalStyle", "chip");
@@ -55,7 +62,9 @@ MixerPanel::MixerPanel(const Widgets& w) : mW(w) {
     mThisTrackTab.onClick = [this] { setMode(Mode::ThisTrack); };
     mAllTracksTab.onClick = [this] { setMode(Mode::AllTracks); };
     addChildComponent(mConsole);             // hidden until AllTracks mode
+    writeGlobalAppLog("MixerPanel", "Tabs & Console setup done");
     applyMode();
+    writeGlobalAppLog("MixerPanel", "Constructor finished successfully");
 }
 
 void MixerPanel::setMode(Mode m) {
@@ -82,10 +91,13 @@ void MixerPanel::applyMode() {
         // (name/volume/master), then let MainComponent re-derive the
         // per-track-type widget visibility it owns (rule S3).
         mTrackNameLabel.setVisible(true);
-        if (mW.volumeLabel)  mW.volumeLabel->setVisible(true);
-        if (mW.volumeSlider) mW.volumeSlider->setVisible(true);
-        if (mW.masterLabel)  mW.masterLabel->setVisible(true);
-        if (mW.masterSlider) mW.masterSlider->setVisible(true);
+        if (mW.volumeLabel)       mW.volumeLabel->setVisible(true);
+        if (mW.volumeSlider)      mW.volumeSlider->setVisible(true);
+        if (mW.masterLabel)       mW.masterLabel->setVisible(true);
+        if (mW.masterSlider)      mW.masterSlider->setVisible(true);
+        if (mW.masterMuteButton)  mW.masterMuteButton->setVisible(true);
+        if (mW.masterDimButton)   mW.masterDimButton->setVisible(true);
+        if (mW.masterOutputCombo) mW.masterOutputCombo->setVisible(true);
         if (onEnterThisTrack) onEnterThisTrack();
     }
 }
@@ -103,10 +115,46 @@ void MixerPanel::hideThisTrackStack() {
         mW.releaseLabel,    mW.releaseSlider,
         mW.editRegionButton,
         mW.masterLabel,     mW.masterSlider,
+        mW.masterMuteButton, mW.masterDimButton, mW.masterOutputCombo,
         &mPanLabel, &mInsertLabel, &mInputLabel,
-        mPan, mInsert, mInput
+        mPan, mInsertList, mInput
     };
     for (auto* c : stack) if (c) c->setVisible(false);
+}
+
+void MixerPanel::updateMasterMeter(float rawPeakL, float rawPeakR, int64_t nowMs) {
+    float peak = std::max(rawPeakL, rawPeakR);
+    float targetDb = (peak > 0.00001f) ? juce::Decibels::gainToDecibels(peak) : -100.0f;
+    targetDb = std::clamp(targetDb, -100.0f, 6.0f);
+
+    if (targetDb >= 0.0f) {
+        mMasterClipLatched = true;
+    }
+
+    if (targetDb > mMasterCurrentLevelDb) {
+        mMasterCurrentLevelDb = targetDb;
+    } else {
+        mMasterCurrentLevelDb = mMasterCurrentLevelDb * ChannelStrip::kMeterDecayRate + targetDb * (1.0f - ChannelStrip::kMeterDecayRate);
+    }
+
+    if (mMasterCurrentLevelDb > mMasterPeakHoldDb) {
+        mMasterPeakHoldDb = mMasterCurrentLevelDb;
+        mMasterPeakHoldTimeMs = nowMs;
+    } else if (nowMs - mMasterPeakHoldTimeMs > ChannelStrip::kPeakHoldTimeMs) {
+        mMasterPeakHoldDb = mMasterCurrentLevelDb;
+    }
+    repaint(mMasterMeterArea);
+}
+
+void MixerPanel::clearMasterClip() {
+    mMasterClipLatched = false;
+    repaint(mMasterMeterArea);
+}
+
+void MixerPanel::mouseDown(const juce::MouseEvent& e) {
+    if (mMasterMeterArea.contains(e.getPosition()) && mMasterClipLatched) {
+        clearMasterClip();
+    }
 }
 
 void MixerPanel::paint(juce::Graphics& g) {
@@ -120,6 +168,40 @@ void MixerPanel::paint(juce::Graphics& g) {
     mTrackNameLabel.setColour(juce::Label::textColourId, f.ink.withAlpha(0.9f));
     for (auto* l : { &mPanLabel, &mInsertLabel, &mInputLabel }) {
         l->setColour(juce::Label::textColourId, f.ink.withAlpha(0.7f));
+    }
+
+    if (!mMasterMeterArea.isEmpty() && mMode == Mode::ThisTrack) {
+        g.setColour(juce::Colours::black.withAlpha(0.6f));
+        g.fillRect(mMasterMeterArea);
+        g.setColour(f.line.withAlpha(0.5f));
+        g.drawRect(mMasterMeterArea, 1);
+
+        juce::Rectangle<int> fillArea = mMasterMeterArea.reduced(2);
+        float normVal = (mMasterCurrentLevelDb - (-60.0f)) / (6.0f - (-60.0f));
+        normVal = std::clamp(normVal, 0.0f, 1.0f);
+
+        int fillH = static_cast<int>(fillArea.getHeight() * normVal);
+        if (fillH > 0) {
+            juce::Rectangle<int> levelRect = fillArea.removeFromBottom(fillH);
+            juce::ColourGradient grad(
+                mMasterClipLatched ? juce::Colours::red : juce::Colours::green,
+                static_cast<float>(levelRect.getX()), static_cast<float>(levelRect.getBottom()),
+                mMasterClipLatched ? juce::Colours::red : juce::Colours::yellow,
+                static_cast<float>(levelRect.getX()), static_cast<float>(levelRect.getY()), false);
+            g.setGradientFill(grad);
+            g.fillRect(levelRect);
+        }
+
+        float normPeak = (mMasterPeakHoldDb - (-60.0f)) / (6.0f - (-60.0f));
+        normPeak = std::clamp(normPeak, 0.0f, 1.0f);
+        int peakY = mMasterMeterArea.getBottom() - 2 - static_cast<int>((mMasterMeterArea.getHeight() - 4) * normPeak);
+        g.setColour(mMasterClipLatched ? juce::Colours::red : juce::Colours::white);
+        g.drawHorizontalLine(peakY, static_cast<float>(mMasterMeterArea.getX() + 2), static_cast<float>(mMasterMeterArea.getRight() - 2));
+
+        if (mMasterClipLatched) {
+            g.setColour(juce::Colours::red);
+            g.fillRect(mMasterMeterArea.getX() + 2, mMasterMeterArea.getY() + 2, mMasterMeterArea.getWidth() - 4, 4);
+        }
     }
 }
 
@@ -137,12 +219,12 @@ void MixerPanel::clearTrack() {
     resized();
 }
 
-void MixerPanel::setPerTrackControls(juce::Slider* pan, juce::ComboBox* insert, juce::ComboBox* input) {
+void MixerPanel::setPerTrackControls(juce::Slider* pan, InsertSlotListComponent* insertList, juce::ComboBox* input) {
     mPan = pan;
-    mInsert = insert;
+    mInsertList = insertList;
     mInput = input;
     mPanLabel.setVisible(pan != nullptr);
-    mInsertLabel.setVisible(insert != nullptr);
+    mInsertLabel.setVisible(insertList != nullptr);
     mInputLabel.setVisible(input != nullptr);
     resized();
 }
@@ -176,12 +258,28 @@ void MixerPanel::resized() {
     mTrackNameLabel.setBounds(area.removeFromTop(18));
     area.removeFromTop(6);
 
-    // Master volume is pinned to the bottom so it never drifts with the
-    // variable-length selected-track stack above it.
+    // Master volume and routing are pinned to the bottom.
     if (mW.masterSlider != nullptr) {
-        auto masterArea = area.removeFromBottom(90);
+        auto masterArea = area.removeFromBottom(115);
         if (mW.masterLabel) mW.masterLabel->setBounds(masterArea.removeFromTop(18));
-        mW.masterSlider->setBounds(masterArea);
+
+        auto topRow = masterArea.removeFromTop(24);
+        int comboW = topRow.getWidth() / 2;
+        if (mW.masterOutputCombo && mW.masterOutputCombo->isVisible()) {
+            mW.masterOutputCombo->setBounds(topRow.removeFromLeft(comboW).reduced(1));
+        }
+        int btnW = topRow.getWidth() / 2;
+        if (mW.masterMuteButton && mW.masterMuteButton->isVisible()) {
+            mW.masterMuteButton->setBounds(topRow.removeFromLeft(btnW).reduced(1));
+        }
+        if (mW.masterDimButton && mW.masterDimButton->isVisible()) {
+            mW.masterDimButton->setBounds(topRow.reduced(1));
+        }
+        masterArea.removeFromTop(4);
+
+        auto sliderAndMeter = masterArea;
+        mMasterMeterArea = sliderAndMeter.removeFromRight(14);
+        mW.masterSlider->setBounds(sliderAndMeter);
         area.removeFromBottom(8);
     }
 
@@ -200,11 +298,38 @@ void MixerPanel::resized() {
         mW.editRegionButton->setBounds(area.removeFromTop(24));
         area.removeFromTop(6);
     }
+    layoutPair(area, mW.drummerStyleLabel,      mW.drummerStyleCombo,     16, 24);
+    layoutPair(area, mW.drummerIntensityLabel,  mW.drummerIntensitySlider, 15, 18);
+    layoutPair(area, mW.drummerComplexityLabel, mW.drummerComplexitySlider,15, 18);
+    if (mW.drummerFillButton != nullptr && mW.drummerFillButton->isVisible()) {
+        auto btnRow = area.removeFromTop(24);
+        int halfW = (btnRow.getWidth() - 4) / 2;
+        mW.drummerFillButton->setBounds(btnRow.removeFromLeft(halfW));
+        if (mW.drummerGenerateButton != nullptr && mW.drummerGenerateButton->isVisible()) {
+            btnRow.removeFromLeft(4);
+            mW.drummerGenerateButton->setBounds(btnRow);
+        }
+        area.removeFromTop(4);
+    } else if (mW.drummerGenerateButton != nullptr && mW.drummerGenerateButton->isVisible()) {
+        mW.drummerGenerateButton->setBounds(area.removeFromTop(24));
+        area.removeFromTop(4);
+    }
+    if (mW.drummerMeterWarningLabel != nullptr && mW.drummerMeterWarningLabel->isVisible()) {
+        mW.drummerMeterWarningLabel->setBounds(area.removeFromTop(16));
+        area.removeFromTop(4);
+    }
 
     // Per-track routing (owned by MainComponent, reparented in for the
     // selection). Positioned only when set (non-null).
     layoutPair(area, &mPanLabel,    mPan,    15, 20);
-    layoutPair(area, &mInsertLabel, mInsert, 15, 24);
+
+    if (mInsertList != nullptr && mInsertList->isVisible()) {
+        if (mInsertLabel.isVisible()) mInsertLabel.setBounds(area.removeFromTop(15));
+        int optH = mInsertList->getOptimalHeight();
+        mInsertList->setBounds(area.removeFromTop(optH));
+        area.removeFromTop(4);
+    }
+
     layoutPair(area, &mInputLabel,  mInput,  15, 24);
 }
 

@@ -22,6 +22,7 @@ public:
 
     void setRegion(const std::string& trackId, const std::string& regionId);
     void setSnapFunction(std::function<double(double)> snapFunction) { mSnapFunction = snapFunction; }
+    void setOnDistributeLyrics(std::function<void(const std::string& regionId)> cb) { mOnDistributeLyrics = cb; }
 
     // --- Public Getters for Testing ---
     juce::ComboBox& getQuantizeGridCombo() { return mQuantizeGridCombo; }
@@ -99,6 +100,8 @@ private:
     AudioEngine& mEngine;
     UndoStack& mUndoStack;
     std::function<void()> mOnClose;
+    std::function<void(const std::string& regionId)> mOnDistributeLyrics;
+
 
     std::string mTrackId;
     std::string mRegionId;
@@ -117,6 +120,7 @@ private:
     // Both dispatch exactly one Command per click; there is no live-drag
     // preview because there is no drag gesture, just a discrete action.
     juce::ComboBox mQuantizeGridCombo;
+    juce::Slider mQuantizeAmountSlider;
     juce::ComboBox mLaneSelector;
     juce::TextButton mQuantizeButton{"Quantize"};
     juce::TextButton mTransposeOctaveDownButton{"-12"};

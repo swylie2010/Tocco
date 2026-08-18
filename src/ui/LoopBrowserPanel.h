@@ -44,7 +44,7 @@ class LoopBrowserPanel : public juce::Component,
                          public juce::Button::Listener,
                          public juce::TextEditor::Listener {
 public:
-    LoopBrowserPanel(ProjectState& project, AudioEngine& engine, juce::AudioDeviceManager& deviceManager);
+    LoopBrowserPanel(ProjectState& project, AudioEngine& engine, juce::AudioDeviceManager* deviceManager = nullptr);
     ~LoopBrowserPanel() override;
 
     void paint(juce::Graphics& g) override;
@@ -76,7 +76,7 @@ private:
 
     ProjectState& mProject;
     AudioEngine& mEngine;
-    juce::AudioDeviceManager& mDeviceManager;
+    juce::AudioDeviceManager* mDeviceManager;
 
     juce::File mLoopsFolder;
     juce::Array<juce::File> mAllFiles;

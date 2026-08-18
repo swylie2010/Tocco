@@ -9,6 +9,8 @@
 #include <state/DrummerPatternEngine.h>
 #include <state/PathUtils.h>
 #include <state/MidiScanUtils.h>
+#include <state/LyricMapper.h>
+#include <state/EffectMetadata.h>
 #include <engine/AudioEngine.h>
 #include <shadow/ShadowState.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -471,6 +473,93 @@ private:
     double mOldPosition{0.0};
 };
 
+class SetCycleRegionCommand : public DescriptiveCommand {
+public:
+    SetCycleRegionCommand(double startBeat, double endBeat, AudioEngine* engine = nullptr)
+        : mStartBeat(startBeat), mEndBeat(endBeat), mEngine(engine) {}
+
+    bool execute(ProjectState& project) override {
+        if (mStartBeat < 0.0) {
+            mErrorMsg = "Cycle start beat (" + std::to_string(mStartBeat) + ") must be >= 0.";
+            return false;
+        }
+        if (mEndBeat - mStartBeat < 0.25) {
+            mErrorMsg = "Cycle region length (" + std::to_string(mEndBeat - mStartBeat) + " beats) must be at least 0.25 beats (a sixteenth note at 4/4).";
+            return false;
+        }
+        if (mEndBeat > 4000.0) {
+            mErrorMsg = "Cycle end beat (" + std::to_string(mEndBeat) + ") exceeds the maximum allowed limit of 4000 beats.";
+            return false;
+        }
+
+        mOldStartBeat = project.loopStart;
+        mOldEndBeat = project.loopEnd;
+
+        project.loopStart = mStartBeat;
+        project.loopEnd = mEndBeat;
+
+        if (mEngine != nullptr) {
+            mEngine->setCycleRegion(mStartBeat, mEndBeat);
+        }
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        project.loopStart = mOldStartBeat;
+        project.loopEnd = mOldEndBeat;
+
+        if (mEngine != nullptr) {
+            mEngine->setCycleRegion(mOldStartBeat, mOldEndBeat);
+        }
+        return true;
+    }
+
+    std::string getName() const override { return "Set Cycle Region"; }
+    bool affectsMidiNotes() const override { return false; }
+    bool affectsTracks() const override { return false; }
+
+private:
+    double mStartBeat{0.0};
+    double mEndBeat{4.0};
+    AudioEngine* mEngine{nullptr};
+    double mOldStartBeat{0.0};
+    double mOldEndBeat{4.0};
+};
+
+class SetCycleEnabledCommand : public DescriptiveCommand {
+public:
+    explicit SetCycleEnabledCommand(bool enabled, AudioEngine* engine = nullptr)
+        : mEnabled(enabled), mEngine(engine) {}
+
+    bool execute(ProjectState& project) override {
+        mOldEnabled = project.loopActive;
+        project.loopActive = mEnabled;
+
+        if (mEngine != nullptr) {
+            mEngine->setCycleEnabled(mEnabled);
+        }
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        project.loopActive = mOldEnabled;
+
+        if (mEngine != nullptr) {
+            mEngine->setCycleEnabled(mOldEnabled);
+        }
+        return true;
+    }
+
+    std::string getName() const override { return "Toggle Cycle Enabled"; }
+    bool affectsMidiNotes() const override { return false; }
+    bool affectsTracks() const override { return false; }
+
+private:
+    bool mEnabled{false};
+    AudioEngine* mEngine{nullptr};
+    bool mOldEnabled{false};
+};
+
 class SetTempoCommand : public Command {
 public:
     SetTempoCommand(AudioEngine& engine, double bpm) 
@@ -480,16 +569,16 @@ public:
         mOldBpm = project.bpm;
         project.bpm = mNewBpm;
         handleTempoChange(project, mOldBpm, mNewBpm);
-        syncEngineTracks(project, mEngine);
         mEngine.setBpm(mNewBpm);
+        syncEngineTracks(project, mEngine);
         return true;
     }
     
     bool undo(ProjectState& project) override {
         project.bpm = mOldBpm;
         handleTempoChange(project, mNewBpm, mOldBpm);
-        syncEngineTracks(project, mEngine);
         mEngine.setBpm(mOldBpm);
+        syncEngineTracks(project, mEngine);
         return true;
     }
     
@@ -582,6 +671,252 @@ private:
     bool mOldEnabled{false};
 };
 
+class SetMasterMuteCommand : public DescriptiveCommand {
+public:
+    SetMasterMuteCommand(AudioEngine& engine, bool muted)
+        : mEngine(engine), mMuted(muted) {}
+
+    bool execute(ProjectState& project) override {
+        mOldMuted = project.masterMuted;
+        project.masterMuted = mMuted;
+        mEngine.setMasterMuted(mMuted);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        project.masterMuted = mOldMuted;
+        mEngine.setMasterMuted(mOldMuted);
+        return true;
+    }
+
+    std::string getName() const override { return "Toggle Master Mute"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    AudioEngine& mEngine;
+    bool mMuted;
+    bool mOldMuted{false};
+};
+
+class SetMasterDimCommand : public DescriptiveCommand {
+public:
+    SetMasterDimCommand(AudioEngine& engine, bool dimmed)
+        : mEngine(engine), mDimmed(dimmed) {}
+
+    bool execute(ProjectState& project) override {
+        mOldDimmed = project.masterDimmed;
+        project.masterDimmed = mDimmed;
+        mEngine.setMasterDimmed(mDimmed);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        project.masterDimmed = mOldDimmed;
+        mEngine.setMasterDimmed(mOldDimmed);
+        return true;
+    }
+
+    std::string getName() const override { return "Toggle Master Dim"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    AudioEngine& mEngine;
+    bool mDimmed;
+    bool mOldDimmed{false};
+};
+
+class SetMasterOutputPairCommand : public DescriptiveCommand {
+public:
+    SetMasterOutputPairCommand(AudioEngine& engine, int pairIndex)
+        : mEngine(engine), mPairIndex(pairIndex) {}
+
+    bool execute(ProjectState& project) override {
+        mOldPairIndex = project.masterOutputPair;
+        project.masterOutputPair = mPairIndex;
+        mEngine.setOutputPair(mPairIndex);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        project.masterOutputPair = mOldPairIndex;
+        mEngine.setOutputPair(mOldPairIndex);
+        return true;
+    }
+
+    std::string getName() const override { return "Set Master Output Pair"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    AudioEngine& mEngine;
+    int mPairIndex;
+    int mOldPairIndex{0};
+};
+
+class AddBusTrackCommand : public DescriptiveCommand {
+public:
+    AddBusTrackCommand(AudioEngine& engine, const std::string& name = "")
+        : mEngine(engine), mName(name) {}
+
+    bool execute(ProjectState& project) override {
+        mCreatedTrackId = "track_" + std::to_string(project.nextTrackId++);
+        Track track;
+        track.id = mCreatedTrackId;
+        track.name = mName.empty() ? ("Bus " + mCreatedTrackId.substr(6)) : mName;
+        track.type = TrackType::Bus;
+        track.volumeDb = 0.0f;
+        track.pan = 0.0f;
+        project.tracks.push_back(track);
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto it = std::find_if(project.tracks.begin(), project.tracks.end(),
+                               [this](const Track& t) { return t.id == mCreatedTrackId; });
+        if (it != project.tracks.end()) {
+            project.tracks.erase(it);
+            syncEngineTracks(project, mEngine);
+            return true;
+        }
+        return false;
+    }
+
+    std::string getName() const override { return "Add Bus Track"; }
+    bool affectsMidiNotes() const override { return false; }
+    std::string getCreatedTrackId() const { return mCreatedTrackId; }
+
+private:
+    AudioEngine& mEngine;
+    std::string mName;
+    std::string mCreatedTrackId;
+};
+
+class SetTrackOutputCommand : public DescriptiveCommand {
+public:
+    SetTrackOutputCommand(AudioEngine& engine, const std::string& trackId, const std::string& outputTrackId)
+        : mEngine(engine), mTrackId(trackId), mOutputTrackId(outputTrackId) {}
+
+    bool execute(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        mOldOutputTrackId = track->outputTrackId;
+        track->outputTrackId = mOutputTrackId;
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        track->outputTrackId = mOldOutputTrackId;
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+
+    std::string getName() const override { return "Set Track Output Routing"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    AudioEngine& mEngine;
+    std::string mTrackId;
+    std::string mOutputTrackId;
+    std::string mOldOutputTrackId;
+};
+
+class SetAuxSendCommand : public DescriptiveCommand {
+public:
+    SetAuxSendCommand(AudioEngine& engine, const std::string& trackId, const std::string& targetTrackId, float sendLevelDb, bool isPreFader = false)
+        : mEngine(engine), mTrackId(trackId), mTargetTrackId(targetTrackId), mSendLevelDb(sendLevelDb), mIsPreFader(isPreFader) {}
+
+    bool execute(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        mExisted = false;
+        for (auto& send : track->sends) {
+            if (send.targetTrackId == mTargetTrackId) {
+                mExisted = true;
+                mOldSend = send;
+                send.sendLevelDb = mSendLevelDb;
+                send.isPreFader = mIsPreFader;
+                send.isBypassed = false;
+                break;
+            }
+        }
+        if (!mExisted) {
+            AuxSend s;
+            s.targetTrackId = mTargetTrackId;
+            s.sendLevelDb = mSendLevelDb;
+            s.isPreFader = mIsPreFader;
+            s.isBypassed = false;
+            track->sends.push_back(s);
+        }
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        if (mExisted) {
+            for (auto& send : track->sends) {
+                if (send.targetTrackId == mTargetTrackId) {
+                    send = mOldSend;
+                    break;
+                }
+            }
+        } else {
+            track->sends.erase(std::remove_if(track->sends.begin(), track->sends.end(),
+                [this](const AuxSend& s) { return s.targetTrackId == mTargetTrackId; }), track->sends.end());
+        }
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+
+    std::string getName() const override { return "Set Aux Send Level"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    AudioEngine& mEngine;
+    std::string mTrackId;
+    std::string mTargetTrackId;
+    float mSendLevelDb;
+    bool mIsPreFader;
+    bool mExisted{false};
+    AuxSend mOldSend;
+};
+
+class SetTrackVcaGroupCommand : public DescriptiveCommand {
+public:
+    SetTrackVcaGroupCommand(AudioEngine& engine, const std::string& trackId, int vcaGroup)
+        : mEngine(engine), mTrackId(trackId), mVcaGroup(vcaGroup) {}
+
+    bool execute(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        mOldVcaGroup = track->vcaGroup;
+        track->vcaGroup = mVcaGroup;
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        track->vcaGroup = mOldVcaGroup;
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+
+    std::string getName() const override { return "Set Track VCA Group"; }
+    bool affectsMidiNotes() const override { return false; }
+
+private:
+    AudioEngine& mEngine;
+    std::string mTrackId;
+    int mVcaGroup;
+    int mOldVcaGroup{-1};
+};
+
 class ToggleRecordingCommand : public DescriptiveCommand {
 public:
     explicit ToggleRecordingCommand(AudioEngine& engine) : mEngine(engine) {}
@@ -593,6 +928,10 @@ public:
         bool newRecording = !mOldRecording;
         
         if (newRecording) {
+            if (mEngine.isCycleEnabled()) {
+                mErrorMsg = "Recording during a cycle is not supported yet: disable the cycle (C) or record without it.";
+                return false;
+            }
             std::map<std::string, AudioEngine::RecordingFileInfo> trackPaths;
             juce::File recordedDir;
             if (!project.projectFilePath.empty()) {
@@ -629,7 +968,8 @@ public:
             double origStartBeat = mOldPlayheadBeats;
             double playheadStart = origStartBeat;
             if (project.countInEnabled) {
-                playheadStart = origStartBeat - 4.0;
+                double countInBeats = calculateBeatsPerMeasure(project.timeSignatureNumerator, project.timeSignatureDenominator);
+                playheadStart = origStartBeat - countInBeats;
                 mEngine.setPlayheadBeats(playheadStart);
             }
             mEngine.setRecording(true);
@@ -1848,16 +2188,39 @@ inline void syncEngineMidiNotes(const ProjectState& project, AudioEngine& engine
         if (track.type == TrackType::Midi || track.type == TrackType::Drummer) {
             for (const auto& region : track.regions) {
                 if (region.type == RegionType::Midi) {
-                    for (const auto& note : region.midiNotes) {
-                        if (note.startBeat >= 0.0 && note.startBeat < region.lengthBeats) {
-                            double end = std::min(region.lengthBeats, note.startBeat + note.lengthBeats);
-                            engineNotes.push_back({note.pitch, region.startBeat + note.startBeat,
-                                                 region.startBeat + end, note.velocity, track.id, note.pitchOffsetCents});
+                    double loopLen = (region.loopLengthBeats > 0.0) ? region.loopLengthBeats : region.lengthBeats;
+                    if (!region.loopEnabled || loopLen <= 0.0) {
+                        for (const auto& note : region.midiNotes) {
+                            if (note.startBeat >= 0.0 && note.startBeat < region.lengthBeats) {
+                                double end = std::min(region.lengthBeats, note.startBeat + note.lengthBeats);
+                                engineNotes.push_back({note.pitch, region.startBeat + note.startBeat,
+                                                     region.startBeat + end, note.velocity, track.id, note.pitchOffsetCents});
+                            }
                         }
-                    }
-                    for (const auto& evt : region.controllerEvents) {
-                        if (evt.beat >= 0.0 && evt.beat <= region.lengthBeats) {
-                            engineControllers.push_back({region.startBeat + evt.beat, evt.type, evt.num, evt.value, track.id});
+                        for (const auto& evt : region.controllerEvents) {
+                            if (evt.beat >= 0.0 && evt.beat <= region.lengthBeats) {
+                                engineControllers.push_back({region.startBeat + evt.beat, evt.type, evt.num, evt.value, track.id});
+                            }
+                        }
+                    } else {
+                        // Region loop is enabled: repeat notes and controller events across region.lengthBeats
+                        for (double offset = 0.0; offset < region.lengthBeats - 1e-4; offset += loopLen) {
+                            for (const auto& note : region.midiNotes) {
+                                double noteStartInRegion = offset + note.startBeat;
+                                if (noteStartInRegion >= 0.0 && noteStartInRegion < region.lengthBeats) {
+                                    double endInRegion = std::min(region.lengthBeats, noteStartInRegion + note.lengthBeats);
+                                    if (endInRegion > noteStartInRegion) {
+                                        engineNotes.push_back({note.pitch, region.startBeat + noteStartInRegion,
+                                                             region.startBeat + endInRegion, note.velocity, track.id, note.pitchOffsetCents});
+                                    }
+                                }
+                            }
+                            for (const auto& evt : region.controllerEvents) {
+                                double evtBeatInRegion = offset + evt.beat;
+                                if (evtBeatInRegion >= 0.0 && evtBeatInRegion <= region.lengthBeats) {
+                                    engineControllers.push_back({region.startBeat + evtBeatInRegion, evt.type, evt.num, evt.value, track.id});
+                                }
+                            }
                         }
                     }
                 }
@@ -2229,18 +2592,23 @@ inline void syncSingleTrack(const ProjectState& project, const Track& track, Aud
     if (!track.sfzPath.empty()) {
         resolvedSfzPath = resolveAssetFile(project, track.sfzPath).getFullPathName().toStdString();
     }
+    std::vector<AudioEngine::EngineAuxSend> engineSends;
+    for (const auto& s : track.sends) {
+        engineSends.push_back({ s.targetTrackId, s.sendLevelDb, s.isPreFader, s.isBypassed });
+    }
     engineTracks.push_back({
         track.id, track.type, track.isArmed, track.isMuted, track.isSoloed,
         track.volumeDb, track.pan, meterIdx, track.inserts,
         track.synthAttack, track.synthDecay, track.synthSustain, track.synthRelease, track.synthWaveShape,
-        track.automationLanes, resolvedChannel, resolvedSfzPath
+        track.automationLanes, resolvedChannel, resolvedSfzPath,
+        track.outputTrackId, engineSends, track.vcaGroup
     });
     if (track.type == TrackType::Audio) {
         for (const auto& r : track.regions) {
             if (r.type == RegionType::Audio) {
                 engineRegions.push_back({
                     r.id, track.id, r.fileReference, r.startBeat, r.lengthBeats, r.clipStartBeat, r.loopOriginalBpm,
-                    r.gain, r.fadeInBeats, r.fadeOutBeats, r.loopEnabled, r.loopLengthBeats
+                    r.gain, r.fadeInBeats, r.fadeOutBeats, r.loopEnabled, r.loopLengthBeats, r.loopBpmPolicy
                 });
             }
         }
@@ -2258,8 +2626,12 @@ inline bool syncEngineTracks(const ProjectState& project, AudioEngine& engine, s
         }
         syncSingleTrack(project, track, engine, engineTracks, engineRegions);
     }
+    std::vector<AudioEngine::EngineVcaGroup> engineVcas;
+    for (const auto& vca : project.vcaGroups) {
+        engineVcas.push_back({ vca.id, vca.name, vca.volumeDb, vca.isMuted, vca.isSoloed });
+    }
     std::string syncErr;
-    if (!engine.updateTracks(engineTracks, &syncErr)) {
+    if (!engine.updateTracks(engineTracks, engineVcas, &syncErr)) {
         if (outError) *outError = syncErr;
         return false;
     }
@@ -2617,6 +2989,54 @@ private:
     bool mHasCached{false};
 };
 
+class SetRegionSingingPayloadCommand : public DescriptiveCommand {
+public:
+    SetRegionSingingPayloadCommand(std::string regionId, std::string payloadJson, std::string sourceMidiTrackId = "", std::string sourceMidiRegionId = "")
+        : mRegionId(regionId), mPayloadJson(payloadJson), mSourceMidiTrackId(sourceMidiTrackId), mSourceMidiRegionId(sourceMidiRegionId) {}
+
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist.";
+            return false;
+        }
+        if (region->type != RegionType::Audio) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' is not an audio region.";
+            return false;
+        }
+        mOldPayloadJson = region->singingRequestPayload;
+        mOldSourceTrackId = region->sourceMidiTrackId;
+        mOldSourceRegionId = region->sourceMidiRegionId;
+
+        region->singingRequestPayload = mPayloadJson;
+        region->isGenerated = true;
+        if (!mSourceMidiTrackId.empty()) region->sourceMidiTrackId = mSourceMidiTrackId;
+        if (!mSourceMidiRegionId.empty()) region->sourceMidiRegionId = mSourceMidiRegionId;
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region || region->type != RegionType::Audio) return false;
+        region->singingRequestPayload = mOldPayloadJson;
+        region->sourceMidiTrackId = mOldSourceTrackId;
+        region->sourceMidiRegionId = mOldSourceRegionId;
+        return true;
+    }
+
+    std::string getName() const override { return "Set Region Singing Payload"; }
+
+private:
+    std::string mRegionId;
+    std::string mPayloadJson;
+    std::string mSourceMidiTrackId;
+    std::string mSourceMidiRegionId;
+
+    std::string mOldPayloadJson;
+    std::string mOldSourceTrackId;
+    std::string mOldSourceRegionId;
+};
+
 // ==========================================
 // 2.9 MIDI NOTE COMMANDS
 // ==========================================
@@ -2874,6 +3294,84 @@ public:
     
 private:
     std::vector<LyricUpdate> mUpdates;
+    std::string mErrorMsg;
+};
+
+class DistributeLyricsCommand : public Command {
+public:
+    DistributeLyricsCommand(std::string regionId, std::vector<std::string> syllables, bool allowPartial = false)
+        : mRegionId(std::move(regionId)), mSyllables(std::move(syllables)), mAllowPartial(allowPartial) {}
+
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist.";
+            return false;
+        }
+        if (region->type != RegionType::Midi) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' is not a MIDI region.";
+            return false;
+        }
+
+        std::vector<tocco::NoteRef> noteRefs;
+        for (const auto& n : region->midiNotes) {
+            tocco::NoteRef ref;
+            ref.id = n.id;
+            ref.startBeat = n.startBeat;
+            ref.pitch = n.pitch;
+            ref.currentLyric = n.lyric;
+            ref.currentIsMelisma = n.isMelisma;
+            noteRefs.push_back(ref);
+        }
+
+        mMappingResult = tocco::mapSyllablesToNotes(noteRefs, mSyllables);
+        
+        if (!mMappingResult.exact && !mAllowPartial) {
+            mErrorMsg = mMappingResult.message;
+            return false;
+        }
+
+        std::vector<BatchSetLyricsCommand::LyricUpdate> updates;
+        for (const auto& assign : mMappingResult.assignments) {
+            auto res = findNote(project, assign.noteId);
+            if (res.note) {
+                BatchSetLyricsCommand::LyricUpdate upd;
+                upd.noteId = assign.noteId;
+                upd.newLyric = assign.syllable;
+                upd.newIsMelisma = assign.isMelisma;
+                upd.oldLyric = res.note->lyric;
+                upd.oldIsMelisma = res.note->isMelisma;
+                updates.push_back(upd);
+            }
+        }
+
+        mBatchCmd = std::make_unique<BatchSetLyricsCommand>(updates);
+        if (!mBatchCmd->execute(project)) {
+            mErrorMsg = mBatchCmd->getErrorMessage();
+            return false;
+        }
+
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        if (mBatchCmd) {
+            return mBatchCmd->undo(project);
+        }
+        return false;
+    }
+
+    std::string getName() const override { return "Distribute Lyrics"; }
+    bool affectsTracks() const override { return false; }
+    std::string getErrorMessage() const override { return mErrorMsg; }
+    tocco::LyricMappingResult getMappingResult() const { return mMappingResult; }
+
+private:
+    std::string mRegionId;
+    std::vector<std::string> mSyllables;
+    bool mAllowPartial{false};
+    tocco::LyricMappingResult mMappingResult;
+    std::unique_ptr<BatchSetLyricsCommand> mBatchCmd;
     std::string mErrorMsg;
 };
 
@@ -3496,6 +3994,11 @@ public:
             mErrorMsg = "Insert effect with ID '" + mEffectId + "' does not exist on track '" + mTrackId + "'.";
             return false;
         }
+
+        if (!validateEffectParamValue(it->type, mParamName, mNewValue, &mErrorMsg)) {
+            return false;
+        }
+
         auto pIt = it->parameters.find(mParamName);
         mOldValue = (pIt != it->parameters.end()) ? pIt->second : 0.0f;
         it->parameters[mParamName] = mNewValue;
@@ -3761,6 +4264,9 @@ private:
         );
         track->inserts.insert(track->inserts.begin(), fx);
         track->sfzPath = "";
+        if (mEngine != nullptr) {
+            syncEngineTracks(project, *mEngine);
+        }
         return true;
     }
 
@@ -4971,8 +5477,8 @@ private:
 
 class GenerateDrummerPatternCommand : public DescriptiveCommand {
 public:
-    GenerateDrummerPatternCommand(AudioEngine* engine, std::string trackId, std::string regionId, double startBeat, double lengthBeats)
-        : mEngine(engine), mTrackId(trackId), mRegionId(regionId), mStartBeat(startBeat), mLengthBeats(lengthBeats) {}
+    GenerateDrummerPatternCommand(AudioEngine* engine, std::string trackId, std::string regionId, double startBeat, double lengthBeats, bool isFill = false)
+        : mEngine(engine), mTrackId(trackId), mRegionId(regionId), mStartBeat(startBeat), mLengthBeats(lengthBeats), mIsFill(isFill) {}
 
     bool execute(ProjectState& project) override {
         Track* track = findTrack(project, mTrackId);
@@ -5000,7 +5506,7 @@ public:
         
         targetRegion->midiNotes = DrummerPatternEngine::generate(
             track->drummerStyle, track->drummerIntensity, track->drummerComplexity,
-            targetRegion->lengthBeats, project.nextNoteId
+            targetRegion->lengthBeats, project.nextNoteId, mIsFill
         );
         if (mEngine != nullptr) {
             if (!syncEngineTracks(project, *mEngine, &mErrorMsg)) {
@@ -5023,7 +5529,7 @@ public:
         return true;
     }
 
-    std::string getName() const override { return "Generate Drum Pattern"; }
+    std::string getName() const override { return mIsFill ? "Generate Drum Fill" : "Generate Drum Pattern"; }
     std::string getCreatedId() const override { return mCreatedRegionId; }
 
 private:
@@ -5051,7 +5557,7 @@ private:
             mCreatedRegionId = rId;
         }
         updateNextRegionIdFromId(project, rId);
-        Region r{ rId, RegionType::Midi, "Drum Pattern", mStartBeat, mLengthBeats, "", {} };
+        Region r{ rId, RegionType::Midi, mIsFill ? "Drum Fill" : "Drum Pattern", mStartBeat, mLengthBeats, "", {} };
         track->regions.push_back(r);
         return &track->regions.back();
     }
@@ -5061,6 +5567,7 @@ private:
     std::string mRegionId;
     double mStartBeat;
     double mLengthBeats;
+    bool mIsFill;
 
     std::string mCreatedRegionId;
     std::vector<Region> mOldRegions;
@@ -5072,8 +5579,8 @@ private:
 
 class QuantizeMidiRegionCommand : public DescriptiveCommand {
 public:
-    QuantizeMidiRegionCommand(std::string regionId, double gridBeats)
-        : mRegionId(regionId), mGridBeats(gridBeats) {}
+    QuantizeMidiRegionCommand(std::string regionId, double gridBeats, float strength = 1.0f, float swing = 0.0f, bool quantizeEnds = true)
+        : mRegionId(regionId), mGridBeats(gridBeats), mStrength(std::clamp(strength, 0.0f, 1.0f)), mSwing(std::clamp(swing, 0.0f, 1.0f)), mQuantizeEnds(quantizeEnds) {}
 
     bool execute(ProjectState& project) override {
         if (mGridBeats <= 0.0) {
@@ -5091,8 +5598,20 @@ public:
         }
         mOldNotes = region->midiNotes;
         for (auto& note : region->midiNotes) {
-            double snapped = std::round(note.startBeat / mGridBeats) * mGridBeats;
-            note.startBeat = std::max(0.0, snapped);
+            long long stepIndex = static_cast<long long>(std::round(note.startBeat / mGridBeats));
+            double targetStart = stepIndex * mGridBeats;
+            if (stepIndex % 2 != 0 && mSwing > 0.0f) {
+                targetStart += mGridBeats * 0.33 * static_cast<double>(mSwing);
+            }
+            double finalStart = note.startBeat + (targetStart - note.startBeat) * static_cast<double>(mStrength);
+            note.startBeat = std::max(0.0, finalStart);
+
+            if (mQuantizeEnds) {
+                double endBeat = note.startBeat + note.lengthBeats;
+                double targetEnd = std::round(endBeat / mGridBeats) * mGridBeats;
+                double finalEnd = endBeat + (targetEnd - endBeat) * static_cast<double>(mStrength);
+                note.lengthBeats = std::max(0.1, finalEnd - note.startBeat);
+            }
         }
         return true;
     }
@@ -5109,6 +5628,9 @@ public:
 private:
     std::string mRegionId;
     double mGridBeats;
+    float mStrength{1.0f};
+    float mSwing{0.0f};
+    bool mQuantizeEnds{true};
     std::vector<MidiNote> mOldNotes;
 };
 

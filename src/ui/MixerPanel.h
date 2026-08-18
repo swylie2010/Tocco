@@ -26,6 +26,8 @@
 #include <ui/ConsoleView.h>
 #include <functional>
 
+#include <ui/InsertSlotListComponent.h>
+
 namespace MusiqueBox {
 
 class MixerPanel : public juce::Component {
@@ -43,7 +45,15 @@ public:
         juce::Label*   sustainLabel    = nullptr; juce::Slider*   sustainSlider  = nullptr;
         juce::Label*   releaseLabel    = nullptr; juce::Slider*   releaseSlider  = nullptr;
         juce::Button*  editRegionButton= nullptr;
+        juce::Label*   drummerStyleLabel      = nullptr; juce::ComboBox* drummerStyleCombo     = nullptr;
+        juce::Label*   drummerIntensityLabel  = nullptr; juce::Slider*   drummerIntensitySlider = nullptr;
+        juce::Label*   drummerComplexityLabel = nullptr; juce::Slider*   drummerComplexitySlider= nullptr;
+        juce::Button*  drummerFillButton      = nullptr; juce::Button*   drummerGenerateButton  = nullptr;
+        juce::Label*   drummerMeterWarningLabel= nullptr;
         juce::Label*   masterLabel     = nullptr; juce::Slider*   masterSlider   = nullptr;
+        juce::TextButton* masterMuteButton = nullptr;
+        juce::TextButton* masterDimButton  = nullptr;
+        juce::ComboBox*   masterOutputCombo = nullptr;
     };
 
     explicit MixerPanel(const Widgets& w);
@@ -67,8 +77,15 @@ public:
     // per-track-type widget visibility it owns (rule S3).
     std::function<void()> onEnterThisTrack;
 
+    void updateMasterMeter(float rawPeakL, float rawPeakR, int64_t nowMs);
+    void clearMasterClip();
+    float masterLevelDbForTest() const { return mMasterCurrentLevelDb; }
+    float masterPeakHoldDbForTest() const { return mMasterPeakHoldDb; }
+    bool isMasterClipLatchedForTest() const { return mMasterClipLatched; }
+
     void paint(juce::Graphics& g) override;
     void resized() override;
+    void mouseDown(const juce::MouseEvent& e) override;
 
     // Reflect the selected track in the panel header and relayout. Value and
     // visibility of the shared widgets are driven by MainComponent (S3); this
@@ -79,7 +96,7 @@ public:
     // The selected track's per-track routing controls, owned by MainComponent's
     // mTrackMixerControls and reparented in as children. Pass nullptrs to show
     // no selection. MixerPanel positions them; MainComponent keeps the wiring.
-    void setPerTrackControls(juce::Slider* pan, juce::ComboBox* insert, juce::ComboBox* input);
+    void setPerTrackControls(juce::Slider* pan, InsertSlotListComponent* insertList, juce::ComboBox* input);
 
     // Test accessor: the header text set by setTrack()/clearTrack(), so a
     // headless test can assert the panel actually shows whose controls these
@@ -93,9 +110,15 @@ private:
     juce::Label mPanLabel;
     juce::Label mInsertLabel;
     juce::Label mInputLabel;
-    juce::Slider*   mPan    = nullptr;
-    juce::ComboBox* mInsert = nullptr;
-    juce::ComboBox* mInput  = nullptr;
+    juce::Slider*   mPan        = nullptr;
+    InsertSlotListComponent* mInsertList = nullptr;
+    juce::ComboBox* mInput      = nullptr;
+
+    float mMasterCurrentLevelDb{-100.0f};
+    float mMasterPeakHoldDb{-100.0f};
+    int64_t mMasterPeakHoldTimeMs{0};
+    bool mMasterClipLatched{false};
+    juce::Rectangle<int> mMasterMeterArea;
 
     // Lay out an optional label + control pair, consuming from the top of area.
     // Skips the row entirely when the control is null or hidden so the stack

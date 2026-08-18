@@ -36,7 +36,13 @@ public:
     void startServer() { startThread(); }
     void stopServer();
     void processLine(const std::string& line);
-    bool mLastIpcRequestWasFile = false;
+    std::atomic<bool> mLastIpcRequestWasFile{false};
+
+    /**
+     * Bounded message thread wait (Rule 23). Computes a wall-clock deadline
+     * before looping and logs a structured timeout if expired.
+     */
+    bool waitForMessageThread(juce::WaitableEvent& done, int timeoutMs, const char* whatFor);
 
 private:
     void sendResponse(const juce::var& responseObj, const std::string& projectFilePath = "");
@@ -61,6 +67,7 @@ private:
     void executeAnalyzeAudioFile(const juce::var& reqId, const juce::var& params);
     void executeGenerateAudioStub(const juce::var& reqId, const juce::var& params);
     void executeRegenerateVocalTake(const juce::var& reqId, const juce::var& params);
+    void executeGetJobStatus(const juce::var& reqId, const juce::var& params);
     void injectResponseMeta(juce::DynamicObject* result);
     bool parseAndExecute(const std::string& cmdName, const juce::var& args);
 
@@ -89,7 +96,7 @@ private:
     std::string mCachedShadowState;
     std::string mSessionToken;
     juce::File mIpcDir;
-    std::shared_ptr<bool> mAliveToken;
+    std::shared_ptr<std::atomic<bool>> mAliveToken;
 
     void executeGetStateDelta(const juce::var& reqId, const juce::var& params);
 

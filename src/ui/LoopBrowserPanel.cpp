@@ -1,6 +1,7 @@
 #include "LoopBrowserPanel.h"
 #include <state/CommandVocabulary.h>
 #include <ui/MetalLookAndFeel.h>
+#include <common/AppLogger.h>
 
 namespace MusiqueBox {
 
@@ -8,75 +9,89 @@ static juce::File getSavedFolderFile() {
     return AudioEngine::getAppDataDirectory().getChildFile("loop_folder.txt");
 }
 
-LoopBrowserPanel::LoopBrowserPanel(ProjectState& project, AudioEngine& engine, juce::AudioDeviceManager& deviceManager)
+LoopBrowserPanel::LoopBrowserPanel(ProjectState& project, AudioEngine& engine, juce::AudioDeviceManager* deviceManager)
     : mProject(project), mEngine(engine), mDeviceManager(deviceManager)
 {
-    mPreviewThread.startThread();
-    mFormatManager.registerBasicFormats();
-    initLayout();
-    
-    juce::File savedFile = getSavedFolderFile();
-    juce::File folder;
-    if (savedFile.existsAsFile()) {
-        folder = juce::File(savedFile.loadFileAsString().trim());
+    writeGlobalAppLog("LoopBrowser", "Constructor entry");
+    try {
+        mFormatManager.registerBasicFormats();
+        writeGlobalAppLog("LoopBrowser", "mFormatManager registered");
+    } catch (...) {
+        writeGlobalAppLog("LoopBrowser", "ERROR registering mFormatManager");
     }
-    
-    if (!folder.isDirectory()) {
-        folder = juce::File::getSpecialLocation(juce::File::currentExecutableFile)
-                     .getParentDirectory().getChildFile("assets").getChildFile("loops");
+
+    try {
+        initLayout();
+        writeGlobalAppLog("LoopBrowser", "initLayout done");
+    } catch (const std::exception& e) {
+        writeGlobalAppLog("LoopBrowser", "EXCEPTIONAL ERROR in initLayout: " + std::string(e.what()));
+    } catch (...) {
+        writeGlobalAppLog("LoopBrowser", "UNKNOWN EXCEPTIONAL ERROR in initLayout");
     }
-    if (!folder.isDirectory()) {
-        folder = juce::File::getCurrentWorkingDirectory().getChildFile("assets").getChildFile("loops");
-    }
-    
-    if (folder.isDirectory()) {
-        setLoopsFolder(folder);
-    } else {
+
+    try {
         mFolderLabel.setText("No folder selected", juce::dontSendNotification);
-    }
+    } catch (...) {}
+    writeGlobalAppLog("LoopBrowser", "Constructor finished");
 }
 
 LoopBrowserPanel::~LoopBrowserPanel() {
     stopPreview();
+    mPreviewThread.stopThread(2000);
 }
 
 void LoopBrowserPanel::initLayout() {
-    mTitleLabel.setFont(juce::FontOptions(14.0f, juce::Font::bold));
+    writeGlobalAppLog("LoopBrowser", "initLayout entry");
+    mTitleLabel.setFont(juce::Font(14.0f, juce::Font::bold));
     mTitleLabel.setColour(juce::Label::textColourId, juce::Colour(0xff00e5ff));
     mTitleLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(mTitleLabel);
     
     mSetFolderButton.addListener(this);
     addAndMakeVisible(mSetFolderButton);
+    writeGlobalAppLog("LoopBrowser", "mSetFolderButton setup done");
     
-    mFolderLabel.setFont(10.0f);
+    mFolderLabel.setFont(juce::Font(10.0f));
     mFolderLabel.setColour(juce::Label::textColourId, juce::Colours::darkgrey);
     addAndMakeVisible(mFolderLabel);
+    writeGlobalAppLog("LoopBrowser", "mFolderLabel setup done");
     
-    mSearchBox.setTextToShowWhenEmpty("Search loops...", juce::Colours::grey);
-    mSearchBox.addListener(this);
-    addAndMakeVisible(mSearchBox);
+    writeGlobalAppLog("LoopBrowser", "mSearchBox setup entry");
+    try {
+        mSearchBox.setTextToShowWhenEmpty("Search loops...", juce::Colours::grey);
+        mSearchBox.addListener(this);
+        addAndMakeVisible(mSearchBox);
+        writeGlobalAppLog("LoopBrowser", "mSearchBox setup completed");
+    } catch (const std::exception& e) {
+        writeGlobalAppLog("LoopBrowser", "EXCEPTIONAL ERROR in mSearchBox setup: " + std::string(e.what()));
+    } catch (...) {
+        writeGlobalAppLog("LoopBrowser", "UNKNOWN EXCEPTIONAL ERROR in mSearchBox setup");
+    }
     
+    writeGlobalAppLog("LoopBrowser", "mListBox setup");
     mListBox.setModel(this);
     mListBox.setRowHeight(24);
     addAndMakeVisible(mListBox);
     
+    writeGlobalAppLog("LoopBrowser", "initPreviewControls start");
     initPreviewControls();
+    writeGlobalAppLog("LoopBrowser", "initPreviewControls finished");
 }
 
 void LoopBrowserPanel::initPreviewControls() {
+    writeGlobalAppLog("LoopBrowser", "initPreviewControls mStopPreviewButton setup");
     mStopPreviewButton.addListener(this);
     mStopPreviewButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xffef4444).withAlpha(0.2f));
     mStopPreviewButton.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffef4444));
     addAndMakeVisible(mStopPreviewButton);
 
+    writeGlobalAppLog("LoopBrowser", "initPreviewControls mVolumeSlider setup");
     mVolumeSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     mVolumeSlider.setRange(0.0, 1.0, 0.01);
-    mVolumeSlider.setValue(0.8);
+    mVolumeSlider.setValue(0.8, juce::dontSendNotification);
     mVolumeSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     mVolumeSlider.setScrollWheelEnabled(true);
     mVolumeSlider.setDoubleClickReturnValue(true, 0.8);
-    mVolumeSlider.setPopupDisplayEnabled(true, false, this);
     mVolumeSlider.setTooltip("Loop preview volume");
     mVolumeSlider.onValueChange = [this]() {
         if (mVolumeSource != nullptr) {
@@ -85,10 +100,12 @@ void LoopBrowserPanel::initPreviewControls() {
     };
     addAndMakeVisible(mVolumeSlider);
     
+    writeGlobalAppLog("LoopBrowser", "initPreviewControls mVolumeLabel setup");
     mVolumeLabel.setText("Vol", juce::dontSendNotification);
-    mVolumeLabel.setFont(12.0f);
-    mVolumeLabel.setColour(juce::Label::textColourId, juce::Colours::grey);
+    mVolumeLabel.setFont(juce::Font(12.0f));
+    mFolderLabel.setColour(juce::Label::textColourId, juce::Colours::grey);
     addAndMakeVisible(mVolumeLabel);
+    writeGlobalAppLog("LoopBrowser", "initPreviewControls end");
 }
 
 void LoopBrowserPanel::paint(juce::Graphics& g) {
@@ -163,7 +180,7 @@ void LoopBrowserPanel::paintListBoxItem(int rowNumber, juce::Graphics& g, int wi
         g.setColour(isCurrentPreview ? f.glow : f.glow.withAlpha(0.18f));
         g.fillRoundedRectangle(chip.toFloat(), 4.0f);
         g.setColour(isCurrentPreview ? kLcdWellTop : f.glow.brighter(0.2f));
-        g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::bold)));
+        g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), 9.0f, juce::Font::bold));
         g.drawText(juce::String(static_cast<int>(bpm)) + " BPM", chip, juce::Justification::centred);
     }
 }
@@ -223,6 +240,24 @@ void LoopBrowserPanel::setLoopsFolder(const juce::File& folder) {
 
 void LoopBrowserPanel::visibilityChanged() {
     if (isVisible()) {
+        if (!mLoopsFolder.isDirectory()) {
+            juce::File savedFile = getSavedFolderFile();
+            juce::File folder;
+            if (savedFile.existsAsFile()) {
+                folder = juce::File(savedFile.loadFileAsString().trim());
+            }
+            if (!folder.isDirectory()) {
+                folder = juce::File::getSpecialLocation(juce::File::currentExecutableFile)
+                             .getParentDirectory().getChildFile("assets").getChildFile("loops");
+            }
+            if (!folder.isDirectory()) {
+                folder = juce::File::getCurrentWorkingDirectory().getChildFile("assets").getChildFile("loops");
+            }
+            if (folder.isDirectory()) {
+                setLoopsFolder(folder);
+                return;
+            }
+        }
         refreshFileList();
     }
 }
@@ -238,6 +273,9 @@ void LoopBrowserPanel::refreshFileList() {
 
 void LoopBrowserPanel::previewLoop(const juce::File& file) {
     stopPreview();
+    if (!mPreviewThread.isThreadRunning()) {
+        mPreviewThread.startThread();
+    }
     std::unique_ptr<juce::AudioFormatReader> reader(mFormatManager.createReaderFor(file));
     if (reader == nullptr) return;
     
@@ -251,14 +289,18 @@ void LoopBrowserPanel::previewLoop(const juce::File& file) {
     mPreviewPlayer = std::make_unique<juce::AudioSourcePlayer>();
     mPreviewPlayer->setSource(mVolumeSource.get());
     
-    mDeviceManager.addAudioCallback(mPreviewPlayer.get());
+    if (mDeviceManager != nullptr) {
+        mDeviceManager->addAudioCallback(mPreviewPlayer.get());
+    }
     mPreviewingFile = file;
     mListBox.updateContent();
 }
 
 void LoopBrowserPanel::stopPreview() {
     if (mPreviewPlayer != nullptr) {
-        mDeviceManager.removeAudioCallback(mPreviewPlayer.get());
+        if (mDeviceManager != nullptr) {
+            mDeviceManager->removeAudioCallback(mPreviewPlayer.get());
+        }
         mPreviewPlayer->setSource(nullptr);
         mPreviewPlayer.reset();
     }

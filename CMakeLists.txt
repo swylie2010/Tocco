@@ -116,6 +116,7 @@ enable_testing()
 set(TOCCO_CORE_SOURCES
     src/engine/AudioEngine.cpp
     src/state/UndoStack.cpp
+    src/state/StalenessEvaluator.cpp
     src/state/PathUtils.cpp
     src/agent/McpServer.cpp
     src/agent/GuestServiceClient.cpp
@@ -127,12 +128,15 @@ set(TOCCO_CORE_SOURCES
     src/ui/ChannelStrip.cpp
     src/ui/ConsoleView.cpp
     src/ui/TrackHeaderComponent.cpp
+    src/ui/InsertSlotListComponent.cpp
     src/ui/MetalLookAndFeel.cpp
     src/ui/LcdDisplay.cpp
     src/ui/MetalStatusBar.cpp
     src/ui/KeyboardComponent.cpp
     src/ui/ScoreView.cpp
+    src/ui/DistributeLyricsDialog.cpp
     src/common/RealTimeTripwire.cpp
+    src/common/AppLogger.cpp
 )
 
 # Kept as a function so the long include and link lists live in exactly one place.
@@ -140,6 +144,8 @@ function(tocco_add_core_library target_name)
     add_library(${target_name} STATIC ${TOCCO_CORE_SOURCES})
     target_include_directories(${target_name} PUBLIC
         src
+        thirdparty
+        thirdparty/signalsmith-stretch
         thirdparty/verovio/include
         thirdparty/verovio/include/vrv
         thirdparty/verovio/include/crc
@@ -196,9 +202,6 @@ function(tocco_add_app target_name mock_impl)
         )
     endif()
     target_link_libraries(${target_name} PRIVATE musique_core)
-    if (MSVC)
-        target_link_options(${target_name} PRIVATE "/ENTRY:mainCRTStartup")
-    endif()
 endfunction()
 
 tocco_add_app(Tocco "${TOCCO_MOCKS_DISABLED}")
@@ -214,10 +217,16 @@ add_custom_command(TARGET Tocco POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/verovio/data"
         "$<TARGET_FILE_DIR:Tocco>/data"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+        "$<TARGET_FILE_DIR:Tocco>/assets"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/guest"
+        "$<TARGET_FILE_DIR:Tocco>/guest"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_FILE:verovio>"
         "$<TARGET_FILE_DIR:Tocco>"
-    COMMENT "Copying Verovio resources and DLL to the runtime directory..."
+    COMMENT "Copying Verovio resources, assets, guest script, and DLL to the runtime directory..."
 )
 add_dependencies(Tocco_testing Tocco)
 
@@ -235,7 +244,21 @@ add_executable(unit_tests
     tests/unit/test_mixer_console.cpp
     tests/unit/test_score_view.cpp
     tests/unit/test_theory_tray.cpp
+    tests/unit/test_lyric_mapper.cpp
+    tests/unit/test_syllable_splitter.cpp
+    tests/unit/test_distribute_lyrics_dialog.cpp
+    tests/unit/test_staleness_evaluator.cpp
+    tests/unit/test_signalsmith_stretch.cpp
+    tests/unit/test_stretch_f3b.cpp
+    tests/unit/test_level_meters.cpp
+    tests/unit/test_insert_chain.cpp
+    tests/unit/test_routing_and_busses.cpp
+    tests/unit/test_f5_sitting2.cpp
+    tests/unit/test_f6_plugin_window.cpp
+    tests/unit/test_f7_cycle_and_repeat.cpp
+    tests/unit/test_f8_empty_project.cpp
     ${TOCCO_MOCKS_TESTING}
+
 )
 target_link_libraries(unit_tests PRIVATE Catch2::Catch2 musique_core)
 

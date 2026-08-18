@@ -9,6 +9,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <state/StateModels.h>
+#include <state/StalenessEvaluator.h>
 #include <engine/AudioEngine.h>
 #include <state/UndoStack.h>
 #include <ui/PianoRollEditor.h>
@@ -59,6 +60,24 @@ private:
     std::function<void()> mOnClose;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HelpWindow)
 };
+
+class PluginWindow : public juce::DocumentWindow {
+public:
+    PluginWindow(const juce::String& name, std::function<void()> onCloseCallback)
+        : DocumentWindow(name, juce::Colour(0xff12131c), DocumentWindow::allButtons),
+          mOnClose(onCloseCallback) {
+        setUsingNativeTitleBar(true);
+        setResizable(true, true);
+    }
+
+    void closeButtonPressed() override {
+        if (mOnClose) mOnClose();
+    }
+private:
+    std::function<void()> mOnClose;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginWindow)
+};
+
 
 // A Viewport that deliberately refuses the mouse wheel. The arrange view keeps
 // the single source of truth for vertical scroll (mVerticalScrollY); if this
@@ -140,7 +159,6 @@ public:
     void loadProjectFromFile(const juce::File& file);
     double getBeatForX(float x) const;
 
-    // --- Public Getters for Testing ---
      juce::String getFlashMessage() const { return mFlashMessage; }
      int getFlashMessageTicks() const { return mFlashMessageTicks; }
      juce::TextButton& getPlayButton() { return mPlayButton; }
@@ -155,12 +173,14 @@ public:
      juce::Slider& getManualLatencySlider() { return mManualLatencySlider; }
      juce::Slider& getTempoSlider() { return mTempoSlider; }
      juce::Slider& getVolumeSlider() { return mVolumeSlider; }
-     juce::AudioDeviceManager& getDeviceManager() { return mDeviceManager; }
+     juce::AudioDeviceManager& getDeviceManager() { return *mDeviceManager; }
      juce::TextButton& getAutomationButton() { return mAutomationButton; }
      juce::ComboBox& getAutomationParamCombo() { return mAutomationParamCombo; }
      juce::ComboBox* getTrackInputCombo(const std::string& trackId);
      bool isAutomationModeActive() const { return mAutomationMode; }
      void toggleAutomationMode(bool active);
+     void updateAutomationParamCombo();
+     std::string getActiveAutomationParamId() const;
      float getYForValue(float value, float yPos, const std::string& paramId) const;
      float getValueForY(float y, float yPos, const std::string& paramId) const;
      float getTopBarHeight() const;
@@ -279,6 +299,20 @@ public:
         if (mMenuBarModel) mMenuBarModel->menuItemSelected(menuItemId, topLevelMenuIndex);
     }
 
+    // --- Plugin Editor Window Management (Milestone F6) ---
+    void openPluginEditor(const std::string& trackId, const std::string& pluginId);
+    void openBuiltInInsertEditor(const std::string& trackId, const std::string& insertId);
+    void closePluginEditor(const std::string& trackId, const std::string& pluginId);
+    void closeAllPluginEditors();
+    void closePluginEditorsForTrack(const std::string& trackId);
+    size_t openPluginWindowCountForTest() const { return mPluginWindows.size(); }
+    PluginWindow* getPluginWindowForTest(const std::string& trackId, const std::string& pluginId) const {
+        auto key = trackId + ":" + pluginId;
+        auto it = mPluginWindows.find(key);
+        return (it != mPluginWindows.end()) ? it->second.get() : nullptr;
+    }
+
+
     // --- UX1 test getters ---
     juce::TextButton& getScissorsButtonForTest() { return mScissorsButton; }
     juce::TextButton& getUndoButtonForTest() { return mUndoButton; }
@@ -321,6 +355,7 @@ private:
     void handleRegionMenuResult(int result, const std::string& rId, const std::string& trackId);
     void handleRegionMenuResultExtended(int result, const std::string& rId, const std::string& trackId, Region* region);
     void askToRenameRegion(const std::string& rId);
+    void showDistributeLyricsDialog(const std::string& rId);
     void showEmptySpaceContextMenu(Track& track, double clickBeat);
     int getTrackIndex(const std::string& trackId) const;
     void drawPlayhead(juce::Graphics& g);
@@ -352,6 +387,8 @@ private:
     void showHelpWindow();
     void showAboutWindow();
     std::unique_ptr<HelpWindow> mHelpWindow;
+    std::map<std::string, std::unique_ptr<PluginWindow>> mPluginWindows;
+
 
     // --- References ---
     ProjectState& mProject;
@@ -408,7 +445,7 @@ private:
     juce::String buildAudioFailureText() const;
 
     // --- Audio Hardware Device ---
-    juce::AudioDeviceManager mDeviceManager;
+    std::unique_ptr<juce::AudioDeviceManager> mDeviceManager;
 
     /** Why the sound card could not be opened, or empty if it opened fine.
         Held because JUCE reports the reason exactly once, at startup, and the
@@ -459,12 +496,15 @@ private:
         std::unique_ptr<juce::TextButton> muteButton;
         std::unique_ptr<juce::TextButton> soloButton;
         std::unique_ptr<juce::TextButton> armButton;
-        std::unique_ptr<juce::ComboBox> insertCombo;
+        std::unique_ptr<InsertSlotListComponent> insertList;
         std::unique_ptr<juce::ComboBox> inputCombo; // Audio tracks only; null for MIDI tracks.
     };
     std::vector<TrackMixerControls> mTrackMixerControls;
     juce::Slider mMasterVolumeSlider;
     juce::Label mMasterVolumeLabel{"Master (dB)"};
+    juce::TextButton mMasterMuteButton{"M"};
+    juce::TextButton mMasterDimButton{"Dim"};
+    juce::ComboBox mMasterOutputCombo;
     MetalStatusBar mStatusBar;
 
     juce::TextButton mMixerToggleButton{"Mixer"};
@@ -497,7 +537,7 @@ private:
     void wireTrackHeaderMovementCallbacks(TrackHeaderComponent& tile, const std::string& trackId);
     void createVolumePanSliders(TrackMixerControls& ctrl, const Track& track);
     void createMuteSoloArmButtons(TrackMixerControls& ctrl, const Track& track);
-    void createInsertCombo(TrackMixerControls& ctrl);
+    void createInsertList(TrackMixerControls& ctrl, const Track& track);
     void createInputCombo(TrackMixerControls& ctrl, const Track& track);
     int activeInputChannelCount() const;
     void handleMixerButtonClicked(juce::Button* button);
@@ -574,6 +614,24 @@ private:
     void loadRecentFiles();
     void updateRecentFiles(const std::string& path);
     juce::File getRecentFilesFile();
+    void createNewProjectWithTemplate();
+    void showTemplatePickerDialog(std::function<void(const std::string&)> onTemplateChosen);
+    void performAutosave();
+    void checkForCrashRecovery();
+
+    juce::ComboBox mDrummerStyleCombo;
+    juce::Slider mDrummerIntensitySlider;
+    juce::Slider mDrummerComplexitySlider;
+    juce::TextButton mDrummerFillButton{"Fill"};
+    juce::TextButton mDrummerGenerateButton{"Generate Pattern"};
+    juce::Label mDrummerStyleLabel{"Style"};
+    juce::Label mDrummerIntensityLabel{"Intensity"};
+    juce::Label mDrummerComplexityLabel{"Complexity"};
+    juce::Label mDrummerMeterWarningLabel{"(4/4 Only)"};
+
+    static constexpr int kAutosaveIntervalSeconds = 30;
+    std::chrono::steady_clock::time_point mLastAutosaveTime{};
+
     void askToSaveChanges(std::function<void(bool)> continuation);
     void setupLinearSlider(juce::Slider& s, juce::Label& l, double min, double max, double defVal, juce::Colour color);
     void initLcdCallbacks();
@@ -633,6 +691,15 @@ private:
     bool mIsDraggingFadeOut{false};
     bool mIsDraggingLoopHandle{false};
     float mDragRegionRowY{0.0f};
+
+    // --- Cycle Region Ruler Drag State (Milestone F7) ---
+    bool mIsSettingCycleRegion{false};
+    bool mIsDraggingCycleStart{false};
+    bool mIsDraggingCycleEnd{false};
+    bool mIsDraggingCycleMove{false};
+    double mCycleDragStartBeat{0.0};
+    double mCycleDragEndBeat{4.0};
+    double mCycleDragOffsetBeats{0.0};
 
     // --- Vertical Track Scrolling & Resizable Row Heights (Phase 6 Polish) ---
     // Scroll offset is ephemeral view state, not project state: it is never
@@ -710,6 +777,12 @@ private:
     float mActiveHeaderConsoleDragStartValue{0.0f};
     bool mIsDraggingHeaderConsoleFader{false};
 
+    struct StalenessCacheEntry {
+        uint64_t undoVersion{0};
+        state::StalenessResult result;
+    };
+    std::unordered_map<std::string, StalenessCacheEntry> mStalenessCache;
+
     struct WaveformCacheKey {
         std::string regionId;
         int width{0};
@@ -744,6 +817,7 @@ private:
     std::string mLastScanStatus{"idle"};
     juce::String mFlashMessage;
     int mFlashMessageTicks{0};
+    uint64_t mLastReconcileUndoVer{0};
 
     struct PresetCacheEntry {
         std::string name;
@@ -758,6 +832,7 @@ private:
     void cachePresets();
     std::string getInstrumentNameForTrack(const Track& track) const;
     void showInstrumentPickerMenu(const std::string& trackId, juce::Component* targetComponent);
+    void showInsertPickerMenu(const std::string& trackId, juce::Component* targetComponent);
 
     std::unique_ptr<juce::TooltipWindow> mTooltipWindow;
 

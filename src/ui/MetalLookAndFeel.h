@@ -27,7 +27,7 @@ public:
         surface re-renders in the new palette on the next paint. */
     void setFinish(FinishId id);
     FinishId finishId() const { return mFinishId; }
-    const Finish& finish() const { return finishFor(mFinishId); }
+    const Finish& finish() const { return mFinish; }
 
     /** The one metal formula. Draws directly (uncached) into g. */
     static void drawMetalPanel(juce::Graphics& g, juce::Rectangle<float> r,
@@ -65,6 +65,11 @@ public:
                          const juce::String& itemText, bool isMouseOverItem,
                          bool isMenuOpen, bool isMouseOverBar,
                          juce::MenuBarComponent& menuBar) override;
+    juce::Font getMenuBarFont(juce::MenuBarComponent&, int, const juce::String&) override;
+    int getMenuBarItemWidth(juce::MenuBarComponent&, int, const juce::String& itemText) override;
+    void drawDocumentWindowTitleBar(juce::DocumentWindow& window, juce::Graphics& g,
+                                    int w, int h, int titleSpaceX, int titleSpaceW,
+                                    const juce::Image* icon, bool drawTitleTextOnLeft) override;
     void drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height,
                           float sliderPos, float minSliderPos, float maxSliderPos,
                           juce::Slider::SliderStyle style, juce::Slider& slider) override;
@@ -92,6 +97,7 @@ private:
                                                bool down, bool highlighted);
 
     FinishId mFinishId{ FinishId::Steel };
+    Finish mFinish{ finishFor(FinishId::Steel) };
     std::map<juce::String, juce::Image> mPanelCache;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MetalLookAndFeel)

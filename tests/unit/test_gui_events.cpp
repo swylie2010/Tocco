@@ -12,7 +12,7 @@ using namespace MusiqueBox;
 
 TEST_CASE("GUI Widget event simulation and engine integration", "[gui]") {
     // Initialize JUCE message loop for UI component constructor checks
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     
     {
         ProjectState project;

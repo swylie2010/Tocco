@@ -7,7 +7,7 @@ import queue
 
 # Import from shared E2E harness
 sys.path.append(os.path.dirname(__file__))
-from harness import StreamQueue, send_json_rpc
+from harness import StreamQueue, send_json_rpc, terminate_and_wait, parse_or_fail
 
 def run_abuse_test():
     exe_path = os.path.join("build", "Debug", "Tocco_testing.exe")
@@ -180,7 +180,7 @@ def run_abuse_test():
             if not line:
                 break
             try:
-                res = json.loads(line)
+                res = parse_or_fail(line, "test_abuse (burst test)")
                 if res.get("id") == 8:
                     got_id_8 = True
                     break
@@ -278,7 +278,7 @@ def run_abuse_test():
         # Read response; should be JSON-RPC Parse Error (-32700)
         line = process.stdout_queue.readline(timeout=10.0)
         assert line is not None
-        res = json.loads(line)
+        res = parse_or_fail(line, "test_abuse (depth test)")
         assert "error" in res
         assert res["error"]["code"] == -32700
         assert "nesting limit" in res["error"]["message"]
@@ -286,8 +286,7 @@ def run_abuse_test():
 
         print("All abuse/robustness e2e tests passed successfully!", file=sys.stderr)
     finally:
-        process.terminate()
-        process.wait()
+        terminate_and_wait(process, name="Tocco (abuse test)")
 
 if __name__ == "__main__":
     run_abuse_test()

@@ -106,6 +106,20 @@ public:
         }
     }
 
+    struct DrummerStyleInfo {
+        std::string id;
+        std::string displayName;
+    };
+
+    static std::vector<DrummerStyleInfo> getAvailableStyles() {
+        return {
+            { "rock", "Rock" },
+            { "pop", "Pop" },
+            { "electronic", "Electronic" },
+            { "jazz", "Jazz" }
+        };
+    }
+
     static void generateBar(std::vector<MidiNote>& notes, const std::string& style, int barIdx, bool isFill, float intensity, float complexity, int& nextNoteId) {
         double startBeat = barIdx * 4.0;
         if (isFill) {
@@ -124,14 +138,14 @@ public:
         }
     }
 
-    static std::vector<MidiNote> generate(const std::string& style, float intensity, float complexity, double lengthBeats, int& nextNoteIdStart) {
+    static std::vector<MidiNote> generate(const std::string& style, float intensity, float complexity, double lengthBeats, int& nextNoteIdStart, bool forceFill = false) {
         std::vector<MidiNote> notes;
         std::string s = style;
         std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
         
         int totalBars = static_cast<int>(std::ceil(lengthBeats / 4.0));
         for (int barIdx = 0; barIdx < totalBars; ++barIdx) {
-            bool isFill = (barIdx > 0 && (barIdx + 1) % 4 == 0);
+            bool isFill = forceFill || (barIdx > 0 && (barIdx + 1) % 4 == 0);
             generateBar(notes, s, barIdx, isFill, intensity, complexity, nextNoteIdStart);
         }
         return notes;

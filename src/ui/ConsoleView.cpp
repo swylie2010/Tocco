@@ -40,12 +40,23 @@ void ConsoleView::setTracks(const std::vector<Track>& tracks,
     }
 }
 
+void ConsoleView::setStripWidthMode(StripWidthMode mode) {
+    if (mWidthMode != mode) {
+        mWidthMode = mode;
+        for (auto& strip : mStrips) {
+            strip->setStripWidthMode(mWidthMode);
+        }
+        layoutStrips();
+    }
+}
+
 void ConsoleView::rebuild(const std::vector<Track>& tracks, 
                           const std::function<bool(const std::string&)>& isFailedFn,
                           const std::function<std::string(const std::string&)>& getInstrumentNameFn) {
     mStrips.clear();
     for (const auto& t : tracks) {
         auto strip = std::make_unique<ChannelStrip>();
+        strip->setStripWidthMode(mWidthMode);
         strip->setPluginFailed(isFailedFn(t.id));
         strip->setTrack(t, getInstrumentNameFn(t.id));
         const std::string id = t.id;
@@ -61,6 +72,9 @@ void ConsoleView::rebuild(const std::vector<Track>& tracks,
         strip->onInstrumentClick = [this, id, stripPtr = strip.get()] {
             if (onInstrumentClick) onInstrumentClick(id, &stripPtr->instrumentChipForTest());
         };
+        strip->onNameRenamed   = [this, id](const std::string& newName) {
+            if (onNameRenamed) onNameRenamed(id, newName);
+        };
         mRow.addAndMakeVisible(*strip);
         mStrips.push_back(std::move(strip));
     }
@@ -69,9 +83,13 @@ void ConsoleView::rebuild(const std::vector<Track>& tracks,
 
 void ConsoleView::layoutStrips() {
     const int h = mViewport.getMaximumVisibleHeight();
-    mRow.setSize(static_cast<int>(mStrips.size()) * kStripW, juce::jmax(h, 1));
+    const int stripWidth = static_cast<int>(mWidthMode);
+    mRow.setSize(static_cast<int>(mStrips.size()) * stripWidth, juce::jmax(h, 1));
     int x = 0;
-    for (auto& s : mStrips) { s->setBounds(x, 0, kStripW, mRow.getHeight()); x += kStripW; }
+    for (auto& s : mStrips) {
+        s->setBounds(x, 0, stripWidth, mRow.getHeight());
+        x += stripWidth;
+    }
 }
 
 void ConsoleView::resized() {

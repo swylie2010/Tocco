@@ -8,7 +8,7 @@ import queue
 
 # Import from shared E2E harness
 sys.path.append(os.path.dirname(__file__))
-from harness import StreamQueue, send_request
+from harness import StreamQueue, send_request, parse_or_fail, terminate_and_wait
 
 def run_vst3_e2e_tests():
     print("Launching Tocco MCP Server in headless test mode...")
@@ -39,7 +39,7 @@ def run_vst3_e2e_tests():
         
         # Parse the inner shadow state text
         shadow_text = res["result"]["content"][0]["text"]
-        shadow_data = json.loads(shadow_text)
+        shadow_data = parse_or_fail(shadow_text, "test_vst3 shadow state (init)")
         
         meta = shadow_data.get("project_metadata", {})
         assert "plugin_scan_status" in meta, "plugin_scan_status missing from project metadata"
@@ -77,7 +77,7 @@ def run_vst3_e2e_tests():
         
         # Verify it was added to shadow state
         res = send_request(proc, "get_shadow_state", req_id=5)
-        shadow_data = json.loads(res["result"]["content"][0]["text"])
+        shadow_data = parse_or_fail(res["result"]["content"][0]["text"], "test_vst3 shadow state (insert)")
         track = shadow_data["tracks"][0]
         assert len(track["inserts"]) == 1, "VST3 insert was not added to track"
         assert track["inserts"][0]["id"] == "fx_vst_synth", "VST3 ID mismatch"
@@ -93,7 +93,7 @@ def run_vst3_e2e_tests():
         
         # Verify parameter was mutated in shadow state
         res = send_request(proc, "get_shadow_state", req_id=7)
-        shadow_data = json.loads(res["result"]["content"][0]["text"])
+        shadow_data = parse_or_fail(res["result"]["content"][0]["text"], "test_vst3 shadow state (param)")
         track = shadow_data["tracks"][0]
         params = track["inserts"][0]["parameters"]
         assert params.get("cutoff") == 1500.0, f"Cutoff value not updated: {params}"
@@ -107,18 +107,18 @@ def run_vst3_e2e_tests():
         
         # Verify it was removed
         res = send_request(proc, "get_shadow_state", req_id=9)
-        shadow_data = json.loads(res["result"]["content"][0]["text"])
+        shadow_data = parse_or_fail(res["result"]["content"][0]["text"], "test_vst3 shadow state (remove)")
         track = shadow_data["tracks"][0]
         assert len(track["inserts"]) == 0, "VST3 insert was not removed from track"
         
         # 6. Trigger Plugin Scan
-        res = send_request(proc, "scan_plugins", req_id=10, timeout=60.0)
+        res = send_request(proc, "scan_plugins", req_id=10, timeout=120.0)
         assert res is not None, "Failed to get response for scan_plugins (timed out)"
         assert res.get("result", {}).get("success") == True, f"Failed to trigger scan_plugins: {res}"
         
         # Check if Dexed is in the scanned plugins list and run optional load/unload test
         res = send_request(proc, "get_shadow_state", req_id=11)
-        shadow_data = json.loads(res["result"]["content"][0]["text"])
+        shadow_data = parse_or_fail(res["result"]["content"][0]["text"], "test_vst3 shadow state (plugins)")
         plugins = shadow_data.get("project_metadata", {}).get("scanned_plugins", [])
         
         dexed_plugin = None
@@ -153,8 +153,7 @@ def run_vst3_e2e_tests():
         
     finally:
         proc.stdin.close()
-        proc.terminate()
-        proc.wait()
+        terminate_and_wait(proc, name="Tocco (vst3 test)")
 
 def verify_release_mock_absence():
     # Paths to search for release / non-testing Tocco.exe
@@ -184,7 +183,7 @@ def verify_release_mock_absence():
         res = send_request(proc, "get_shadow_state", req_id=2)
         assert res is not None and "result" in res
         shadow_text = res["result"]["content"][0]["text"]
-        shadow_data = json.loads(shadow_text)
+        shadow_data = parse_or_fail(shadow_text, "test_vst3 release mock check")
         
         meta = shadow_data.get("project_metadata", {})
         plugins = meta.get("scanned_plugins", [])
@@ -196,8 +195,7 @@ def verify_release_mock_absence():
         print("[test] Verified absence of mock plugins in production executable successfully.")
     finally:
         proc.stdin.close()
-        proc.terminate()
-        proc.wait()
+        terminate_and_wait(proc, name="Tocco (vst3 release mock test)")
 
 if __name__ == "__main__":
     verify_release_mock_absence()

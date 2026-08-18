@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <juce_core/juce_core.h>
 #include <state/StateModels.h>
+#include <state/StalenessEvaluator.h>
 
 namespace MusiqueBox {
 
@@ -55,7 +56,7 @@ inline juce::var serializeAutomationLane(const AutomationLane& lane) {
     return juce::var(obj);
 }
 
-inline juce::var serializeRegion(const Region& region, const std::map<std::string, std::vector<float>>& geometries) {
+inline juce::var serializeRegion(const Region& region, const std::map<std::string, std::vector<float>>& geometries = {}, const ProjectState& project = ProjectState{}) {
     auto* obj = new juce::DynamicObject();
     obj->setProperty("id", juce::String(region.id));
     obj->setProperty("type", region.type == RegionType::Audio ? "audio" : "midi");
@@ -108,6 +109,10 @@ inline juce::var serializeRegion(const Region& region, const std::map<std::strin
         obj->setProperty("singing_request_payload", juce::String(region.singingRequestPayload));
         obj->setProperty("source_midi_track_id", juce::String(region.sourceMidiTrackId));
         obj->setProperty("source_midi_region_id", juce::String(region.sourceMidiRegionId));
+
+        state::StalenessResult stRes = state::evaluateStaleness(project, region);
+        obj->setProperty("is_stale", stRes.isStale);
+        obj->setProperty("stale_reason", juce::String(stRes.reason));
     } else {
         juce::Array<juce::var> notes;
         for (const auto& note : region.midiNotes) {
@@ -147,7 +152,7 @@ inline juce::var serializeInsertEffect(const InsertEffect& fx) {
     return juce::var(obj);
 }
 
-inline juce::var serializeTrack(const Track& track, const std::map<std::string, std::vector<float>>& geometries) {
+inline juce::var serializeTrack(const Track& track, const std::map<std::string, std::vector<float>>& geometries, const ProjectState& project) {
     auto* obj = new juce::DynamicObject();
     obj->setProperty("id", juce::String(track.id));
     obj->setProperty("name", juce::String(track.name));
@@ -169,7 +174,7 @@ inline juce::var serializeTrack(const Track& track, const std::map<std::string, 
     
     juce::Array<juce::var> regions;
     for (const auto& r : track.regions) {
-        regions.add(serializeRegion(r, geometries));
+        regions.add(serializeRegion(r, geometries, project));
     }
     obj->setProperty("regions", regions);
 
@@ -223,6 +228,9 @@ inline std::string serializeProject(const ProjectState& project, double playhead
     meta->setProperty("next_insert_id", project.nextInsertId);
     meta->setProperty("metronome_enabled", project.metronomeEnabled);
     meta->setProperty("count_in_enabled", project.countInEnabled);
+    meta->setProperty("loop_start", project.loopStart);
+    meta->setProperty("loop_end", project.loopEnd);
+    meta->setProperty("loop_active", project.loopActive);
     meta->setProperty("playhead_beats", playheadBeats);
     meta->setProperty("is_playing", isPlaying);
     meta->setProperty("is_recording", isRecording);
@@ -253,7 +261,7 @@ inline std::string serializeProject(const ProjectState& project, double playhead
     
     juce::Array<juce::var> tracks;
     for (const auto& t : project.tracks) {
-        tracks.add(serializeTrack(t, geometries));
+        tracks.add(serializeTrack(t, geometries, project));
     }
     root->setProperty("tracks", tracks);
     
@@ -450,33 +458,46 @@ inline Track deserializeTrack(const juce::var& var) {
 
 inline bool deserializeProject(const std::string& jsonString, ProjectState& project) {
     auto parsed = juce::JSON::parse(juce::String(jsonString));
-    if (parsed.isVoid()) return false;
+    if (parsed.isVoid() || !parsed.isObject()) return false;
     
-    if (auto* root = parsed.getDynamicObject()) {
-        if (auto* meta = root->getProperty("project_metadata").getDynamicObject()) {
-            project.bpm = static_cast<double>(meta->getProperty("bpm"));
-            project.timeSignatureNumerator = static_cast<int>(meta->getProperty("time_sig_num"));
-            project.timeSignatureDenominator = static_cast<int>(meta->getProperty("time_sig_den"));
-            project.masterVolumeDb = meta->hasProperty("master_volume_db") ? static_cast<float>(meta->getProperty("master_volume_db")) : 0.0f;
-            project.nextTrackId = meta->hasProperty("next_track_id") ? static_cast<int>(meta->getProperty("next_track_id")) : 1;
-            project.nextRegionId = meta->hasProperty("next_region_id") ? static_cast<int>(meta->getProperty("next_region_id")) : 1;
-            project.nextNoteId = meta->hasProperty("next_note_id") ? static_cast<int>(meta->getProperty("next_note_id")) : 1;
-            project.nextAutomationPointId = meta->hasProperty("next_automation_point_id") ? static_cast<int>(meta->getProperty("next_automation_point_id")) : 1;
-            project.nextInsertId = meta->hasProperty("next_insert_id") ? static_cast<int>(meta->getProperty("next_insert_id")) : 1;
-            project.metronomeEnabled = meta->hasProperty("metronome_enabled") ? static_cast<bool>(meta->getProperty("metronome_enabled")) : false;
-            project.countInEnabled = meta->hasProperty("count_in_enabled") ? static_cast<bool>(meta->getProperty("count_in_enabled")) : false;
-            project.keyRoot = meta->hasProperty("key_root") ? meta->getProperty("key_root").toString().toStdString() : "C";
-            project.keyScale = meta->hasProperty("key_scale") ? meta->getProperty("key_scale").toString().toStdString() : "major";
-        }
-        project.tracks.clear();
-        if (auto* tracksArray = root->getProperty("tracks").getArray()) {
-            for (int i = 0; i < tracksArray->size(); ++i) {
-                project.tracks.push_back(deserializeTrack(tracksArray->getReference(i)));
-            }
-        }
-        return true;
+    auto* root = parsed.getDynamicObject();
+    if (!root) return false;
+
+    if (!root->hasProperty("project_metadata") || !root->hasProperty("tracks")) return false;
+
+    auto* meta = root->getProperty("project_metadata").getDynamicObject();
+    if (!meta) return false;
+
+    int schemaVer = meta->hasProperty("schema_version") ? static_cast<int>(meta->getProperty("schema_version")) : 1;
+    if (schemaVer > 10) return false;
+
+    if (!meta->hasProperty("bpm") || !meta->hasProperty("time_sig_num") || !meta->hasProperty("time_sig_den")) return false;
+
+    project.bpm = static_cast<double>(meta->getProperty("bpm"));
+    project.timeSignatureNumerator = static_cast<int>(meta->getProperty("time_sig_num"));
+    project.timeSignatureDenominator = static_cast<int>(meta->getProperty("time_sig_den"));
+    project.masterVolumeDb = meta->hasProperty("master_volume_db") ? static_cast<float>(meta->getProperty("master_volume_db")) : 0.0f;
+    project.nextTrackId = meta->hasProperty("next_track_id") ? static_cast<int>(meta->getProperty("next_track_id")) : 1;
+    project.nextRegionId = meta->hasProperty("next_region_id") ? static_cast<int>(meta->getProperty("next_region_id")) : 1;
+    project.nextNoteId = meta->hasProperty("next_note_id") ? static_cast<int>(meta->getProperty("next_note_id")) : 1;
+    project.nextAutomationPointId = meta->hasProperty("next_automation_point_id") ? static_cast<int>(meta->getProperty("next_automation_point_id")) : 1;
+    project.nextInsertId = meta->hasProperty("next_insert_id") ? static_cast<int>(meta->getProperty("next_insert_id")) : 1;
+    project.metronomeEnabled = meta->hasProperty("metronome_enabled") ? static_cast<bool>(meta->getProperty("metronome_enabled")) : false;
+    project.countInEnabled = meta->hasProperty("count_in_enabled") ? static_cast<bool>(meta->getProperty("count_in_enabled")) : false;
+    project.loopStart = meta->hasProperty("loop_start") ? static_cast<double>(meta->getProperty("loop_start")) : 0.0;
+    project.loopEnd = meta->hasProperty("loop_end") ? static_cast<double>(meta->getProperty("loop_end")) : 4.0;
+    project.loopActive = meta->hasProperty("loop_active") ? static_cast<bool>(meta->getProperty("loop_active")) : false;
+    project.keyRoot = meta->hasProperty("key_root") ? meta->getProperty("key_root").toString().toStdString() : "C";
+    project.keyScale = meta->hasProperty("key_scale") ? meta->getProperty("key_scale").toString().toStdString() : "major";
+
+    auto* tracksArray = root->getProperty("tracks").getArray();
+    if (!tracksArray) return false;
+
+    project.tracks.clear();
+    for (int i = 0; i < tracksArray->size(); ++i) {
+        project.tracks.push_back(deserializeTrack(tracksArray->getReference(i)));
     }
-    return false;
+    return true;
 }
 
 } // namespace MusiqueBox

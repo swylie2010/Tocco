@@ -93,12 +93,21 @@ struct Region {
     std::string singingRequestPayload;
     std::string sourceMidiTrackId;
     std::string sourceMidiRegionId;
+    std::string loopBpmPolicy;
+};
+
+struct AuxSend {
+    std::string targetTrackId;
+    float sendLevelDb{-100.0f};
+    bool isPreFader{false};
+    bool isBypassed{false};
 };
 
 enum class TrackType {
     Audio,
     Midi,
-    Drummer
+    Drummer,
+    Bus
 };
 
 struct Track {
@@ -143,6 +152,19 @@ struct Track {
 
     // Timebase setting (Milestone T1 - Timebases)
     bool isTimebaseMusical{true};
+
+    // Routing, Aux Sends, and VCA Group (Milestone F5 §2.4)
+    std::string outputTrackId{""}; // Empty or "master" -> Master Output; otherwise target Bus track ID
+    std::vector<AuxSend> sends;
+    int vcaGroup{-1}; // -1 = no VCA group, 0..7 = VCA group 1..8
+};
+
+struct VcaGroup {
+    int id{0};
+    std::string name;
+    float volumeDb{0.0f};
+    bool isMuted{false};
+    bool isSoloed{false};
 };
 
 struct ProjectState {
@@ -150,11 +172,21 @@ struct ProjectState {
     int timeSignatureNumerator{4};
     int timeSignatureDenominator{4};
     float masterVolumeDb{0.0f};
+    bool masterMuted{false};
+    bool masterDimmed{false};
+    int masterOutputPair{0};
     bool metronomeEnabled{false};
     bool countInEnabled{false};
     std::string keyRoot{"C"};
     std::string keyScale{"major"};
+    
+    // Cycle region transport bounds (Beats, Milestone F7)
+    double loopStart{0.0};
+    double loopEnd{4.0};
+    bool loopActive{false};
+
     std::vector<Track> tracks;
+    std::vector<VcaGroup> vcaGroups;
     
     // Monotonic ID counters
     int nextTrackId{1};

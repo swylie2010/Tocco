@@ -9,7 +9,7 @@ import psutil
 
 # Import from shared E2E harness
 sys.path.append(os.path.dirname(__file__))
-from harness import StreamQueue, send_json_rpc
+from harness import StreamQueue, send_json_rpc, drain_stderr, parse_or_fail, terminate_and_wait
 
 def create_source_midi(proc, track_id, region_id, start_beat, length_beats):
     create_region_req = {
@@ -72,11 +72,7 @@ def main():
 
         # Print whatever has been logged to stderr so far
         print("--- Tocco Stderr Log (Startup) ---")
-        while True:
-            l = proc.stderr_queue.readline(timeout=0.1)
-            if not l:
-                break
-            print(f"HOST LOG: {l.strip()}")
+        drain_stderr(proc, timeout=2.0)
         print("----------------------------------")
 
         # 2. Add an audio track
@@ -135,11 +131,7 @@ def main():
         # If it fails, drain remaining stderr
         if res is None or "error" in res:
             print("--- Tocco Stderr Log (Failure) ---")
-            while True:
-                l = proc.stderr_queue.readline(timeout=0.1)
-                if not l:
-                    break
-                print(f"HOST LOG: {l.strip()}")
+            drain_stderr(proc, timeout=2.0)
             print("----------------------------------")
 
         assert res is not None and "result" in res, f"Failed to call generate_audio_stub: {res}"
@@ -164,7 +156,7 @@ def main():
             }
             shadow_res = send_json_rpc(proc, shadow_req)
             shadow_text = shadow_res["result"]["content"][0]["text"]
-            shadow_data = json.loads(shadow_text)
+            shadow_data = parse_or_fail(shadow_text, "test_guest_protocol shadow state (job progress)")
             
             # Find our track and see if it has regions
             tracks = shadow_data.get("tracks", [])
@@ -216,7 +208,7 @@ def main():
         assert len(guests) > 0, "Failed to locate stub_guest.py subprocess to terminate."
         guests[0].terminate()
         
-        time.sleep(2.0)
+        time.sleep(4.0)
         
         # Submit a new job to verify client auto-restarts/recovers
         print("[test] Submitting a new job after guest termination to verify recovery...")
@@ -261,7 +253,7 @@ def main():
             }
             shadow_res = send_json_rpc(proc, shadow_req)
             shadow_text = shadow_res["result"]["content"][0]["text"]
-            shadow_data = json.loads(shadow_text)
+            shadow_data = parse_or_fail(shadow_text, "test_guest_protocol shadow state (regen)")
             tracks = shadow_data.get("tracks", [])
             for t in tracks:
                 if t["id"] == "trk_audio_test":
@@ -367,8 +359,9 @@ def main():
         print("[test] Verifying stderr for cancel_job logs...")
         cancel_sent_logged = False
         notify_cancelled_logged = 0
-        while True:
-            l = proc.stderr_queue.readline(timeout=0.1)
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            l = proc.stderr_queue.readline(timeout=0.05)
             if not l:
                 break
             print(f"HOST LOG: {l.strip()}")
@@ -387,7 +380,7 @@ def main():
         }
         shadow_res = send_json_rpc(proc, shadow_req)
         shadow_text = shadow_res["result"]["content"][0]["text"]
-        shadow_data = json.loads(shadow_text)
+        shadow_data = parse_or_fail(shadow_text, "test_guest_protocol shadow state (cancel verification)")
         tracks = shadow_data.get("tracks", [])
         for t in tracks:
             if t["id"] == "trk_audio_test":
@@ -422,11 +415,7 @@ def main():
         
         # Drain and print stderr to see any security warnings
         print("--- Tocco Stderr Log (Sandbox Check) ---")
-        while True:
-            l = proc.stderr_queue.readline(timeout=0.2)
-            if not l:
-                break
-            print(f"HOST LOG: {l.strip()}")
+        drain_stderr(proc, timeout=2.0)
         print("----------------------------------------")
         
         assert not is_guest_running(), "Expected guest process to be killed after sandbox violation attempt"
@@ -446,8 +435,7 @@ def main():
                     pass
         except Exception:
             pass
-        proc.terminate()
-        proc.wait()
+        terminate_and_wait(proc, name="Tocco (guest_protocol test)")
 
 if __name__ == "__main__":
     main()

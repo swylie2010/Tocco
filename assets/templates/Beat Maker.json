@@ -1,0 +1,58 @@
+{
+  "project_metadata": {
+    "schema_version": 1,
+    "name": "Beat Maker",
+    "bpm": 128.0,
+    "time_sig_num": 4,
+    "time_sig_den": 4,
+    "key_root": "C",
+    "key_scale": "minor",
+    "master_volume_db": 0.0,
+    "loop_start": 0.0,
+    "loop_end": 8.0,
+    "next_track_id": 3,
+    "next_region_id": 2,
+    "next_note_id": 10,
+    "drummer_style": "pop",
+    "drummer_intensity": 0.7,
+    "drummer_complexity": 0.5
+  },
+  "tracks": [
+    {
+      "id": "trk_1",
+      "name": "Drummer Track",
+      "type": "drummer",
+      "color_hex": "#ec4899",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "is_muted": false,
+      "is_soloed": false,
+      "is_armed": false,
+      "drummer_style": "pop",
+      "drummer_intensity": 0.7,
+      "drummer_complexity": 0.5,
+      "regions": [
+        {
+          "id": "rgn_1",
+          "name": "Beat Pattern 1",
+          "type": "midi",
+          "start_beat": 0.0,
+          "length_beats": 8.0,
+          "midi_notes": []
+        }
+      ]
+    },
+    {
+      "id": "trk_2",
+      "name": "Synth Bass",
+      "type": "midi",
+      "color_hex": "#8b5cf6",
+      "volume_db": -1.5,
+      "pan": 0.0,
+      "is_muted": false,
+      "is_soloed": false,
+      "is_armed": false,
+      "regions": []
+    }
+  ]
+}

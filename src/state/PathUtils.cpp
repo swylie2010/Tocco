@@ -36,8 +36,9 @@ bool isPathSafe(const std::string& pathString, const ProjectState& project, juce
     if (juce::File::isAbsolutePath(pathString)) {
         targetFile = juce::File(pathString);
         if (!allowOutsideRoot) {
-            // Must reside inside rootDir
-            if (targetFile != rootDir && !targetFile.isAChildOf(rootDir)) {
+            juce::File execAssetsDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory().getChildFile("assets");
+            bool isExecAsset = execAssetsDir.exists() && (targetFile == execAssetsDir || targetFile.isAChildOf(execAssetsDir));
+            if (targetFile != rootDir && !targetFile.isAChildOf(rootDir) && !isExecAsset) {
                 return false;
             }
         }

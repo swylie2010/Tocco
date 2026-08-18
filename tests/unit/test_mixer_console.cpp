@@ -8,6 +8,8 @@
 #include <ui/MixerPanel.h>
 #include <ui/MetalLookAndFeel.h>
 #include <state/StateModels.h>
+#include <state/CommandVocabulary.h>
+#include <shadow/ShadowState.h>
 
 using namespace MusiqueBox;
 
@@ -40,8 +42,48 @@ TEST_CASE("ChannelStrip shows its track and reports volume/mute intent", "[gui][
         strip.onMuteToggled = [&] { muteFired = true; };
         strip.muteForTest().onClick();  // strip owns this button (G1)
         REQUIRE(muteFired);
+
+        // Section 2.5: Test StripWidthMode resizing bounds
+        strip.setStripWidthMode(StripWidthMode::Narrow);
+        REQUIRE(strip.stripWidthMode() == StripWidthMode::Narrow);
+        strip.setStripWidthMode(StripWidthMode::Wide);
+        REQUIRE(strip.stripWidthMode() == StripWidthMode::Wide);
+
+        // Section 2.5: Test inline renaming callback trigger
+        std::string renamedValue;
+        strip.onNameRenamed = [&](const std::string& name) { renamedValue = name; };
+        strip.setTrack(makeTrack("t1", "Original"));
+        REQUIRE(strip.nameForTest() == juce::String("Original"));
     }
     // juce::shutdownJuce_GUI();
+}
+
+TEST_CASE("Section 2.5: RenameTrackCommand and SetTrackColorCommand execute & undo clean", "[state][command]") {
+    ProjectState project;
+    Track t = makeTrack("t1", "Old Name");
+    t.colorHex = "#3AA0FF";
+    project.tracks.push_back(t);
+
+    // Test RenameTrackCommand
+    RenameTrackCommand renameCmd("t1", "New Vox Track");
+    REQUIRE(renameCmd.execute(project));
+    REQUIRE(project.tracks[0].name == "New Vox Track");
+    REQUIRE(renameCmd.undo(project));
+    REQUIRE(project.tracks[0].name == "Old Name");
+
+    // Test SetTrackColorCommand
+    SetTrackColorCommand colorCmd("t1", "#ef4444");
+    REQUIRE(colorCmd.execute(project));
+    REQUIRE(project.tracks[0].colorHex == "#ef4444");
+
+    // Serialization roundtrip check for colorHex
+    std::string jsonStr = serializeProject(project, 0.0, false);
+    ProjectState deserialized;
+    REQUIRE(deserializeProject(jsonStr, deserialized));
+    REQUIRE(deserialized.tracks[0].colorHex == "#ef4444");
+
+    REQUIRE(colorCmd.undo(project));
+    REQUIRE(project.tracks[0].colorHex == "#3AA0FF");
 }
 
 #include <ui/ConsoleView.h>

@@ -50,6 +50,7 @@ public:
     void removeListener(GuestServiceClientListener* listener);
 
     bool isGuestAlive() const;
+    bool isHandshakeCompleted() const { return mHandshakeCompleted.load(); }
     
     // Spawns process and starts read thread
     bool startGuest();

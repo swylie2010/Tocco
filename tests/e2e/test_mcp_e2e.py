@@ -11,7 +11,7 @@ import queue
 
 # Import from shared E2E harness
 sys.path.append(os.path.dirname(__file__))
-from harness import StreamQueue, send_json_rpc
+from harness import StreamQueue, send_json_rpc, parse_or_fail, terminate_and_wait
 
 def verify_initialization(process):
     # Initialize
@@ -31,7 +31,7 @@ def get_shadow_state(process, req_id):
     req = {"jsonrpc": "2.0", "id": req_id, "method": "tools/call", "params": {"name": "get_shadow_state", "arguments": {}}}
     res = send_json_rpc(process, req)
     assert res["id"] == req_id
-    return json.loads(res["result"]["content"][0]["text"])
+    return parse_or_fail(res["result"]["content"][0]["text"], "get_shadow_state")
 
 def test_track_addition(process):
     req = {
@@ -966,7 +966,7 @@ def test_theory_resource(process):
     res = send_json_rpc(process, req)
     assert "contents" in res["result"]
     text = res["result"]["contents"][0]["text"]
-    scales_data = json.loads(text)
+    scales_data = parse_or_fail(text, "read_resource composition_guide")
     assert "scales" in scales_data
     major_scale = [s for s in scales_data["scales"] if s["key"] == "major"][0]
     assert major_scale["intervals"] == [0, 2, 4, 5, 7, 9, 11]
@@ -1121,6 +1121,141 @@ def test_compose_surface(process):
     err_text = res_bad["result"]["content"][0]["text"]
     assert "Use the 'create_midi_region' tool to create one first." in err_text
 
+def test_stale_badge_e2e(process):
+    # Set up source MIDI region, audio take region, and payload link
+    req_add_midi_trk = {
+        "jsonrpc": "2.0", "id": 700, "method": "tools/call",
+        "params": {
+            "name": "dispatch_command",
+            "arguments": {
+                "command_name": "add_track",
+                "arguments": {"id": "trk_stale_src", "type": "midi", "name": "Src Vox"}
+            }
+        }
+    }
+    send_json_rpc(process, req_add_midi_trk)
+
+    req_add_midi_rgn = {
+        "jsonrpc": "2.0", "id": 701, "method": "tools/call",
+        "params": {
+            "name": "dispatch_command",
+            "arguments": {
+                "command_name": "create_midi_region",
+                "arguments": {"track_id": "trk_stale_src", "start_beat": 0.0, "length_beats": 4.0, "region_id": "rgn_stale_src"}
+            }
+        }
+    }
+    send_json_rpc(process, req_add_midi_rgn)
+
+    req_add_note = {
+        "jsonrpc": "2.0", "id": 702, "method": "tools/call",
+        "params": {
+            "name": "dispatch_command",
+            "arguments": {
+                "command_name": "add_midi_note",
+                "arguments": {"region_id": "rgn_stale_src", "pitch": 60, "start_beat": 0.0, "length_beats": 1.0, "velocity": 0.8, "lyric": "-La", "id": "nt_stale_1"}
+            }
+        }
+    }
+    send_json_rpc(process, req_add_note)
+
+    req_add_aud_trk = {
+        "jsonrpc": "2.0", "id": 703, "method": "tools/call",
+        "params": {
+            "name": "dispatch_command",
+            "arguments": {
+                "command_name": "add_track",
+                "arguments": {"id": "trk_stale_gen", "type": "audio", "name": "Gen Aud"}
+            }
+        }
+    }
+    send_json_rpc(process, req_add_aud_trk)
+
+    # Import audio file to create generated audio region
+    wav_path = os.path.abspath("tests/temp/test_audio.wav")
+    create_dummy_wav(wav_path)
+    req_imp = {
+        "jsonrpc": "2.0", "id": 704, "method": "tools/call",
+        "params": {
+            "name": "dispatch_command",
+            "arguments": {
+                "command_name": "import_audio_file",
+                "arguments": {"track_id": "trk_stale_gen", "file_path": wav_path, "start_beat": 0.0, "region_id": "rgn_stale_gen"}
+            }
+        }
+    }
+    send_json_rpc(process, req_imp)
+
+    # Attach singing_request_payload generated from current project state
+    payload = {
+        "filePath": "",
+        "sample_rate": 44100,
+        "project_key": "F#",
+        "project_scale": "minor",
+        "bpm": 120.0,
+        "beats": 2.0,
+        "start_beat": 0.0,
+        "tempo_map": [{"beat": 0.0, "bpm": 120.0}],
+        "notes": [
+            {
+                "pitch": 60,
+                "start_beat": 0.0,
+                "length_beats": 1.0,
+                "velocity": 0.8,
+                "pitch_offset_cents": 0.0,
+                "lyric": "-La",
+                "is_melisma": False,
+                "syllabic": "single"
+            }
+        ]
+    }
+    req_att = {
+        "jsonrpc": "2.0", "id": 705, "method": "tools/call",
+        "params": {
+            "name": "dispatch_command",
+            "arguments": {
+                "command_name": "set_region_singing_payload",
+                "arguments": {"region_id": "rgn_stale_gen", "payload_json": json.dumps(payload), "source_midi_track_id": "trk_stale_src", "source_midi_region_id": "rgn_stale_src"}
+            }
+        }
+    }
+    send_json_rpc(process, req_att)
+
+    # Check initial shadow state - should be fresh (is_stale: False)
+    shadow1 = get_shadow_state(process, 706)
+    tracks1 = shadow1["tracks"]
+    gen_trk1 = [t for t in tracks1 if t["id"] == "trk_stale_gen"][0]
+    aud_rgns1 = [r for r in gen_trk1["regions"] if r["id"] == "rgn_stale_gen"]
+    assert len(aud_rgns1) == 1
+    print("IS STALE 1:", aud_rgns1[0].get("is_stale"), file=sys.stderr)
+    print("STALE REASON 1:", aud_rgns1[0].get("stale_reason"), file=sys.stderr)
+    assert aud_rgns1[0]["is_stale"] is False
+    assert aud_rgns1[0]["stale_reason"] == ""
+
+    # Delete source region
+    req_del_rgn = {
+        "jsonrpc": "2.0", "id": 707, "method": "tools/call",
+        "params": {
+            "name": "dispatch_command",
+            "arguments": {
+                "command_name": "delete_region",
+                "arguments": {"region_id": "rgn_stale_src"}
+            }
+        }
+    }
+    send_json_rpc(process, req_del_rgn)
+
+    # Check shadow state again - should now be stale (is_stale: True)
+    shadow2 = get_shadow_state(process, 708)
+    tracks2 = shadow2["tracks"]
+    gen_trk2 = [t for t in tracks2 if t["id"] == "trk_stale_gen"][0]
+    aud_rgns2 = [r for r in gen_trk2["regions"] if r["id"] == "rgn_stale_gen"]
+    assert len(aud_rgns2) == 1
+    print("IS STALE 2:", aud_rgns2[0].get("is_stale"), file=sys.stderr)
+    print("STALE REASON 2:", aud_rgns2[0].get("stale_reason"), file=sys.stderr)
+    assert aud_rgns2[0]["is_stale"] is True
+    assert "deleted" in aud_rgns2[0]["stale_reason"]
+
 def run_e2e_test():
     os.makedirs(os.path.abspath("tests/temp"), exist_ok=True)
     exe_path = os.path.join("build", "Debug", "Tocco_testing.exe")
@@ -1165,10 +1300,10 @@ def run_e2e_test():
         test_project_key_signature(process)
         test_musicxml_export(process)
         test_compose_surface(process)
+        test_stale_badge_e2e(process)
         print("All e2e assertion checks passed successfully!", file=sys.stderr)
     finally:
-        process.terminate()
-        process.wait()
+        terminate_and_wait(process, name="Tocco (mcp_e2e test)")
 
 if __name__ == "__main__":
     import traceback

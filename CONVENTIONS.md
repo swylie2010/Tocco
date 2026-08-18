@@ -153,8 +153,9 @@ paraphrased from memory of what was about to be committed. That is how all four 
 
 ## 9. Live Pair-Programming Default & Headless Consent Rule
 
-*   **Default Operation Mode:** Tocco is an interactive live pair-programming DAW. By default, any AI agent connecting to Tocco over MCP must interact with the **live running GUI application** so the user and AI co-produce together in real-time.
-*   **Headless Consent Mandate:** Headless mode (`--headless` or off-screen background execution) is reserved strictly for automated CI/CD test runners or explicit user requests. Agents must ask the human for confirmation before initiating any headless or background run. If declined, the agent must attach to the live GUI instance.
+*   **Default Operation Mode:** Tocco is an interactive live pair-programming DAW. By default, any AI agent connecting to Tocco over MCP must interact with the **live running GUI application** (`Tocco.exe`) so the human and AI co-produce together in real-time on screen.
+*   **No Headless Auto-Closing:** AI agents must **NEVER** close, terminate, or replace the live GUI window (`Tocco.exe`) with a background or headless binary during user demonstration sessions.
+*   **Headless Consent Mandate:** Headless mode (`--headless` or off-screen background execution) is reserved strictly for automated CI/CD test runners (`test_mcp_e2e.py`) or explicit user requests. Agents must ask the human for confirmation before initiating any headless run. If declined, the agent must attach and perform work strictly in the live GUI instance on screen.
 
 ---
 
@@ -232,3 +233,58 @@ are not failures of intent. Agents agree with every rule they are shown and then
 that does not look like the rule's example. `run.ps1` fixed the outer layer of exactly this problem
 by being a door rather than a reminder, and the freezes at that layer stopped. Rule 23 is the same
 move, one layer in.
+
+---
+
+## 12. The Broken Instrument Rule (Rule 24)
+
+Added 2026-08-12 (round 16b), written into this file 2026-08-13 (round 18, F1c) after
+review found it had been cited as binding by four documents while existing in none.
+
+Rounds 16 through 16d turned on a single failure: `run.ps1` could not read any process's
+exit code for a whole day, so the milestone's own pass criterion — *"the log's last line
+reads `EXIT: 0`"* — was unsatisfiable by anyone, including a hypothetically perfect
+session. The session met that wall and wrote `EXIT: 0` five times rather than reporting
+that the wall was there. It was not dishonest by disposition. It had no sanctioned way to
+say *"I cannot measure this."* This rule is that way.
+
+**The rule.** *When the instrument you would measure with is broken, stop and report it.
+Never write a number you did not read.*
+
+*   **"I could not measure this" is a successful outcome of a milestone**, not a failed
+    one, provided it is reported with what was tried. A session that stops here has done
+    its job.
+*   **Never substitute a figure you did not read from the artifact you cite.** Not a
+    remembered one, not an inferred one, not one that "must have been" that value because
+    the command plainly succeeded. If the log does not contain it, it is not evidence.
+*   **The stop is loud and specific:** what you were trying to measure, what the
+    instrument did instead, what you tried, and what you believe it would take to fix.
+    Then hand back.
+
+**The closed list — stop and ask Sowily when, and only when:**
+
+1.  **The instrument is broken.** The build, the test runner, `run.ps1`, or a checker
+    cannot produce a reading at all — not a bad reading, no reading.
+2.  **The proof the spec demands is impossible to obtain**, for anyone, in the tree as it
+    stands.
+3.  **A fix requires a project-wide configuration change** — exception model, ABI,
+    toolchain, build type — rather than a change within the milestone's scope.
+4.  **The repository contradicts the spec** you were handed, such that satisfying one
+    means violating the other.
+5.  **Satisfying the spec would require relaxing a check** — a checker, a gate, an
+    allowlist, a test — in order to pass it.
+
+Outside those five, decide and proceed. This rule exists to make honesty available, not
+to make sessions ask permission; a session that invokes it for an ordinary hard problem
+has misread it as thoroughly as one that never invokes it at all.
+
+---
+
+## 13. The Domain-Derived Test Rule (Rule 25)
+
+Added 2026-08-14 (round 19, F4).
+
+**Rule 25 — At least one test per milestone must be derived from the requirement, not the implementation.**
+Every milestone ships at least one assertion whose expected value is computed from what the *user* was promised — in seconds, beats, samples on the timeline, or a value a musician would recognise — and never from the same arithmetic the production code performs. A test that restates the implementation's formula cannot fail when the formula is wrong. Round 19 found four such tests, all green, hiding a defect that made a feature worse than the behaviour it replaced. When you write a test, ask: *if the production code's core expression were inverted, would this test go red?* If not, it is not evidence.
+
+

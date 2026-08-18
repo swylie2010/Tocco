@@ -58,6 +58,7 @@ Copy-Item "build/Release/Tocco.exe" -Destination $stageDir
 Copy-Item "build/Release/verovio.dll" -Destination $stageDir
 Copy-Item "thirdparty/verovio/data" -Destination "$stageDir/data" -Recurse
 Copy-Item "assets" -Destination "$stageDir/assets" -Recurse -Exclude "*.rc", "mock_*.json"
+Copy-Item "guest" -Destination "$stageDir/guest" -Recurse
 Copy-Item "GUIDE.md" -Destination $stageDir -ErrorAction SilentlyContinue
 Copy-Item "README.md" -Destination $stageDir -ErrorAction SilentlyContinue
 Copy-Item "THIRD-PARTY-NOTICES.txt" -Destination $stageDir

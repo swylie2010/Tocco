@@ -19,6 +19,7 @@ MetalLookAndFeel::MetalLookAndFeel() {
 void MetalLookAndFeel::setFinish(FinishId id) {
     if (mFinishId == id) return;
     mFinishId = id;
+    mFinish = finishFor(id);
     // Why: cached panel images are baked in the old palette — drop them all
     // so the next paint re-renders every surface in the new finish.
     mPanelCache.clear();
@@ -33,10 +34,11 @@ void MetalLookAndFeel::applyFinishColours() {
 }
 
 const Finish& MetalLookAndFeel::activeFinish(const juce::Component& c) {
-    if (auto* metal = dynamic_cast<MetalLookAndFeel*>(&c.getLookAndFeel())) {
+    if (auto* metal = dynamic_cast<const MetalLookAndFeel*>(&c.getLookAndFeel())) {
         return metal->finish();
     }
-    return finishFor(FinishId::Steel); // Honest fallback for headless tests.
+    static const Finish sFallback = finishFor(FinishId::Steel);
+    return sFallback;
 }
 
 // --- The metal formula (README "Metal as a Formula", steps 1-4) ---
@@ -304,7 +306,7 @@ void MetalLookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& b,
 
 juce::Font MetalLookAndFeel::getTextButtonFont(juce::TextButton&, int) {
     // README toolbar type: system UI font, ~11.5-12px medium weight.
-    return juce::Font(juce::FontOptions(12.0f, juce::Font::bold));
+    return juce::Font(12.0f, juce::Font::bold);
 }
 
 void MetalLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bool isDown,
@@ -362,6 +364,21 @@ void MetalLookAndFeel::drawMenuBarItem(juce::Graphics& g, int width, int height,
     }
     g.setFont(getMenuBarFont(menuBar, 0, itemText));
     g.drawFittedText(itemText, 0, 0, width, height, juce::Justification::centred, 1);
+}
+
+juce::Font MetalLookAndFeel::getMenuBarFont(juce::MenuBarComponent&, int, const juce::String&) {
+    return juce::Font(14.0f, juce::Font::plain);
+}
+
+int MetalLookAndFeel::getMenuBarItemWidth(juce::MenuBarComponent&, int, const juce::String& itemText) {
+    return itemText.length() * 9 + 24;
+}
+
+void MetalLookAndFeel::drawDocumentWindowTitleBar(juce::DocumentWindow&, juce::Graphics& g,
+                                                int, int, int, int,
+                                                const juce::Image*, bool) {
+    const Finish& f = finish();
+    g.fillAll(f.b);
 }
 
 // M2.5 Task 5 (free polish): the design's chrome fader thumb, on a recessed

@@ -83,7 +83,7 @@ if ($lockedSomething) {
 #    T11 §2.6 flips $strict to $true and an unbounded wait fails the run outright.
 #    Blocking it today would fail every build over pre-existing debt, which teaches
 #    people to bypass the door -- the one thing that must never happen.
-$strict = $false
+$strict = $true
 $checker = Join-Path $repoRoot "tools/check_deadlines.py"
 if (Test-Path $checker) {
     $py = $null

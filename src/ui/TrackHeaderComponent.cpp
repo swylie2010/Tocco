@@ -225,6 +225,31 @@ std::string TrackHeaderComponent::subTypeLabel() const {
     return base;
 }
 
+void TrackHeaderComponent::updateMeter(float rawPeak, int64_t nowMs) {
+    float levelDb = rawPeak > 0.00001f ? juce::Decibels::gainToDecibels(rawPeak) : -100.0f;
+    if (levelDb > mCurrentLevelDb) {
+        mCurrentLevelDb = levelDb;
+    } else {
+        mCurrentLevelDb = std::max(-100.0f, mCurrentLevelDb * kMeterDecayRate + levelDb * (1.0f - kMeterDecayRate));
+    }
+
+    if (levelDb >= mPeakHoldDb || (nowMs - mPeakHoldTimeMs > kPeakHoldTimeMs)) {
+        mPeakHoldDb = levelDb;
+        mPeakHoldTimeMs = nowMs;
+    } else if (mPeakHoldDb > -100.0f) {
+        mPeakHoldDb = std::max(-100.0f, mPeakHoldDb - 0.5f);
+    }
+
+    if (rawPeak >= 0.99f || levelDb >= -0.1f) {
+        mClipLatched = true;
+    }
+}
+
+void TrackHeaderComponent::clearClip() {
+    mClipLatched = false;
+    repaint();
+}
+
 void TrackHeaderComponent::paint(juce::Graphics& g) {
     // Panel painted through the one metal formula (skin rule S4) -- never a
     // second copy. Falls back to Steel when not under a MetalLookAndFeel,
@@ -271,13 +296,51 @@ void TrackHeaderComponent::paint(juce::Graphics& g) {
         auto subRow = textArea;
 
         g.setColour(finish.ink);
-        g.setFont(juce::FontOptions(12.0f, juce::Font::bold)); // README: name 600/12px
+        g.setFont(juce::Font(12.0f, juce::Font::bold)); // README: name 600/12px
         g.drawText(juce::String(mName), nameRow, juce::Justification::bottomLeft);
 
         if (mType == TrackType::Audio) {
             g.setColour(finish.ink.withAlpha(0.7f));
-            g.setFont(juce::FontOptions(9.5f)); // README: sub 9.5px
+            g.setFont(juce::Font(9.5f)); // README: sub 9.5px
             g.drawText(juce::String(subTypeLabel()), subRow, juce::Justification::topLeft);
+        }
+    }
+
+    // Paint Horizontal Level Meter
+    if (mMeterArea.getWidth() > 0 && mMeterArea.getHeight() > 0) {
+        auto mBounds = mMeterArea;
+        // Rightmost 8px is clip LED
+        auto clipBox = mBounds.removeFromRight(8);
+        mBounds.removeFromRight(2);
+
+        g.setColour(mClipLatched ? juce::Colours::red : juce::Colours::red.withAlpha(0.2f));
+        g.fillRect(clipBox);
+        g.setColour(juce::Colours::black.withAlpha(0.4f));
+        g.drawRect(clipBox);
+
+        // Meter background groove
+        g.setColour(juce::Colour(0xff181920));
+        g.fillRect(mBounds);
+
+        // Level bar fill
+        float normLevel = std::clamp((mCurrentLevelDb + 60.0f) / 66.0f, 0.0f, 1.0f);
+        if (normLevel > 0.0f) {
+            int fillW = static_cast<int>(std::round(normLevel * mBounds.getWidth()));
+            auto fillRect = mBounds.removeFromLeft(fillW);
+
+            juce::ColourGradient grad(juce::Colours::green, (float)fillRect.getX(), (float)fillRect.getY(),
+                                     juce::Colours::red, (float)fillRect.getRight(), (float)fillRect.getY(), false);
+            grad.addColour(0.7, juce::Colours::yellow);
+            g.setGradientFill(grad);
+            g.fillRect(fillRect);
+        }
+
+        // Peak hold tick line
+        float normPeak = std::clamp((mPeakHoldDb + 60.0f) / 66.0f, 0.0f, 1.0f);
+        if (normPeak > 0.0f) {
+            int peakX = mBounds.getX() + static_cast<int>(std::round(normPeak * mBounds.getWidth()));
+            g.setColour(juce::Colours::yellow);
+            g.drawVerticalLine(peakX, (float)mMeterArea.getY(), (float)mMeterArea.getBottom());
         }
     }
 }
@@ -314,10 +377,18 @@ void TrackHeaderComponent::resized() {
     int faderH = juce::jlimit(0, kFaderH, bounds.getHeight() - kFaderMinTileH);
     if (faderH > 0) {
         int faderY = bounds.getBottom() - kFaderBottomPad - faderH;
-        mFader.setBounds(textX, faderY, textW, faderH);
+        int meterH = 4;
+        if (faderH > meterH + 4) {
+            mMeterArea = juce::Rectangle<int>(textX, faderY, textW, meterH);
+            mFader.setBounds(textX, faderY + meterH + 1, textW, faderH - meterH - 1);
+        } else {
+            mMeterArea = juce::Rectangle<int>();
+            mFader.setBounds(textX, faderY, textW, faderH);
+        }
         mTextArea = juce::Rectangle<int>(textX, bounds.getY(), textW,
                                          std::max(0, faderY - bounds.getY()));
     } else {
+        mMeterArea = juce::Rectangle<int>();
         mFader.setBounds(0, 0, 0, 0);
         mTextArea = juce::Rectangle<int>(textX, bounds.getY(), textW, bounds.getHeight());
     }
@@ -341,7 +412,46 @@ void TrackHeaderComponent::resized() {
     }
 }
 
+void TrackHeaderComponent::startInlineRenaming() {
+    if (mNameEditor) return;
+    mNameEditor = std::make_unique<juce::TextEditor>();
+    mNameEditor->setText(mName, false);
+    mNameEditor->selectAll();
+    mNameEditor->setFont(juce::Font(12.0f, juce::Font::bold));
+    mNameEditor->setSelectAllWhenFocused(true);
+    mNameEditor->onReturnKey = [this] { commitInlineRenaming(); };
+    mNameEditor->onFocusLost = [this] { commitInlineRenaming(); };
+    mNameEditor->onEscapeKey = [this] {
+        mNameEditor.reset();
+        repaint();
+    };
+    addAndMakeVisible(mNameEditor.get());
+    if (mTextArea.getWidth() > 0 && mTextArea.getHeight() > 0) {
+        mNameEditor->setBounds(mTextArea.getX(), mTextArea.getY(), mTextArea.getWidth(), std::min(20, mTextArea.getHeight()));
+    } else {
+        mNameEditor->setBounds(kStripW + kPad, 2, getWidth() - kStripW - kPad - 4, 20);
+    }
+    mNameEditor->grabKeyboardFocus();
+}
+
+void TrackHeaderComponent::commitInlineRenaming() {
+    if (!mNameEditor) return;
+    std::string newName = mNameEditor->getText().trim().toStdString();
+    mNameEditor.reset();
+    if (!newName.empty() && newName != mName && onNameRenamed) {
+        onNameRenamed(newName);
+    }
+    repaint();
+}
+
 void TrackHeaderComponent::mouseDown(const juce::MouseEvent& e) {
+    if (e.getNumberOfClicks() >= 2 && mTextArea.contains(e.getPosition())) {
+        startInlineRenaming();
+        return;
+    }
+    if (mMeterArea.contains(e.getPosition())) {
+        clearClip();
+    }
     if (e.mods.isPopupMenu()) {
         juce::PopupMenu menu;
         menu.addItem(1, "Rename Track");

@@ -96,6 +96,13 @@ void PianoRollEditor::initEditingDepthToolbar() {
     addAndMakeVisible(mQuantizeGridCombo);
     mQuantizeGridCombo.getProperties().set("isSnap", true);
 
+    mQuantizeAmountSlider.setRange(0.0, 1.0, 0.05);
+    mQuantizeAmountSlider.setValue(1.0, juce::dontSendNotification);
+    mQuantizeAmountSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    mQuantizeAmountSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    mQuantizeAmountSlider.setTooltip("Quantize Strength (0% - 100%)");
+    addAndMakeVisible(mQuantizeAmountSlider);
+
     for (auto* b : { &mQuantizeButton, &mTransposeOctaveDownButton, &mTransposeDownButton,
                      &mTransposeUpButton, &mTransposeOctaveUpButton }) {
         b->addListener(this);
@@ -166,7 +173,7 @@ void PianoRollEditor::paint(juce::Graphics& g) {
         juce::String title = "Piano Roll \u2014 " + trackName + ": " + clipName;
         
         g.setColour(f.ink);
-        g.setFont(juce::FontOptions(11.5f, juce::Font::bold));
+        g.setFont(juce::Font(11.5f, juce::Font::bold));
         if (getWidth() >= 834) {
             g.drawText(title, static_cast<int>(cx + 16.0f), 0, 240, 40, juce::Justification::centredLeft, true);
         } else if (getWidth() >= 680) {
@@ -262,6 +269,14 @@ void PianoRollEditor::resized() {
         mQuantizeGridCombo.setVisible(true);
     } else {
         mQuantizeGridCombo.setVisible(false);
+    }
+
+    int quantSlider = 60;
+    if (topBar.getWidth() >= quantSlider) {
+        mQuantizeAmountSlider.setBounds(topBar.removeFromRight(quantSlider).reduced(2, 5));
+        mQuantizeAmountSlider.setVisible(true);
+    } else {
+        mQuantizeAmountSlider.setVisible(false);
     }
 
     auto velocityArea = area.removeFromBottom(80);
@@ -599,7 +614,19 @@ void PianoRollEditor::mouseDown(const juce::MouseEvent& event) {
     if (event.eventComponent != &mCanvas) return;
     grabKeyboardFocus();
     
+    if (event.mods.isPopupMenu()) {
+        juce::PopupMenu menu;
+        menu.addItem(1, "Distribute Lyrics...");
+        menu.showMenuAsync(juce::PopupMenu::Options(), [this](int result) {
+            if (result == 1 && mOnDistributeLyrics && !mRegionId.empty()) {
+                mOnDistributeLyrics(mRegionId);
+            }
+        });
+        return;
+    }
+
     std::string noteId = getClickedNoteId(event);
+
     if (noteId.empty()) {
         mIsSelectingBox = true;
         mSelectionStart = event.position;
@@ -802,7 +829,8 @@ double PianoRollEditor::gridBeatsForComboId(int id) const {
 void PianoRollEditor::triggerQuantizeRegion() {
     if (mRegionId.empty()) return;
     double grid = gridBeatsForComboId(mQuantizeGridCombo.getSelectedId());
-    mUndoStack.executeCommand(std::make_unique<QuantizeMidiRegionCommand>(mRegionId, grid), mProject);
+    float strength = static_cast<float>(mQuantizeAmountSlider.getValue());
+    mUndoStack.executeCommand(std::make_unique<QuantizeMidiRegionCommand>(mRegionId, grid, strength), mProject);
     mCanvas.repaint();
     mVelocityLane.repaint();
 }

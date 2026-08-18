@@ -12,6 +12,7 @@
 #include <common/TimeConverter.h>
 #include <common/LockFreeQueue.h>
 #include <state/StateModels.h>
+#include "AudioStretcher.h"
 #include <vector>
 #include <cmath>
 #include <map>
@@ -351,6 +352,7 @@ struct ProcessedInsert {
     float reverbWetLevel{0.3f};
     float reverbDryLevel{0.7f};
     float reverbWidth{1.0f};
+    bool isBypassed{false};
 };
 
 struct ProcessedAutomationLane {
@@ -368,6 +370,13 @@ struct ProcessedAutomationLane {
     bool isPlugin{false};
     std::string pluginId;
     int pluginParamIndex{-1};
+};
+
+struct ProcessedAuxSend {
+    std::string targetTrackId;
+    float sendLevelDb{-100.0f};
+    bool isPreFader{false};
+    bool isBypassed{false};
 };
 
 struct ProcessedTrackInfo {
@@ -388,10 +397,22 @@ struct ProcessedTrackInfo {
     int synthWaveShape{0};
     std::vector<ProcessedAutomationLane> automationLanes;
     int inputChannel{-1};
+
+    std::string outputTrackId{""};
+    std::vector<ProcessedAuxSend> sends;
+    int vcaGroup{-1};
+};
+
+struct ProcessedVcaGroup {
+    int id{0};
+    float volumeDb{0.0f};
+    bool isMuted{false};
+    bool isSoloed{false};
 };
 
 struct ProcessedTrackListState {
     std::vector<ProcessedTrackInfo> tracks;
+    std::vector<ProcessedVcaGroup> vcaGroups;
 };
 
 struct HostedPlugin {
@@ -518,6 +539,27 @@ public:
     void setPlayheadBeats(double beats);
     double getPlayheadBeats() const { return mPlayheadBeats.load(std::memory_order_relaxed); }
 
+    void setCycleRegion(double startBeat, double endBeat) {
+        mCycleStartBeat.store(startBeat, std::memory_order_relaxed);
+        mCycleEndBeat.store(endBeat, std::memory_order_relaxed);
+    }
+    double getCycleStartBeat() const { return mCycleStartBeat.load(std::memory_order_relaxed); }
+    double getCycleEndBeat() const { return mCycleEndBeat.load(std::memory_order_relaxed); }
+
+    void setCycleEnabled(bool enabled) {
+        mCycleEnabled.store(enabled, std::memory_order_relaxed);
+    }
+    bool isCycleEnabled() const { return mCycleEnabled.load(std::memory_order_relaxed); }
+
+    void syncProjectGlobalState(const ProjectState& project) {
+        setBpm(project.bpm);
+        setMasterVolumeDb(project.masterVolumeDb);
+        setMetronomeEnabled(project.metronomeEnabled);
+        setCountInEnabled(project.countInEnabled);
+        setCycleRegion(project.loopStart, project.loopEnd);
+        setCycleEnabled(project.loopActive);
+    }
+
     void setTestOscillatorFrequency(float hz);
     float getTestOscillatorFrequency() const { return mTestOscFrequency.load(std::memory_order_relaxed); }
 
@@ -527,6 +569,13 @@ public:
     bool isAudioCallbackActive() const;
     int getBlockSize() const { return mBlockSize.load(std::memory_order_relaxed); }
     double getCpuLoad() const { return mCpuLoad.load(std::memory_order_relaxed); }
+
+    struct EngineAuxSend {
+        std::string targetTrackId;
+        float sendLevelDb{-100.0f};
+        bool isPreFader{false};
+        bool isBypassed{false};
+    };
 
     // --- Double-Buffered Track State ---
     struct EngineTrackInfo {
@@ -548,12 +597,24 @@ public:
         std::vector<AutomationLane> automationLanes;
         int inputChannel{-1};
         std::string sfzPath;
+
+        std::string outputTrackId{""};
+        std::vector<EngineAuxSend> sends;
+        int vcaGroup{-1};
+    };
+    struct EngineVcaGroup {
+        int id{0};
+        std::string name;
+        float volumeDb{0.0f};
+        bool isMuted{false};
+        bool isSoloed{false};
     };
     struct EngineTrackListState {
         std::vector<EngineTrackInfo> tracks;
+        std::vector<EngineVcaGroup> vcaGroups;
     };
 
-    bool updateTracks(const std::vector<EngineTrackInfo>& tracks, std::string* outError = nullptr);
+    bool updateTracks(const std::vector<EngineTrackInfo>& tracks, const std::vector<EngineVcaGroup>& vcaGroups = {}, std::string* outError = nullptr);
     int getOrCreateMeterIndex(const std::string& trackId);
     float getTrackInputPeak(int meterIndex) const;
     int getMeterIndexForTrack(std::string_view trackId) const;
@@ -572,13 +633,24 @@ public:
         double fadeOutBeats{0.0};
         bool loopEnabled{false};
         double loopLengthBeats{0.0};
+        std::string loopBpmPolicy;
     };
     struct EngineAudioState {
         std::vector<EngineAudioRegion> regions;
         std::map<std::string, std::shared_ptr<juce::AudioBuffer<float>>> fileBuffers;
+        std::map<std::string, std::shared_ptr<juce::AudioBuffer<float>>> originalFileBuffers;
+        std::map<std::string, std::shared_ptr<juce::AudioBuffer<float>>> stretchedBuffers;
         std::map<std::string, double> fileSampleRates;
     };
+    const EngineAudioState* getAudioState() const { return mAudioSnapshotHandler.getLatest(); }
     void updateAudioRegions(const std::vector<EngineAudioRegion>& regions);
+
+    StretchStatus getRegionStretchStatus(const std::string& regionId) const;
+    std::string getRegionStretchStatusMessage(const std::string& regionId, double currentBpm = 0.0) const;
+    void setRegionStretchStatus(const std::string& regionId, StretchStatus status);
+    void clearStretchCache();
+    void renderRegionSamples(juce::AudioBuffer<float>& trackBuffer, const juce::AudioBuffer<float>& fileBuf, double ratio, long long regionStartSample, long long playheadSample, long long startBlock, long long endBlock, const EngineAudioRegion& region, double sr, double currentBpm, double startBeat, bool hasStretched = false);
+
 
     // --- Audio Recording Controls ---
     struct RecordingFileInfo {
@@ -624,6 +696,15 @@ public:
 
     void setMasterVolumeDb(float db) { mMasterVolumeDb.store(db, std::memory_order_relaxed); }
     float getMasterVolumeDb() const { return mMasterVolumeDb.load(std::memory_order_relaxed); }
+    void setMasterMuted(bool muted) { mMasterMuted.store(muted, std::memory_order_relaxed); }
+    bool isMasterMuted() const { return mMasterMuted.load(std::memory_order_relaxed); }
+    void setMasterDimmed(bool dimmed) { mMasterDimmed.store(dimmed, std::memory_order_relaxed); }
+    bool isMasterDimmed() const { return mMasterDimmed.load(std::memory_order_relaxed); }
+    void setOutputPair(int pairIndex) { mOutputPair.store(pairIndex, std::memory_order_relaxed); }
+    int getOutputPair() const { return mOutputPair.load(std::memory_order_relaxed); }
+    float getMasterOutputPeak() const { return mMasterOutputPeak.load(std::memory_order_relaxed); }
+    float getMasterOutputPeakL() const { return mMasterOutputPeakL.load(std::memory_order_relaxed); }
+    float getMasterOutputPeakR() const { return mMasterOutputPeakR.load(std::memory_order_relaxed); }
 
     enum class CalibState {
         Idle,
@@ -713,8 +794,10 @@ public:
     // class definitions in one program -- an ODR violation. They add no behaviour
     // and expose no test scaffolding, so they are simply always present.
     TrackDsp& getTrackDspForTest(int meterIdx) { return mTrackDsp[meterIdx]; }
+    LockFreeSnapshotHandler<EngineMidiState>& getMidiSnapshotHandlerForTest() { return mMidiSnapshotHandler; }
     void applyTrackDspForTest(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer, int numSamples, double startBeat) {
-        applyTrackDsp(dsp, track, buffer, numSamples, startBeat);
+        juce::MidiBuffer dummyMidi;
+        applyTrackDsp(dsp, track, buffer, numSamples, startBeat, dummyMidi);
     }
     int getTestMirrorPluginCount(int meterIdx) const {
         if (meterIdx < 0 || meterIdx >= kMaxTracks) return 0;
@@ -760,9 +843,8 @@ private:
     void renderAndMixTracks(const ProcessedTrackListState& tracksState, const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, double startBeat, int numSamples);
     void renderSingleTrack(const ProcessedTrackInfo& track, const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, double startBeat, int numSamples, juce::AudioBuffer<float>& trackBuffer, bool anySoloed);
     void renderTrackAudioRegions(juce::AudioBuffer<float>& trackBuffer, std::string_view trackId, double startBeat, int numSamples);
-    void renderRegionSamples(juce::AudioBuffer<float>& trackBuffer, const juce::AudioBuffer<float>& fileBuf, double ratio, long long regionStartSample, long long playheadSample, long long startBlock, long long endBlock, const EngineAudioRegion& region, double sr, double currentBpm, double startBeat);
     void renderTrackSynth(juce::AudioBuffer<float>& trackBuffer, int trackMeterIndex, int numSamples);
-    void applyTrackDsp(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer, int numSamples, double startBeat);
+    void applyTrackDsp(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer, int numSamples, double startBeat, const juce::MidiBuffer& midiMessages);
     void updateEqCompDsp(TrackDsp& dsp, const ProcessedInsert& fx, const std::vector<ProcessedAutomationLane>& lanes, int insertIdx, double beat, double sr);
     void updateReverbDsp(TrackDsp& dsp, const ProcessedInsert& fx, const std::vector<ProcessedAutomationLane>& lanes, int insertIdx, double beat);
 
@@ -778,6 +860,9 @@ private:
     std::atomic<bool> mIsPlaying{false};
     std::atomic<bool> mIsRecording{false};
     std::atomic<double> mPlayheadBeats{0.0};
+    std::atomic<double> mCycleStartBeat{0.0};
+    std::atomic<double> mCycleEndBeat{4.0};
+    std::atomic<bool> mCycleEnabled{false};
     std::atomic<double> mSampleRate{44100.0};
     std::atomic<double> mPendingBpm{120.0};
     std::atomic<double> mPendingSampleRate{44100.0};
@@ -791,6 +876,7 @@ private:
     float mTestOscPhase{0.0f};
     double mLastEndBeat{0.0};
     juce::AudioBuffer<float> mTrackBuffer;
+    std::array<juce::AudioBuffer<float>, kMaxTracks> mBusBuffers;
     juce::MidiBuffer mTrackMidiBuffer;
     
     uint64_t mLastMidiGeneration{0};
@@ -827,6 +913,7 @@ private:
     std::atomic<InstrumentSnapshot*> mTrackInstrumentSnapshots[kMaxTracks]{nullptr};
     std::string mLoadedSfzPaths[kMaxTracks];
     std::vector<InstrumentSnapshot*> mRetiredInstruments;
+    juce::CriticalSection mRetiredInstrumentsLock;
 
     // --- Double-Buffered State Handlers ---
     LockFreeSnapshotHandler<EngineMidiState> mMidiSnapshotHandler;
@@ -840,6 +927,12 @@ private:
 
     // --- Level Meter Atomics ---
     std::atomic<float> mInputPeaks[kMaxTracks];
+    std::atomic<bool> mMasterMuted{false};
+    std::atomic<bool> mMasterDimmed{false};
+    std::atomic<int> mOutputPair{0};
+    std::atomic<float> mMasterOutputPeak{0.0f};
+    std::atomic<float> mMasterOutputPeakL{0.0f};
+    std::atomic<float> mMasterOutputPeakR{0.0f};
     std::map<std::string, int> mTrackMeterMap; // Main thread map
 
     // --- Audio Recording State ---
@@ -903,6 +996,12 @@ private:
 
     // --- Stdout Hardening & VST3 Hosting Private State ---
     void processPluginActions();
+    std::function<bool(juce::AudioPluginInstance*)> mIsEditorOpen;
+
+public:
+    void setPluginEditorOpenPredicate(std::function<bool(juce::AudioPluginInstance*)> isEditorOpenFn) {
+        mIsEditorOpen = std::move(isEditorOpenFn);
+    }
     void reclaimPlugins();
     void clearPluginsInternal();
     
@@ -959,6 +1058,8 @@ private:
     std::atomic<uint64_t> mMirrorDesyncCount{0};
     std::function<void()> mStopCallback;
     juce::MidiBuffer mSliceMidiBuffer;
+    juce::MidiBuffer mCycleSubMidiBefore;
+    juce::MidiBuffer mCycleSubMidiAfter;
 
     void retirePluginInstance(juce::AudioPluginInstance* instance);
     void processRetireOverflow();
@@ -977,6 +1078,13 @@ private:
         std::vector<MainPluginMirror> plugins;
     };
     MainTrackMirror mMainTrackMirrors[kMaxTracks];
+
+    static constexpr size_t kMaxStretchCacheEntries = 20;
+    std::map<std::string, std::shared_ptr<juce::AudioBuffer<float>>> mStretchedBufferCache;
+    std::vector<std::string> mStretchedCacheLruKeys;
+    std::map<std::string, StretchStatus> mRegionStretchStatuses;
+    mutable juce::CriticalSection mStretchCacheLock;
 };
+
 
 } // namespace MusiqueBox

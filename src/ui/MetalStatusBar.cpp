@@ -28,6 +28,7 @@ void MetalStatusBar::drawLed(juce::Graphics& g, juce::Rectangle<float> r) {
 }
 
 void MetalStatusBar::paint(juce::Graphics& g) {
+    init();
     const Finish& f = MetalLookAndFeel::activeFinish(*this);
     auto r = getLocalBounds().toFloat();
     MetalLookAndFeel::paintCachedPanel(g, *this, getLocalBounds(), f, false, 0.0f);
@@ -38,15 +39,16 @@ void MetalStatusBar::paint(juce::Graphics& g) {
 
     auto meterArea = content.removeFromRight(110.0f);
     g.setColour(f.ink.withAlpha(0.75f));
-    g.setFont(juce::Font(juce::FontOptions(9.5f)));
+    g.setFont(juce::Font(9.5f));
     g.drawText("CPU", meterArea.removeFromLeft(26.0f), juce::Justification::centredLeft, false);
 
     g.setColour(f.ink);
-    g.setFont(juce::Font(juce::FontOptions(10.5f)));
+    g.setFont(juce::Font(10.5f));
     g.drawText(mText, content, juce::Justification::centredLeft, true);
 }
 
 void MetalStatusBar::resized() {
+    init();
     auto r = getLocalBounds();
     auto content = r.reduced(10, 0);
     content.removeFromLeft(17); // skip LED + gap

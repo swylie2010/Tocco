@@ -53,7 +53,7 @@ static juce::MouseEvent createMockMouseEvent(float x, float y, juce::Component* 
 }
 
 TEST_CASE("Arrange origin equals left column width", "[gui][layout]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;

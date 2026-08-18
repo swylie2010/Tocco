@@ -42,7 +42,6 @@ ScoreView::ScoreView(ProjectState& project, std::function<void()> onCloseCallbac
     mZoomSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     mZoomSlider.setScrollWheelEnabled(true);
     mZoomSlider.setDoubleClickReturnValue(true, 40.0);
-    mZoomSlider.setPopupDisplayEnabled(true, false, this);
     mZoomSlider.setTooltip("Score zoom percentage");
     mZoomSlider.addListener(this);
 

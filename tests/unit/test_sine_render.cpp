@@ -577,6 +577,8 @@ TEST_CASE("T9R Sitting 1: RealTimeTripwire violation handler receives allocation
     REQUIRE(violationCount.load() > 0);
 
     setTripwireViolationHandler(nullptr);
+#else
+    SUCCEED("Tripwire allocations disabled in Release mode");
 #endif
 }
 

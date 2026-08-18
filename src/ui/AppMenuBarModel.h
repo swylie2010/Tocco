@@ -30,7 +30,7 @@ public:
         on a specific row, so this is the only headless entry point. */
     enum MenuItemId : int {
         kFileNew = 1, kFileOpen, kFileSave, kFileSaveAs, kFileImport, kFileExport, kFileExportMidi, kFileExportMusicXml, kFilePrint, kFileSetKey,
-        kEditUndo, kEditRedo,
+        kEditUndo, kEditRedo, kEditCut, kEditCopy, kEditPaste,
         kViewToggleLoops, kViewToggleMixer, kViewToggleAutomation, kViewToggleScore,
         kTrackAddMidi, kTrackAddAudio, kTrackAddDrummer,
         kPlaybackPlay, kPlaybackStop, kPlaybackRecord,
@@ -59,6 +59,9 @@ public:
         // --- Edit ---
         std::function<void()> undo;
         std::function<void()> redo;
+        std::function<void()> cut;
+        std::function<void()> copy;
+        std::function<void()> paste;
 
         // --- View (mutually-exclusive Loops/Mixer dock + Automation mode) ---
         std::function<void()> toggleLoops;

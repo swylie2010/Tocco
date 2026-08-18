@@ -7,10 +7,18 @@
 #include <state/CommandVocabulary.h>
 #include <state/MidiScanUtils.h>
 #include <ui/Icons.h>
+#include <ui/DistributeLyricsDialog.h>
+#include <ui/BuiltInInsertEditorPanel.h>
 #include <common/RealTimeTripwire.h>
 #include <theory/MusicTheory.h>
 #include <common/Version.h>
-#include <iostream>
+#include <common/AppLogger.h>
+#if JUCE_WINDOWS
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <objbase.h>
+#endif
 
 namespace MusiqueBox {
 
@@ -28,56 +36,139 @@ static bool shouldShowPlugin(const juce::var& var) {
     return true;
 }
 
+#if JUCE_WINDOWS
+#include <windows.h>
+static void* doAllocateDeviceManager() {
+    return new juce::AudioDeviceManager();
+}
+static void* createDeviceManagerRaw() {
+    __try {
+        return doAllocateDeviceManager();
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        return nullptr;
+    }
+}
+static bool executeInitialiseCall(juce::AudioDeviceManager* mgr) {
+    juce::String res = mgr->initialise(0, 2, nullptr, true);
+    return res.isEmpty();
+}
+static char doInitialiseDeviceManager(void* devMgr) {
+    __try {
+        return executeInitialiseCall(static_cast<juce::AudioDeviceManager*>(devMgr)) ? 1 : 0;
+    } __except(EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+static bool safeInitialiseDeviceManager(juce::AudioDeviceManager* devMgr, juce::String& outFailure) {
+    if (devMgr == nullptr) {
+        outFailure = "AudioDeviceManager allocation failed";
+        return false;
+    }
+    char res = doInitialiseDeviceManager(devMgr);
+    if (res == 1) {
+        return true;
+    } else if (res == 0) {
+        outFailure = "Audio device initialization error";
+        return false;
+    } else {
+        outFailure = "WASAPI / Sound Card Driver Access Violation";
+        return false;
+    }
+}
+#else
+static juce::AudioDeviceManager* createDeviceManagerRaw() { return new juce::AudioDeviceManager(); }
+static bool safeInitialiseDeviceManager(juce::AudioDeviceManager* devMgr, juce::String& outFailure) {
+    if (devMgr == nullptr) return false;
+    outFailure = devMgr->initialise(0, 2, nullptr, true);
+    return true;
+}
+#endif
+
 MainComponent::MainComponent(ProjectState& project, AudioEngine& engine, UndoStack& undoStack)
     : mProject(project), mEngine(engine), mUndoStack(undoStack) {
-    loadRecentFiles();
-    // Metal skin: restore the user's saved finish, then make every child
-    // widget paint through the metal LookAndFeel (children inherit it).
-    loadUiSettings();
+    juce::LookAndFeel::setDefaultLookAndFeel(&mMetalLnf);
     setLookAndFeel(&mMetalLnf);
-    mTooltipWindow = std::make_unique<juce::TooltipWindow>(this);
-    initWidgets();
-    setWantsKeyboardFocus(true);
-    // If this fails there is no sound card we can use, which means no playback and
-    // no recording -- the engine's audio callback is what drains recorded MIDI, so
-    // silently skipping it makes Tocco look alive while doing nothing. Keep the
-    // reason so updateStatusBarFromDevices() can say it out loud.
-    mAudioDeviceFailure = mDeviceManager.initialiseWithDefaultDevices(2, 2);
-    if (mAudioDeviceFailure.isEmpty()) {
-        mDeviceManager.addAudioCallback(this);
-    } else {
-        std::cerr << "Tocco could not open a sound card: "
-                  << mAudioDeviceFailure.toStdString() << "\n";
+    auto logStep = [](const std::string& step) {
+        writeGlobalAppLog("MainComp", step);
+    };
+    logStep("Step 1: loadRecentFiles");
+    try { loadRecentFiles(); } catch (const std::exception& e) { logStep("EXCEPTIONAL ERROR in loadRecentFiles: " + std::string(e.what())); } catch (...) { logStep("UNKNOWN EXCEPTIONAL ERROR in loadRecentFiles"); }
+    
+    logStep("Step 2: loadUiSettings");
+    try { loadUiSettings(); } catch (const std::exception& e) { logStep("EXCEPTIONAL ERROR in loadUiSettings: " + std::string(e.what())); } catch (...) { logStep("UNKNOWN EXCEPTIONAL ERROR in loadUiSettings"); }
+    
+    logStep("Step 4: AudioDeviceManager deferred");
+    mAudioDeviceFailure = "Audio device initialization deferred";
+    
+    logStep("Step 5: initWidgets");
+    try { initWidgets(); } catch (const std::exception& e) { logStep("EXCEPTIONAL ERROR in initWidgets: " + std::string(e.what())); } catch (...) { logStep("UNKNOWN EXCEPTIONAL ERROR in initWidgets"); }
+    logStep("Step 5.1: initWidgets finished");
+    
+    logStep("Step 3: TooltipWindow creation");
+    try {
+        mTooltipWindow = std::make_unique<juce::TooltipWindow>(nullptr, 700);
+        logStep("Step 3.1: TooltipWindow created cleanly on MainComponent");
+    } catch (...) {
+        logStep("EXCEPTIONAL ERROR in TooltipWindow creation");
     }
-    mEngine.setStopCallback([this]() {
-        mDeviceManager.removeAudioCallback(this);
+    logStep("Step 6: setWantsKeyboardFocus");
+    setWantsKeyboardFocus(true);
+    logStep("Step 6.1: setWantsKeyboardFocus done");
+    
+    logStep("Step 9: MidiDeviceListConnection deferred");
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    juce::MessageManager::callAsync([safeThis] {
+        if (safeThis == nullptr) return;
+        try {
+            safeThis->mMidiDeviceListConnection = std::make_unique<juce::MidiDeviceListConnection>(
+                juce::MidiDeviceListConnection::make([safeThis] {
+                    if (safeThis != nullptr) {
+                        safeThis->updateMidiDevices();
+                    }
+                })
+            );
+            writeGlobalAppLog("MainComp", "Step 9.1: MidiDeviceListConnection done");
+        } catch (...) {
+            writeGlobalAppLog("MainComp", "EXCEPTIONAL ERROR in MidiDeviceListConnection");
+        }
+    });
+    juce::MessageManager::callAsync([safeThis] {
+        if (safeThis == nullptr) return;
+        writeGlobalAppLog("MainComp", "Step 10: updateMidiDevices");
+        try { safeThis->updateMidiDevices(); writeGlobalAppLog("MainComp", "Step 10.1: updateMidiDevices done"); } catch (...) { writeGlobalAppLog("MainComp", "EXCEPTIONAL ERROR in updateMidiDevices"); }
+        
+        writeGlobalAppLog("MainComp", "Step 11: cachePresets");
+        try { safeThis->cachePresets(); writeGlobalAppLog("MainComp", "Step 11.1: cachePresets done"); } catch (...) { writeGlobalAppLog("MainComp", "EXCEPTIONAL ERROR in cachePresets"); }
+        
+        writeGlobalAppLog("MainComp", "Step 12: GuestServiceClient addListener");
+        if (auto* client = GuestServiceClient::getActiveInstance()) {
+            client->addListener(safeThis.getComponent());
+            writeGlobalAppLog("MainComp", "Step 12.1: GuestServiceClient addListener done");
+        }
+        writeGlobalAppLog("MainComp", "Step 14: MainComponent constructor completed successfully!");
     });
     
-    // Set up hotplug connection
-    mMidiDeviceListConnection = std::make_unique<juce::MidiDeviceListConnection>(
-        juce::MidiDeviceListConnection::make([this] {
-            juce::Component::SafePointer<MainComponent> safeThis(this);
-            juce::MessageManager::callAsync([safeThis] {
-                if (safeThis != nullptr) {
-                    safeThis->updateMidiDevices();
-                }
-            });
-        })
-    );
-    updateMidiDevices();
-    
-    cachePresets();
-    
-    if (auto* client = GuestServiceClient::getActiveInstance()) {
-        client->addListener(this);
-    }
-    
+    logStep("Step 13: startTimerHz");
     startTimerHz(60);
+    logStep("Step 13.1: startTimerHz done");
+    logStep("Step 14: checkForCrashRecovery");
+    try { checkForCrashRecovery(); logStep("Step 14.1: checkForCrashRecovery done"); } catch (...) { logStep("EXCEPTIONAL ERROR in checkForCrashRecovery"); }
+    logStep("MainComponent constructor finished successfully.");
 }
 
 MainComponent::~MainComponent() {
+    closeAllPluginEditors();
     mEngine.setStopCallback(nullptr);
     stopTimer();
+
+    juce::File appDataAutosave = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Tocco").getChildFile("unsaved.tocco.autosave");
+    if (appDataAutosave.existsAsFile()) appDataAutosave.deleteFile();
+
+    if (!mCurrentProjectPath.empty()) {
+        juce::File autoSaveFile(mCurrentProjectPath + ".tocco.autosave");
+        if (autoSaveFile.existsAsFile()) autoSaveFile.deleteFile();
+    }
+
     mTooltipWindow.reset();
     mKeyboardComponent.reset();
     mLoopBrowserPanel.reset();
@@ -85,12 +176,16 @@ MainComponent::~MainComponent() {
     mPianoRollEditor.reset();
     mMenuBarModel.reset();
     setLookAndFeel(nullptr);
-    mDeviceManager.removeAudioCallback(this);
+    if (mDeviceManager != nullptr) {
+        mDeviceManager->removeAudioCallback(this);
+    }
     mMidiDeviceListConnection.reset();
     {
         const juce::ScopedLock sl (mMidiDeviceLock);
-        for (auto& device : mActiveMidiDevices) {
-            mDeviceManager.removeMidiInputDeviceCallback(device.identifier, this);
+        if (mDeviceManager != nullptr) {
+            for (auto& device : mActiveMidiDevices) {
+                mDeviceManager->removeMidiInputDeviceCallback(device.identifier, this);
+            }
         }
     }
     if (auto* client = GuestServiceClient::getActiveInstance()) {
@@ -99,34 +194,62 @@ MainComponent::~MainComponent() {
 }
 
 void MainComponent::initWidgets() {
+    auto logW = [](const std::string& step) {
+        writeGlobalAppLog("initWidgets", step);
+    };
+    logW("initButtons");
     initButtons();
+    logW("initSliders");
     initSliders();
+    logW("initSynthSliders");
     initSynthSliders();
 
-    // Left-column track-header viewport (M2.5 Task 3). The stack holds one tile
-    // per track; the viewport scroll-clips it to the column's middle band. No
-    // scrollbars: vertical scroll is driven from mVerticalScrollY so the tiles
-    // move in lockstep with the arrange rows (see mouseWheelMove / G3).
+    logW("mHeaderViewport setup");
     mHeaderViewport.setViewedComponent(&mHeaderStack, false);
     mHeaderViewport.setScrollBarsShown(false, false);
     mHeaderViewport.addMouseListener(this, true); // Intercept mouse wheel events for vertical scrolling (UX1-Scroll)
     addAndMakeVisible(mHeaderViewport);
+    logW("mHeaderViewport setup done");
 
-    mPlayheadLabel.setFont(juce::FontOptions(24.0f, juce::Font::bold));
+    mPlayheadLabel.setFont(juce::Font(24.0f, juce::Font::bold));
     mPlayheadLabel.setJustificationType(juce::Justification::centred);
     addAndMakeVisible(mPlayheadLabel);
+    logW("mPlayheadLabel setup done");
 
-    mArmedTrackLabel.setFont(juce::FontOptions(13.0f, juce::Font::bold));
+    mArmedTrackLabel.setFont(juce::Font(13.0f, juce::Font::bold));
     mArmedTrackLabel.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(mArmedTrackLabel);
+    logW("mArmedTrackLabel setup done");
 
     mSnapCombo.addItem("Snap: Bar", 1);
     mSnapCombo.addItem("Snap: Beat", 2);
     mSnapCombo.addItem("Snap: 1/4 Beat", 3);
-    mSnapCombo.addItem("Snap: Off", 4);
+    mSnapCombo.addItem("Snap: 1/8 Beat", 4);
+    mSnapCombo.addItem("Snap: 1/16 Beat", 5);
+    
+    mEngine.setPluginEditorOpenPredicate([this](juce::AudioPluginInstance* instance) {
+        for (const auto& pair : mPluginWindows) {
+            if (pair.second != nullptr && pair.second->getContentComponent() != nullptr) {
+                if (auto* editor = instance->getActiveEditor()) {
+                    if (pair.second->getContentComponent() == editor) return true;
+                }
+                // Fallback check if plugin instance matches key trackId:pluginId in window map
+                auto colonPos = pair.first.find(':');
+                if (colonPos != std::string::npos) {
+                    std::string tId = pair.first.substr(0, colonPos);
+                    std::string pId = pair.first.substr(colonPos + 1);
+                    if (mEngine.getPluginInstance(tId, pId) == instance) return true;
+                }
+            }
+        }
+        return false;
+    });
+    mSnapCombo.addItem("Snap: Triplet (1/3 Beat)", 6);
+    mSnapCombo.addItem("Snap: Off", 7);
     mSnapCombo.setSelectedId(2);
     mSnapCombo.addListener(this);
     addAndMakeVisible(mSnapCombo);
+    logW("mSnapCombo setup done");
 
     mAutomationParamCombo.addItem("Volume", 1);
     mAutomationParamCombo.addItem("Pan", 2);
@@ -134,16 +257,29 @@ void MainComponent::initWidgets() {
     mAutomationParamCombo.addListener(this);
     mAutomationParamCombo.setVisible(false);
     addAndMakeVisible(mAutomationParamCombo);
+    logW("mAutomationParamCombo setup done");
 
-    mPianoRollEditor = std::make_unique<PianoRollEditor>(mProject, mEngine, mUndoStack, [this]() {
-        mActiveRegionId = "";
-        mActiveTrackId = "";
-        showPianoRoll(false);
-    });
-    mPianoRollEditor->setSnapFunction([this](double beat) {
-        return snapBeat(beat);
-    });
-    addAndMakeVisible(mPianoRollEditor.get());
+    logW("mPianoRollEditor creation entry");
+    try {
+        mPianoRollEditor = std::make_unique<PianoRollEditor>(mProject, mEngine, mUndoStack, [this]() {
+            mActiveRegionId = "";
+            mActiveTrackId = "";
+            showPianoRoll(false);
+        });
+        mPianoRollEditor->setSnapFunction([this](double beat) {
+            return snapBeat(beat);
+        });
+        mPianoRollEditor->setOnDistributeLyrics([this](const std::string& rId) {
+            showDistributeLyricsDialog(rId);
+        });
+        addAndMakeVisible(mPianoRollEditor.get());
+        logW("mPianoRollEditor created successfully");
+    } catch (const std::exception& e) {
+        logW("EXCEPTIONAL ERROR creating mPianoRollEditor: " + std::string(e.what()));
+    } catch (...) {
+        logW("UNKNOWN EXCEPTIONAL ERROR creating mPianoRollEditor");
+    }
+
     showPianoRoll(false);
 
     mInstrumentPickerCombo.addListener(this);
@@ -155,6 +291,49 @@ void MainComponent::initWidgets() {
     mPresetPickerCombo.setVisible(false);
     addAndMakeVisible(mPresetPickerCombo);
     addAndMakeVisible(mPresetPickerLabel);
+
+    mDrummerStyleCombo.clear();
+    int styleComboId = 1;
+    for (const auto& styleInfo : DrummerPatternEngine::getAvailableStyles()) {
+        mDrummerStyleCombo.addItem(styleInfo.displayName, styleComboId++);
+    }
+    mDrummerStyleCombo.setSelectedId(1);
+    mDrummerStyleCombo.addListener(this);
+    mDrummerStyleCombo.setVisible(false);
+    addAndMakeVisible(mDrummerStyleCombo);
+
+    mDrummerStyleLabel.setText("Drummer Style", juce::dontSendNotification);
+    mDrummerStyleLabel.setFont(juce::Font(12.0f));
+    mDrummerStyleLabel.setVisible(false);
+    addAndMakeVisible(mDrummerStyleLabel);
+
+    mDrummerMeterWarningLabel.setFont(juce::Font(11.0f, juce::Font::italic));
+    mDrummerMeterWarningLabel.setColour(juce::Label::textColourId, juce::Colour(0xffef4444));
+    mDrummerMeterWarningLabel.setVisible(false);
+    addAndMakeVisible(mDrummerMeterWarningLabel);
+
+    setupLinearSlider(mDrummerIntensitySlider, mDrummerIntensityLabel, 0.0, 1.0, 0.5, juce::Colour(0xffec4899));
+    mDrummerIntensityLabel.setText("Intensity", juce::dontSendNotification);
+    mDrummerIntensitySlider.setVisible(false);
+    mDrummerIntensityLabel.setVisible(false);
+
+    setupLinearSlider(mDrummerComplexitySlider, mDrummerComplexityLabel, 0.0, 1.0, 0.5, juce::Colour(0xff8b5cf6));
+    mDrummerComplexityLabel.setText("Complexity", juce::dontSendNotification);
+    mDrummerComplexitySlider.setVisible(false);
+    mDrummerComplexityLabel.setVisible(false);
+
+    mDrummerFillButton.addListener(this);
+    mDrummerFillButton.setVisible(false);
+    addAndMakeVisible(mDrummerFillButton);
+
+    mDrummerGenerateButton.addListener(this);
+    mDrummerGenerateButton.setVisible(false);
+    addAndMakeVisible(mDrummerGenerateButton);
+
+    mDrummerMeterWarningLabel.setFont(juce::Font(11.0f, juce::Font::italic));
+    mDrummerMeterWarningLabel.setColour(juce::Label::textColourId, juce::Colour(0xffef4444));
+    mDrummerMeterWarningLabel.setVisible(false);
+    addAndMakeVisible(mDrummerMeterWarningLabel);
 
     addAndMakeVisible(mStatusBar);
     addAndMakeVisible(mLcd);
@@ -209,15 +388,18 @@ void MainComponent::initWidgets() {
 
     addChildComponent(mDrawer);
 
-    mLoopBrowserPanel = std::make_unique<LoopBrowserPanel>(mProject, mEngine, mDeviceManager);
-    addChildComponent(mLoopBrowserPanel.get());
+    logW("mLoopBrowserPanel creation");
+    try {
+        mLoopBrowserPanel = std::make_unique<LoopBrowserPanel>(mProject, mEngine, mDeviceManager.get());
+        addChildComponent(mLoopBrowserPanel.get());
+        logW("mLoopBrowserPanel created successfully");
+    } catch (const std::exception& e) {
+        logW("EXCEPTIONAL ERROR creating mLoopBrowserPanel: " + std::string(e.what()));
+    } catch (...) {
+        logW("UNKNOWN EXCEPTIONAL ERROR creating mLoopBrowserPanel");
+    }
 
-    // Task 6: the interim Mixer panel, the other face of the one 280px right
-    // column (swaps with Loops). It re-homes the controls the design does not
-    // put in the track tile: the selected track's volume/instrument/preset/
-    // wave/ADSR + Edit (from the retired right param strip) and master volume
-    // (from the retired bottom mixer strip). Handing it pointers reparents
-    // those widgets into it; MainComponent stays their listener (rule S3).
+    logW("mMixerPanel creation");
     MixerPanel::Widgets mw;
     mw.volumeLabel = &mVolumeLabel;             mw.volumeSlider = &mVolumeSlider;
     mw.instrumentLabel = &mInstrumentPickerLabel; mw.instrumentCombo = &mInstrumentPickerCombo;
@@ -228,14 +410,38 @@ void MainComponent::initWidgets() {
     mw.sustainLabel = &mSustainLabel;           mw.sustainSlider = &mSustainSlider;
     mw.releaseLabel = &mReleaseLabel;           mw.releaseSlider = &mReleaseSlider;
     mw.editRegionButton = &mEditRegionButton;
+    mw.drummerStyleLabel = &mDrummerStyleLabel;       mw.drummerStyleCombo = &mDrummerStyleCombo;
+    mw.drummerIntensityLabel = &mDrummerIntensityLabel; mw.drummerIntensitySlider = &mDrummerIntensitySlider;
+    mw.drummerComplexityLabel = &mDrummerComplexityLabel; mw.drummerComplexitySlider = &mDrummerComplexitySlider;
+    mw.drummerFillButton = &mDrummerFillButton;       mw.drummerGenerateButton = &mDrummerGenerateButton;
+    mw.drummerMeterWarningLabel = &mDrummerMeterWarningLabel;
     mw.masterLabel = &mMasterVolumeLabel;       mw.masterSlider = &mMasterVolumeSlider;
-    mMixerPanel = std::make_unique<MixerPanel>(mw);
-    addChildComponent(mMixerPanel.get());
+    mw.masterMuteButton = &mMasterMuteButton;
+    mw.masterDimButton  = &mMasterDimButton;
+    mw.masterOutputCombo = &mMasterOutputCombo;
+    try {
+        mMixerPanel = std::make_unique<MixerPanel>(mw);
+        addChildComponent(mMixerPanel.get());
+        logW("mMixerPanel created successfully");
+    } catch (const std::exception& e) {
+        logW("EXCEPTIONAL ERROR creating mMixerPanel: " + std::string(e.what()));
+    } catch (...) {
+        logW("UNKNOWN EXCEPTIONAL ERROR creating mMixerPanel");
+    }
 
-    mKeyboardComponent = std::make_unique<KeyboardComponent>(mKeyboardState);
-    addChildComponent(mKeyboardComponent.get());
-    mKeyboardComponent->setVisible(mMusicalTypingActive);
+    logW("mKeyboardComponent creation");
+    try {
+        mKeyboardComponent = std::make_unique<KeyboardComponent>(mKeyboardState);
+        addChildComponent(mKeyboardComponent.get());
+        mKeyboardComponent->setVisible(mMusicalTypingActive);
+        logW("mKeyboardComponent created successfully");
+    } catch (const std::exception& e) {
+        logW("EXCEPTIONAL ERROR creating mKeyboardComponent: " + std::string(e.what()));
+    } catch (...) {
+        logW("UNKNOWN EXCEPTIONAL ERROR creating mKeyboardComponent");
+    }
 
+    logW("mKeyboardComponent callbacks");
     mKeyboardComponent->onNoteOn = [this](int note, float vel) {
         mMidiCollector.addMessageToQueue(juce::MidiMessage::noteOn(1, note, vel));
         handleRecordNoteOn(note, vel);
@@ -261,15 +467,11 @@ void MainComponent::initWidgets() {
         mPresetPickerCombo.setSelectedId(presetId, juce::sendNotification);
     };
 
+    logW("mMixerPanel callbacks");
     mMixerPanel->console().onInstrumentClick = [this](const std::string& id, juce::Component* comp) {
         showInstrumentPickerMenu(id, comp);
     };
 
-    // Mixer second pass Task 4: wire the All Tracks console's five callbacks
-    // ONCE, here, to the SAME commands the track tiles use (rule S3 -- the
-    // console is a second view over the same state, never a new command
-    // path). syncTrackHeaders() pushes mProject.tracks into the console on
-    // every sync so it never drifts; wiring lives here, not in that sync loop.
     mMixerPanel->console().onVolumeDragStarted = [this](const std::string& id, float db) {
         mActiveHeaderConsoleDragTrackId = id;
         mActiveHeaderConsoleDragStartValue = db;
@@ -330,22 +532,29 @@ void MainComponent::initWidgets() {
         syncTrackHeaders();
         resized();
     };
-    // When the user switches back from All Tracks to This Track, MixerPanel
-    // restores the always-visible baseline itself; this re-derives the
-    // per-track-type widget visibility MainComponent owns (rule S3).
+    mMixerPanel->console().onNameRenamed = [this](const std::string& id, const std::string& newName) {
+        mUndoStack.executeCommand(std::make_unique<RenameTrackCommand>(id, newName), mProject);
+    };
     mMixerPanel->onEnterThisTrack = [this] { updateParamsPanel(); };
 
+    logW("initTooltips");
     initTooltips();
+    logW("initMenuBar");
     initMenuBar();
+    logW("initWidgets finished successfully");
 }
 
 void MainComponent::initMenuBar() {
+    auto logM = [](const std::string& step) {
+        writeGlobalAppLog("initMenuBar", step);
+    };
+    logM("initMenuBar entry");
+    AppMenuBarModel::Callbacks cb;
     // Task 7: the always-visible menu bar. Every callback below is a thin
     // lambda that either calls an EXISTING MainComponent method directly, or
     // (for actions whose logic today only lives inline inside buttonClicked)
     // replays the exact toolbar-button click path -- so the menu never
     // reimplements logic that already exists (rule S3).
-    AppMenuBarModel::Callbacks cb;
 
     // --- File ---
     // New must go through the same unsaved-changes guard the old File-button
@@ -373,6 +582,9 @@ void MainComponent::initMenuBar() {
     // desync from a real mouse click.)
     cb.undo           = [this] { buttonClicked(&mUndoButton); };
     cb.redo           = [this] { buttonClicked(&mRedoButton); };
+    cb.cut            = [this] { handleClipboardShortcuts('x', juce::KeyPress('x', juce::ModifierKeys::commandModifier, 0)); };
+    cb.copy           = [this] { handleClipboardShortcuts('c', juce::KeyPress('c', juce::ModifierKeys::commandModifier, 0)); };
+    cb.paste          = [this] { handleClipboardShortcuts('v', juce::KeyPress('v', juce::ModifierKeys::commandModifier, 0)); };
     cb.play           = [this] { buttonClicked(&mPlayButton); };
     cb.stop            = [this] { buttonClicked(&mStopButton); };
     cb.record          = [this] { buttonClicked(&mRecordButton); };
@@ -424,9 +636,21 @@ void MainComponent::initMenuBar() {
     cb.canUndo = [this] { return mUndoStack.canUndo(); };
     cb.canRedo = [this] { return mUndoStack.canRedo(); };
 
-    mMenuBarModel = std::make_unique<AppMenuBarModel>(std::move(cb));
-    mMenuBar.setModel(mMenuBarModel.get());
+    logM("addAndMakeVisible(mMenuBar)");
+    mMenuBar.setLookAndFeel(&mMetalLnf);
     addAndMakeVisible(mMenuBar);
+    logM("AppMenuBarModel instantiation");
+    mMenuBarModel = std::make_unique<AppMenuBarModel>(std::move(cb));
+    logM("mMenuBar.setModel start");
+    try {
+        mMenuBar.setModel(mMenuBarModel.get());
+        logM("mMenuBar.setModel completed cleanly");
+    } catch (const std::exception& ex) {
+        logM("EXCEPTIONAL ERROR in mMenuBar.setModel: " + std::string(ex.what()));
+    } catch (...) {
+        logM("UNKNOWN EXCEPTIONAL ERROR in mMenuBar.setModel");
+    }
+    logM("initMenuBar finished");
 }
 
 void MainComponent::initTooltips() {
@@ -454,21 +678,31 @@ void MainComponent::initTooltips() {
 }
 
 void MainComponent::initButtons() {
-    mPlayButton.addListener(this);
-    mStopButton.addListener(this);
-    mRecordButton.addListener(this);
-    mMetronomeButton.addListener(this);
-    mCountInButton.addListener(this);
-    mUndoButton.addListener(this);
-    mRedoButton.addListener(this);
-    mAddTrackButton.addListener(this);
-    mAddAudioTrackButton.addListener(this);
-    mImportButton.addListener(this);
-    mGenerateButton.addListener(this);
-    mExportButton.addListener(this);
-    mAudioSettingsButton.addListener(this);
-    mCalibrateButton.addListener(this);
-    mToggleControlsButton.addListener(this);
+    writeGlobalAppLog("initButtons", "entry");
+    try {
+        tagButtonStyles();
+        writeGlobalAppLog("initButtons", "tagButtonStyles done");
+        mPlayButton.addListener(this);
+        mStopButton.addListener(this);
+        mRecordButton.addListener(this);
+        mMetronomeButton.addListener(this);
+        mCountInButton.addListener(this);
+        mUndoButton.addListener(this);
+        mRedoButton.addListener(this);
+        mAddTrackButton.addListener(this);
+        mAddAudioTrackButton.addListener(this);
+        mImportButton.addListener(this);
+        mGenerateButton.addListener(this);
+        mExportButton.addListener(this);
+        mAudioSettingsButton.addListener(this);
+        mCalibrateButton.addListener(this);
+        mToggleControlsButton.addListener(this);
+        writeGlobalAppLog("initButtons", "base addListener done");
+    } catch (const std::exception& e) {
+        writeGlobalAppLog("initButtons", "EXCEPTIONAL ERROR: " + std::string(e.what()));
+    } catch (...) {
+        writeGlobalAppLog("initButtons", "UNKNOWN EXCEPTIONAL ERROR");
+    }
     
     // All chrome colours now come from the metal LookAndFeel (skin rule S2);
     // buttons only carry a style TAG saying which metal treatment they get.
@@ -649,40 +883,51 @@ juce::File MainComponent::getUiSettingsFile() {
 }
 
 void MainComponent::loadUiSettings() {
-    juce::File f = getUiSettingsFile();
-    mShowFinishButtonInToolbar = false; // Default off
-    if (!f.existsAsFile()) return; // First run defaults
-
-    juce::StringArray lines;
-    f.readLines(lines);
-
-    bool oldFormat = true;
-    for (const auto& line : lines) {
-        if (line.containsChar('=')) {
-            oldFormat = false;
-            break;
+    writeGlobalAppLog("loadUiSettings", "entry");
+    try {
+        juce::File f = getUiSettingsFile();
+        mShowFinishButtonInToolbar = false; // Default off
+        if (!f.existsAsFile()) {
+            writeGlobalAppLog("loadUiSettings", "no file exit");
+            return;
         }
-    }
 
-    if (oldFormat) {
-        juce::String name = f.loadFileAsString().trim();
-        if (auto id = finishIdFromName(name)) {
-            mMetalLnf.setFinish(*id);
-        }
-        saveUiSettings();
-    } else {
+        juce::StringArray lines;
+        f.readLines(lines);
+
+        bool oldFormat = true;
         for (const auto& line : lines) {
-            auto key = line.upToFirstOccurrenceOf("=", false, false).trim();
-            auto value = line.fromFirstOccurrenceOf("=", false, false).trim();
-            if (key == "finish") {
-                if (auto id = finishIdFromName(value)) {
-                    mMetalLnf.setFinish(*id);
-                }
-            } else if (key == "show_finish_button") {
-                mShowFinishButtonInToolbar = (value == "1");
+            if (line.containsChar('=')) {
+                oldFormat = false;
+                break;
             }
         }
+
+        if (oldFormat) {
+            juce::String name = f.loadFileAsString().trim();
+            if (auto id = finishIdFromName(name)) {
+                mMetalLnf.setFinish(*id);
+            }
+            saveUiSettings();
+        } else {
+            for (const auto& line : lines) {
+                auto key = line.upToFirstOccurrenceOf("=", false, false).trim();
+                auto value = line.fromFirstOccurrenceOf("=", false, false).trim();
+                if (key == "finish") {
+                    if (auto id = finishIdFromName(value)) {
+                        mMetalLnf.setFinish(*id);
+                    }
+                } else if (key == "show_finish_button") {
+                    mShowFinishButtonInToolbar = (value == "1");
+                }
+            }
+        }
+    } catch (const std::exception& e) {
+        writeGlobalAppLog("loadUiSettings", "EXCEPTIONAL ERROR: " + std::string(e.what()));
+    } catch (...) {
+        writeGlobalAppLog("loadUiSettings", "UNKNOWN EXCEPTIONAL ERROR");
     }
+    writeGlobalAppLog("loadUiSettings", "exit");
 }
 
 void MainComponent::saveUiSettings() {
@@ -747,20 +992,20 @@ void MainComponent::updateStatusBarFromDevices() {
     if (mFlashMessageTicks > 0) {
         mFlashMessageTicks--;
         mStatusBar.setStatus(mFlashMessage, MetalStatusBar::Severity::Ok);
-        mStatusBar.setCpuLoad(mDeviceManager.getCpuUsage());
+        mStatusBar.setCpuLoad(mDeviceManager != nullptr ? mDeviceManager->getCpuUsage() : 0.0);
         return;
     }
 
     // A total failure to open any sound card outranks every other status: without
     // it nothing plays, nothing records, and reporting it as merely "no audio INPUT"
     // would send the user hunting for a microphone problem they do not have.
-    if (mAudioDeviceFailure.isNotEmpty() || mDeviceManager.getCurrentAudioDevice() == nullptr) {
+    if (mAudioDeviceFailure.isNotEmpty() || mDeviceManager == nullptr || mDeviceManager->getCurrentAudioDevice() == nullptr) {
         mStatusBar.setStatus(buildAudioFailureText(), MetalStatusBar::Severity::Error);
-        mStatusBar.setCpuLoad(mDeviceManager.getCpuUsage());
+        mStatusBar.setCpuLoad(mDeviceManager != nullptr ? mDeviceManager->getCpuUsage() : 0.0);
         return;
     }
 
-    auto* audioDevice = mDeviceManager.getCurrentAudioDevice();
+    auto* audioDevice = mDeviceManager->getCurrentAudioDevice();
     bool hasAudioInput = (audioDevice != nullptr &&
                           audioDevice->getActiveInputChannels().countNumberOfSetBits() > 0);
     juce::String midiStatus = buildMidiStatusText();
@@ -786,107 +1031,208 @@ void MainComponent::updateStatusBarFromDevices() {
         severity = MetalStatusBar::Severity::Ok;
     }
     mStatusBar.setStatus(text, severity);
-    mStatusBar.setCpuLoad(mDeviceManager.getCpuUsage());
+    mStatusBar.setCpuLoad(mDeviceManager != nullptr ? mDeviceManager->getCpuUsage() : 0.0);
 }
 
 void MainComponent::initSliders() {
+    auto logS = [](const std::string& step) {
+        writeGlobalAppLog("initSliders", step);
+    };
     setupLinearSlider(mTempoSlider, mTempoLabel, 20.0, 300.0, 120.0, juce::Colour(0xff00e5ff));
     mTempoSlider.setTooltip("Project tempo in Beats Per Minute");
+    addAndMakeVisible(mTempoSlider);
+    addAndMakeVisible(mTempoLabel);
     
-    mVolumeSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    mVolumeSlider.setRange(-60.0, 6.0, 0.1);
-    mVolumeSlider.setValue(0.0, juce::dontSendNotification);
-    mVolumeSlider.addListener(this);
-    mVolumeSlider.setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(0xff10b981));
-    mVolumeSlider.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff2d2f3f));
-    mVolumeSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff10b981));
-    mVolumeSlider.setDoubleClickReturnValue(true, 0.0);
-    mVolumeSlider.setPopupDisplayEnabled(true, false, this);
-    mVolumeSlider.setScrollWheelEnabled(true);
-    mVolumeSlider.setTooltip("Synth volume level (dB)");
-    addAndMakeVisible(mVolumeSlider);
-    addAndMakeVisible(mVolumeLabel);
+    logS("mVolumeSlider start");
+    try {
+        try { mVolumeSlider.setValue(0.0, juce::dontSendNotification); } catch (...) {}
+        logS("mVolumeSlider setValue done");
+        try { mVolumeSlider.setRange(-60.0, 6.0, 0.1); } catch (...) {}
+        logS("mVolumeSlider setRange done");
+        try { mVolumeSlider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag); } catch (...) {}
+        logS("mVolumeSlider setSliderStyle done");
+        try { mVolumeSlider.addListener(static_cast<juce::Slider::Listener*>(this)); } catch (...) {}
+        logS("mVolumeSlider addListener done");
+        try {
+            mVolumeSlider.setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(0xff10b981));
+            mVolumeSlider.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff2d2f3f));
+            mVolumeSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff10b981));
+        } catch (...) {}
+        logS("mVolumeSlider setColour done");
+        try { mVolumeSlider.setDoubleClickReturnValue(true, 0.0); } catch (...) {}
+        logS("mVolumeSlider setDoubleClickReturnValue done");
+        try { mVolumeSlider.setTooltip("Synth volume level (dB)"); } catch (...) {}
+        logS("mVolumeSlider setTooltip done");
+        try { addAndMakeVisible(mVolumeSlider); } catch (...) {}
+        logS("mVolumeSlider addAndMakeVisible done");
+        try { addAndMakeVisible(mVolumeLabel); } catch (...) {}
+        logS("mVolumeLabel addAndMakeVisible done");
+    } catch (const std::exception& e) {
+        logS("EXCEPTIONAL ERROR in mVolumeSlider: " + std::string(e.what()));
+    } catch (...) {
+        logS("UNKNOWN EXCEPTIONAL ERROR in mVolumeSlider");
+    }
     
-    setupLinearSlider(mManualLatencySlider, mManualLatencyLabel, -200.0, 200.0, 0.0, juce::Colour(0xff00e5ff));
-    mManualLatencySlider.setTooltip("Manual latency compensation (ms)");
+    logS("mManualLatencySlider");
+    try {
+        setupLinearSlider(mManualLatencySlider, mManualLatencyLabel, -200.0, 200.0, 0.0, juce::Colour(0xff00e5ff));
+        try { mManualLatencySlider.setTooltip("Manual latency compensation (ms)"); } catch (...) {}
+        try { addAndMakeVisible(mManualLatencySlider); } catch (...) {}
+        try { addAndMakeVisible(mManualLatencyLabel); } catch (...) {}
+        logS("mManualLatencySlider done");
+    } catch (...) { logS("EXCEPTIONAL ERROR in mManualLatencySlider"); }
     
-    mMasterVolumeSlider.setSliderStyle(juce::Slider::LinearVertical);
-    mMasterVolumeSlider.setRange(-60.0, 6.0, 0.1);
-    mMasterVolumeSlider.setValue(0.0, juce::dontSendNotification);
-    mMasterVolumeSlider.addListener(this);
-    mMasterVolumeSlider.setDoubleClickReturnValue(true, 0.0);
-    mMasterVolumeSlider.setPopupDisplayEnabled(true, false, this);
-    mMasterVolumeSlider.setScrollWheelEnabled(true);
-    mMasterVolumeSlider.setTooltip("Master output volume (dB)");
-    addAndMakeVisible(mMasterVolumeSlider);
-    addAndMakeVisible(mMasterVolumeLabel);
+    logS("mMasterVolumeSlider");
+    try {
+        try { mMasterVolumeSlider.setValue(0.0, juce::dontSendNotification); } catch (...) {}
+        try { mMasterVolumeSlider.setRange(-60.0, 6.0, 0.1); } catch (...) {}
+        try { mMasterVolumeSlider.setSliderStyle(juce::Slider::LinearVertical); } catch (...) {}
+        try { mMasterVolumeSlider.addListener(this); } catch (...) {}
+        try { mMasterVolumeSlider.setDoubleClickReturnValue(true, 0.0); } catch (...) {}
+        try { mMasterVolumeSlider.setTooltip("Master output volume (dB)"); } catch (...) {}
+        logS("mMasterVolumeSlider done");
+    } catch (...) { logS("EXCEPTIONAL ERROR in mMasterVolumeSlider"); }
+
+    logS("mMasterMuteButton");
+    try {
+        mMasterMuteButton.setClickingTogglesState(true);
+        mMasterMuteButton.addListener(static_cast<juce::Button::Listener*>(this));
+        mMasterMuteButton.setTooltip("Mute Master Output");
+        mMasterMuteButton.getProperties().set("metalStyle", "danger");
+        logS("mMasterMuteButton done");
+    } catch (...) { logS("EXCEPTIONAL ERROR in mMasterMuteButton"); }
+
+    logS("mMasterDimButton");
+    try {
+        mMasterDimButton.getProperties().set("metalStyle", "amber");
+        logS("mMasterDimButton metalStyle set");
+        mMasterDimButton.setClickingTogglesState(true);
+        logS("mMasterDimButton toggles set");
+        mMasterDimButton.setTooltip("Dim Master Output (-20 dB)");
+        logS("mMasterDimButton tooltip set");
+        mMasterDimButton.addListener(static_cast<juce::Button::Listener*>(this));
+        logS("mMasterDimButton done");
+    } catch (const std::exception& e) { logS("EXCEPTIONAL ERROR in mMasterDimButton: " + std::string(e.what())); }
+    catch (...) { logS("UNKNOWN EXCEPTIONAL ERROR in mMasterDimButton"); }
+
+    logS("mMasterOutputCombo setup");
+    try {
+        mMasterOutputCombo.addItem("Out 1/2", 1);
+        mMasterOutputCombo.addItem("Out 3/4", 2);
+        mMasterOutputCombo.setSelectedId(1, juce::dontSendNotification);
+        mMasterOutputCombo.addListener(static_cast<juce::ComboBox::Listener*>(this));
+        mMasterOutputCombo.setTooltip("Select Master Hardware Output Channel Pair");
+        logS("mMasterOutputCombo done");
+    } catch (...) { logS("EXCEPTIONAL ERROR in mMasterOutputCombo"); }
+    logS("initSliders finished");
 }
 
 void MainComponent::initSynthSliders() {
-    mWaveShapeCombo.addItem("Sine", 1);
-    mWaveShapeCombo.addItem("Square", 2);
-    mWaveShapeCombo.addItem("Triangle", 3);
-    mWaveShapeCombo.addItem("Sawtooth", 4);
-    mWaveShapeCombo.setSelectedId(1, juce::dontSendNotification);
-    mWaveShapeCombo.addListener(this);
-    addAndMakeVisible(mWaveShapeCombo);
-    addAndMakeVisible(mWaveShapeLabel);
+    writeGlobalAppLog("initSynthSliders", "entry");
+    try {
+        mWaveShapeCombo.setLookAndFeel(&mMetalLnf);
+        mWaveShapeCombo.addItem("Sine", 1);
+        mWaveShapeCombo.addItem("Square", 2);
+        mWaveShapeCombo.addItem("Triangle", 3);
+        mWaveShapeCombo.addItem("Sawtooth", 4);
+        writeGlobalAppLog("initSynthSliders", "mWaveShapeCombo addItems done");
+    } catch (const std::exception& e) {
+        writeGlobalAppLog("initSynthSliders", "EXCEPTIONAL ERROR in addItems: " + std::string(e.what()));
+    } catch (...) {
+        writeGlobalAppLog("initSynthSliders", "UNKNOWN EXCEPTIONAL ERROR in addItems");
+    }
+
+    try {
+        mWaveShapeCombo.setSelectedId(1, juce::dontSendNotification);
+        writeGlobalAppLog("initSynthSliders", "setSelectedId done");
+    } catch (const std::exception& e) {
+        writeGlobalAppLog("initSynthSliders", "EXCEPTIONAL ERROR in setSelectedId: " + std::string(e.what()));
+    } catch (...) {
+        writeGlobalAppLog("initSynthSliders", "UNKNOWN EXCEPTIONAL ERROR in setSelectedId");
+    }
+
+    try {
+        mWaveShapeCombo.addListener(this);
+        writeGlobalAppLog("initSynthSliders", "mWaveShapeCombo addListener done");
+    } catch (...) {
+        writeGlobalAppLog("initSynthSliders", "EXCEPTIONAL ERROR in addListener");
+    }
 
     juce::Colour purple(0xffd946ef);
+    writeGlobalAppLog("initSynthSliders", "mAttackSlider setup start");
     setupLinearSlider(mAttackSlider, mAttackLabel, 0.01, 2.0, 0.1, purple);
-    mAttackSlider.setTooltip("Attack Time (0.01s - 2.0s)");
+    try { mAttackSlider.setTooltip("Attack Time (0.01s - 2.0s)"); } catch (...) {}
+    writeGlobalAppLog("initSynthSliders", "mDecaySlider setup start");
     setupLinearSlider(mDecaySlider, mDecayLabel, 0.01, 2.0, 0.1, purple);
-    mDecaySlider.setTooltip("Decay Time (0.01s - 2.0s)");
+    try { mDecaySlider.setTooltip("Decay Time (0.01s - 2.0s)"); } catch (...) {}
+    writeGlobalAppLog("initSynthSliders", "mSustainSlider setup start");
     setupLinearSlider(mSustainSlider, mSustainLabel, 0.0, 1.0, 0.8, purple);
-    mSustainSlider.setTooltip("Sustain Level (0.0 - 1.0)");
+    try { mSustainSlider.setTooltip("Sustain Level (0.0 - 1.0)"); } catch (...) {}
+    writeGlobalAppLog("initSynthSliders", "mReleaseSlider setup start");
     setupLinearSlider(mReleaseSlider, mReleaseLabel, 0.01, 3.0, 0.3, purple);
-    mReleaseSlider.setTooltip("Release Time (0.01s - 3.0s)");
+    try { mReleaseSlider.setTooltip("Release Time (0.01s - 3.0s)"); } catch (...) {}
+    writeGlobalAppLog("initSynthSliders", "initSynthSliders finished successfully");
 }
 
 void MainComponent::setupLinearSlider(juce::Slider& s, juce::Label& l, double min, double max, double defVal, juce::Colour color) {
-    s.setSliderStyle(juce::Slider::LinearBar);
-    s.setRange(min, max, 0.01);
-    s.setValue(defVal, juce::dontSendNotification);
-    s.addListener(this);
-    s.setColour(juce::Slider::trackColourId, color.withAlpha(0.2f));
-    s.setColour(juce::Slider::thumbColourId, color);
-    s.setDoubleClickReturnValue(true, defVal);
-    s.setPopupDisplayEnabled(true, false, this);
-    s.setScrollWheelEnabled(true);
-    addAndMakeVisible(s);
-    addAndMakeVisible(l);
+    writeGlobalAppLog("setupLinearSlider", "entry");
+    try {
+        s.setValue(defVal, juce::dontSendNotification);
+        writeGlobalAppLog("setupLinearSlider", "setValue done");
+        s.setRange(min, max, 0.01);
+        writeGlobalAppLog("setupLinearSlider", "setRange done");
+        s.setSliderStyle(juce::Slider::LinearBar);
+        writeGlobalAppLog("setupLinearSlider", "setSliderStyle done");
+        s.setColour(juce::Slider::trackColourId, color.withAlpha(0.2f));
+        s.setColour(juce::Slider::thumbColourId, color);
+        writeGlobalAppLog("setupLinearSlider", "setColour done");
+        try { s.setDoubleClickReturnValue(true, defVal); } catch (...) {}
+        writeGlobalAppLog("setupLinearSlider", "setDoubleClickReturnValue done");
+        try { s.addListener(static_cast<juce::Slider::Listener*>(this)); } catch (...) {}
+        writeGlobalAppLog("setupLinearSlider", "addListener done");
+    } catch (const std::exception& e) {
+        writeGlobalAppLog("setupLinearSlider", "EXCEPTIONAL ERROR: " + std::string(e.what()));
+    } catch (...) {
+        writeGlobalAppLog("setupLinearSlider", "UNKNOWN EXCEPTIONAL ERROR");
+    }
 }
 
 void MainComponent::resized() {
-    auto area = getLocalBounds();
-    mStatusBar.setBounds(area.removeFromBottom(26)); // README status bar: 26px
-    if (mKeyboardComponent && mKeyboardComponent->isVisible()) {
-        mKeyboardComponent->setBounds(area.removeFromBottom(96));
+    try {
+        auto area = getLocalBounds();
+        mStatusBar.setBounds(area.removeFromBottom(26)); // README status bar: 26px
+        if (mKeyboardComponent && mKeyboardComponent->isVisible()) {
+            mKeyboardComponent->setBounds(area.removeFromBottom(96));
+        }
+        
+        mMenuBar.setBounds(area.removeFromTop(static_cast<int>(getMenuBarHeight())));
+        
+        // 1. Update toolbar layout mapping parent-child relationships first
+        updateToolbarLayout();
+        
+        // 2. Position right drawer if visible
+        if (mDrawer.isVisible()) {
+            mDrawer.setBounds(area.removeFromRight(210));
+        }
+        
+        int topBarHeight = static_cast<int>(toolbarRowHeight());
+        auto topBarArea = area.removeFromTop(topBarHeight).reduced(5);
+        layoutToolbar(topBarArea);
+        
+        if (mPianoRollEditor && mPianoRollEditor->isVisible()) {
+            mPianoRollEditor->setBounds(area);
+            return;
+        }
+        if (mScoreView && mScoreView->isVisible()) {
+            mScoreView->setBounds(area);
+            return;
+        }
+        layoutWidgets();
+    } catch (const std::exception& e) {
+        writeGlobalAppLog("resized", "EXCEPTIONAL ERROR: " + std::string(e.what()));
+    } catch (...) {
+        writeGlobalAppLog("resized", "UNKNOWN EXCEPTIONAL ERROR");
     }
-    
-    mMenuBar.setBounds(area.removeFromTop(static_cast<int>(getMenuBarHeight())));
-    
-    // 1. Update toolbar layout mapping parent-child relationships first
-    updateToolbarLayout();
-    
-    // 2. Position right drawer if visible
-    if (mDrawer.isVisible()) {
-        mDrawer.setBounds(area.removeFromRight(210));
-    }
-    
-    int topBarHeight = static_cast<int>(toolbarRowHeight());
-    auto topBarArea = area.removeFromTop(topBarHeight).reduced(5);
-    layoutToolbar(topBarArea);
-    
-    if (mPianoRollEditor && mPianoRollEditor->isVisible()) {
-        mPianoRollEditor->setBounds(area);
-        return;
-    }
-    if (mScoreView && mScoreView->isVisible()) {
-        mScoreView->setBounds(area);
-        return;
-    }
-    layoutWidgets();
 }
 
 int MainComponent::getFullTierWidth() const {
@@ -1354,37 +1700,34 @@ void MainComponent::layoutCenter(juce::Rectangle<int> r) {
 void MainComponent::layoutMixerPanelPerTrack() {
     if (!mMixerPanel) return;
     juce::Slider* pan = nullptr;
-    juce::ComboBox* insert = nullptr;
+    InsertSlotListComponent* insertList = nullptr;
     juce::ComboBox* input = nullptr;
     for (auto& ctrl : mTrackMixerControls) {
         bool selected = (ctrl.trackId == mActiveTrackId);
-        // Tile owns these three now: never show them in the mixer panel.
         if (ctrl.volumeSlider) ctrl.volumeSlider->setVisible(false);
         if (ctrl.muteButton) ctrl.muteButton->setVisible(false);
         if (ctrl.soloButton) ctrl.soloButton->setVisible(false);
         if (ctrl.armButton) ctrl.armButton->setVisible(false);
         if (selected) {
             pan = ctrl.panSlider.get();
-            insert = ctrl.insertCombo.get();
+            insertList = ctrl.insertList.get();
             input = ctrl.inputCombo.get();
         } else {
             if (ctrl.panSlider) ctrl.panSlider->setVisible(false);
-            if (ctrl.insertCombo) ctrl.insertCombo->setVisible(false);
+            if (ctrl.insertList) ctrl.insertList->setVisible(false);
             if (ctrl.inputCombo) ctrl.inputCombo->setVisible(false);
         }
     }
-    // Reparent the selection's routing controls into the panel (addAndMakeVisible
-    // moves the parent) so they render on the metal and stay reachable (G2).
     if (pan) mMixerPanel->addAndMakeVisible(*pan);
-    if (insert) mMixerPanel->addAndMakeVisible(*insert);
+    if (insertList) mMixerPanel->addAndMakeVisible(*insertList);
     if (input) mMixerPanel->addAndMakeVisible(*input);
-    mMixerPanel->setPerTrackControls(pan, insert, input);
+    mMixerPanel->setPerTrackControls(pan, insertList, input);
 }
 
 void MainComponent::mouseDoubleClick(const juce::MouseEvent& event) {
     auto pos = event.position;
     if (mAutomationMode) {
-        std::string activeParamId = mAutomationParamCombo.getSelectedId() == 2 ? "pan" : "volume";
+        std::string activeParamId = getActiveAutomationParamId();
         // 1. Check if double-click hit an existing automation point (within 8 pixels)
         for (size_t i = 0; i < mProject.tracks.size(); ++i) {
             auto& track = mProject.tracks[i];
@@ -1483,14 +1826,23 @@ void MainComponent::paint(juce::Graphics& g) {
     // sidebar buttons under the taller metal toolbar, and the tracks are
     // visible directly — the design has no such label.)
     
-    // Draw tracks
-    for (int i = 0; i < static_cast<int>(mProject.tracks.size()); ++i) {
-        drawTrack(g, i, mProject.tracks[static_cast<size_t>(i)]);
+    // Draw tracks (clipped to arrange lane below top bar and ruler)
+    {
+        juce::Graphics::ScopedSaveState save(g);
+        int arrangeTop = topBarHeight + 30; // 30px ruler height
+        int arrangeHeight = std::max(0, getHeight() - arrangeTop);
+        int arrangeLeft = static_cast<int>(arrangeLeftX());
+        int arrangeWidth = std::max(0, static_cast<int>(arrangeRightX() - arrangeLeftX()));
+        g.reduceClipRegion(arrangeLeft, arrangeTop, arrangeWidth, arrangeHeight);
+
+        for (int i = 0; i < static_cast<int>(mProject.tracks.size()); ++i) {
+            drawTrack(g, i, mProject.tracks[static_cast<size_t>(i)]);
+        }
     }
 
     if (mProject.tracks.empty()) {
         g.setColour(juce::Colour(0xff94a3b8));
-        g.setFont(juce::FontOptions(15.0f, juce::Font::italic));
+        g.setFont(juce::Font(15.0f, juce::Font::italic));
         juce::Rectangle<int> arrangeArea(
             static_cast<int>(arrangeLeftX()),
             topBarHeight + 30,
@@ -1530,25 +1882,25 @@ void HelpContentComponent::paint(juce::Graphics& g) {
     rightColumn.setWidth(bounds.getWidth() / 2 - 15);
 
     g.setColour(juce::Colours::white);
-    g.setFont(juce::FontOptions(15.0f, juce::Font::bold));
+    g.setFont(juce::Font(15.0f, juce::Font::bold));
     g.drawText("Keyboard Shortcuts", leftColumn.removeFromTop(30).reduced(16, 0), juce::Justification::centredLeft);
     drawShortcutRows(g, leftColumn);
 
     g.setColour(juce::Colours::white);
-    g.setFont(juce::FontOptions(15.0f, juce::Font::bold));
+    g.setFont(juce::Font(15.0f, juce::Font::bold));
     g.drawText("Panels & Where Things Are", rightColumn.removeFromTop(30).reduced(16, 0), juce::Justification::centredLeft);
     drawPanelsHelp(g, rightColumn);
 }
 
 void HelpContentComponent::drawPanelsHelp(juce::Graphics& g, juce::Rectangle<int> area) {
-    g.setFont(juce::FontOptions(12.0f));
+    g.setFont(juce::Font(12.0f));
     auto drawHelpSection = [&](const juce::String& title, const juce::String& desc) {
         auto row = area.removeFromTop(45).reduced(16, 0);
         g.setColour(juce::Colour(0xff00e5ff));
-        g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+        g.setFont(juce::Font(11.0f, juce::Font::bold));
         g.drawText(title, row.removeFromTop(16), juce::Justification::centredLeft);
         g.setColour(juce::Colours::white);
-        g.setFont(juce::FontOptions(11.0f));
+        g.setFont(juce::Font(11.0f));
         g.drawText(desc, row, juce::Justification::centredLeft);
     };
 
@@ -1562,7 +1914,7 @@ void HelpContentComponent::drawPanelsHelp(juce::Graphics& g, juce::Rectangle<int
 }
 
 void HelpContentComponent::drawShortcutRows(juce::Graphics& g, juce::Rectangle<int> area) {
-    g.setFont(juce::FontOptions(13.0f));
+    g.setFont(juce::Font(13.0f));
     int rowH = 20;
     for (const auto& [keys, desc] : keyboardShortcutList()) {
         auto row = area.removeFromTop(rowH).reduced(16, 0);
@@ -1577,6 +1929,7 @@ std::vector<std::pair<std::string, std::string>> HelpContentComponent::keyboardS
     return {
         {"Space", "Play / Stop"},
         {"R", "Toggle Record"},
+        {"C", "Toggle cycle / loop region"},
         {"Enter / Backspace", "Return playhead to start"},
         {"Delete", "Delete selected region / track"},
         {"M / S", "Toggle track mute / solo"},
@@ -1873,7 +2226,7 @@ void MainComponent::drawTrack(juce::Graphics& g, int index, const Track& track) 
                 }
                 
                 g.setColour(juce::Colours::black.withAlpha(mAutomationMode ? 0.3f : 1.0f));
-                g.setFont(juce::FontOptions(11.0f));
+                g.setFont(juce::Font(11.0f));
                 juce::File rFile(r.fileReference);
                 juce::String nameText = r.name.empty() ? (r.type == RegionType::Audio ? rFile.getFileName() : juce::String("MIDI Region")) : juce::String(r.name);
                 if (r.type == RegionType::Midi) {
@@ -1882,9 +2235,31 @@ void MainComponent::drawTrack(juce::Graphics& g, int index, const Track& track) 
                         nameText += " [" + juce::String(progression) + "]";
                     }
                 }
-                g.drawText(nameText, rect.reduced(3.0f), juce::Justification::centredLeft, true);
+                
+                // Milestone F2: Stale Badge Rendering
+                if (r.type == RegionType::Audio && r.isGenerated) {
+                    uint64_t curUndoVer = mUndoStack.getVersion();
+                    auto cacheIt = mStalenessCache.find(r.id);
+                    if (cacheIt == mStalenessCache.end() || cacheIt->second.undoVersion != curUndoVer) {
+                        state::StalenessResult res = state::evaluateStaleness(mProject, r);
+                        mStalenessCache[r.id] = StalenessCacheEntry{ curUndoVer, res };
+                    }
+                    const auto& stRes = mStalenessCache[r.id].result;
+                    if (stRes.isStale) {
+                        float badgeX = rect.getRight() - 18.0f;
+                        float badgeY = rect.getY() + 3.0f;
+                        juce::Rectangle<float> badgeRect(badgeX, badgeY, 14.0f, 14.0f);
+                        g.setColour(juce::Colour(0xfff59e0b)); // Amber badge background
+                        g.fillEllipse(badgeRect);
+                        g.setColour(juce::Colours::black);
+                        g.setFont(juce::Font(10.0f, juce::Font::bold));
+                        g.drawText("!", badgeRect, juce::Justification::centred, false);
+                    }
+                }
 
-                if (r.type == RegionType::Audio && !mAutomationMode) {
+                g.drawText(nameText, rect.reduced(3.0f).withTrimmedRight(r.isGenerated ? 20.0f : 0.0f), juce::Justification::centredLeft, true);
+
+                if (!mAutomationMode) {
                     drawAudioRegionEditHandles(g, r, rx, rw, yPos, track.rowHeight);
                 }
             }
@@ -1892,7 +2267,7 @@ void MainComponent::drawTrack(juce::Graphics& g, int index, const Track& track) 
     }
 
     if (mAutomationMode) {
-        std::string activeParamId = mAutomationParamCombo.getSelectedId() == 2 ? "pan" : "volume";
+        std::string activeParamId = getActiveAutomationParamId();
         const AutomationLane* activeLane = nullptr;
         for (const auto& lane : track.automationLanes) {
             if (lane.parameterId == activeParamId) {
@@ -1983,7 +2358,7 @@ void MainComponent::drawTrack(juce::Graphics& g, int index, const Track& track) 
                             g.setColour(juce::Colours::black.withAlpha(0.8f));
                             g.fillRect(px + 8.0f, py - 10.0f, 60.0f, 16.0f);
                             g.setColour(juce::Colours::white);
-                            g.setFont(juce::FontOptions(10.0f));
+                            g.setFont(juce::Font(10.0f));
                             g.drawText(valueStr, static_cast<int>(px + 10.0f), static_cast<int>(py - 10.0f), 56, 16, juce::Justification::centred);
                         }
                     }
@@ -2047,9 +2422,13 @@ void MainComponent::drawLoopHandle(juce::Graphics& g, const Region& r, float rx,
 void MainComponent::drawAudioRegionEditHandles(juce::Graphics& g, const Region& r, float rx, float rw, float yPos, float rowHeight) {
     float rectY = yPos + 4.0f;
     float rectBottom = rectY + rowHeight - 13.0f;
-    drawFadeWedges(g, r, rx, rw, rectY, rectBottom);
+    if (r.type == RegionType::Audio) {
+        drawFadeWedges(g, r, rx, rw, rectY, rectBottom);
+    }
     if (rw < 40.0f) return;
-    drawGainLine(g, r, rx, rw, rectY, rectBottom);
+    if (r.type == RegionType::Audio) {
+        drawGainLine(g, r, rx, rw, rectY, rectBottom);
+    }
     drawLoopHandle(g, r, rx, rw, rectY, rectBottom);
 }
 
@@ -2133,7 +2512,7 @@ std::map<std::string, std::vector<float>> MainComponent::collectGeometries() {
         }
 
         if (mAutomationMode) {
-            std::string activeParamId = mAutomationParamCombo.getSelectedId() == 2 ? "pan" : "volume";
+            std::string activeParamId = getActiveAutomationParamId();
             for (const auto& lane : track.automationLanes) {
                 if (lane.parameterId == activeParamId) {
                     for (const auto& pt : lane.points) {
@@ -2152,7 +2531,13 @@ std::map<std::string, std::vector<float>> MainComponent::collectGeometries() {
 }
 
 void MainComponent::buttonClicked(juce::Button* button) {
-    if (button == &mPlayButton) {
+    if (button == &mMasterMuteButton) {
+        bool nextMute = mMasterMuteButton.getToggleState();
+        mUndoStack.executeCommand(std::make_unique<SetMasterMuteCommand>(mEngine, nextMute), mProject);
+    } else if (button == &mMasterDimButton) {
+        bool nextDim = mMasterDimButton.getToggleState();
+        mUndoStack.executeCommand(std::make_unique<SetMasterDimCommand>(mEngine, nextDim), mProject);
+    } else if (button == &mPlayButton) {
         if (mLoopBrowserPanel != nullptr) {
             mLoopBrowserPanel->stopPreview();
         }
@@ -2490,7 +2875,15 @@ void MainComponent::triggerExportMusicXmlCommand() {
 
 void MainComponent::sliderValueChanged(juce::Slider* slider) {
     auto* track = findTrack(mProject, mActiveTrackId);
-    if (slider == &mVolumeSlider && track != nullptr) {
+    if (slider == &mMasterVolumeSlider) {
+        float val = static_cast<float>(slider->getValue());
+        if (mActiveDraggingSlider == slider) {
+            mProject.masterVolumeDb = val;
+            mEngine.setMasterVolumeDb(val);
+        } else {
+            mUndoStack.executeCommand(std::make_unique<SetMasterVolumeCommand>(mEngine, val), mProject);
+        }
+    } else if (slider == &mVolumeSlider && track != nullptr) {
         if (mActiveDraggingSlider == slider) {
             track->volumeDb = static_cast<float>(slider->getValue());
             syncEngineTracks(mProject, mEngine);
@@ -2530,7 +2923,12 @@ void MainComponent::sliderValueChanged(juce::Slider* slider) {
 }
 
 void MainComponent::comboBoxChanged(juce::ComboBox* comboBox) {
-    if (comboBox == &mWaveShapeCombo) {
+    if (comboBox == &mMasterOutputCombo) {
+        int pairIdx = mMasterOutputCombo.getSelectedId() - 1;
+        if (pairIdx >= 0) {
+            mUndoStack.executeCommand(std::make_unique<SetMasterOutputPairCommand>(mEngine, pairIdx), mProject);
+        }
+    } else if (comboBox == &mWaveShapeCombo) {
         auto* track = findTrack(mProject, mActiveTrackId);
         if (track != nullptr && track->type == TrackType::Midi) {
             int newShape = mWaveShapeCombo.getSelectedId() - 1;
@@ -2661,6 +3059,10 @@ void MainComponent::timerCallback() {
     mLoopBrowserButton.setToggleState(mLoopBrowserVisible, juce::dontSendNotification);
     mMixerToggleButton.setToggleState(mMixerVisible, juce::dontSendNotification);
 
+    if (mMixerPanel && mMixerPanel->isVisible()) {
+        mMixerPanel->updateMasterMeter(mEngine.getMasterOutputPeakL(), mEngine.getMasterOutputPeakR(), static_cast<int64_t>(juce::Time::getMillisecondCounterHiRes()));
+    }
+
     juce::StringArray armedNames;
     for (const auto& track : mProject.tracks) {
         if (track.isArmed) {
@@ -2722,6 +3124,34 @@ void MainComponent::timerCallback() {
         }
         mLastScanStatus = currentScanStatus;
         
+        // Plugin Window Reconciliation: whenever project state changes (undo version tick),
+        // close any window whose (trackId, pluginId) no longer resolves to an active instance.
+        uint64_t currentUndoVer = mUndoStack.getVersion();
+        if (currentUndoVer != mLastReconcileUndoVer) {
+            mLastReconcileUndoVer = currentUndoVer;
+            for (auto it = mPluginWindows.begin(); it != mPluginWindows.end(); ) {
+                std::string key = it->first;
+                auto colonPos = key.find(':');
+                if (colonPos != std::string::npos) {
+                    std::string trackId = key.substr(0, colonPos);
+                    std::string pluginId = key.substr(colonPos + 1);
+                    if (mEngine.getPluginInstance(trackId, pluginId) == nullptr) {
+                        if (it->second != nullptr) {
+                            if (auto* editor = dynamic_cast<juce::AudioProcessorEditor*>(it->second->getContentComponent())) {
+                                if (auto* proc = &editor->processor) {
+                                    proc->editorBeingDeleted(editor);
+                                }
+                            }
+                            it->second->clearContentComponent();
+                        }
+                        it = mPluginWindows.erase(it);
+                        continue;
+                    }
+                }
+                ++it;
+            }
+        }
+
         // Dirty-gating the rebuild and sync calls to prevent massive CPU churn (E12 / E13-UI)
         bool pluginFailedStatusChanged = false;
         for (const auto& track : mProject.tracks) {
@@ -2729,8 +3159,12 @@ void MainComponent::timerCallback() {
             if (mTrackPluginFailedCache[track.id] != currentlyFailed) {
                 mTrackPluginFailedCache[track.id] = currentlyFailed;
                 pluginFailedStatusChanged = true;
+                if (currentlyFailed) {
+                    closePluginEditorsForTrack(track.id);
+                }
             }
         }
+
         
         bool needsSync = tracksDirty || pluginFailedStatusChanged || mTrackHeaders.empty() || mTrackMixerControls.empty() || mForceMixerRebuild;
         if (needsSync) {
@@ -2747,6 +3181,31 @@ void MainComponent::timerCallback() {
     
     handleLatencyCalibrationCheck();
     
+    // Level Meters Timer Update (§2.1)
+    int64_t nowMs = juce::Time::getMillisecondCounter();
+    for (auto& header : mTrackHeaders) {
+        if (header != nullptr) {
+            int meterIdx = mEngine.getMeterIndexForTrack(header->trackId());
+            if (meterIdx >= 0) {
+                float peak = mEngine.getTrackInputPeak(meterIdx);
+                header->updateMeter(peak, nowMs);
+            }
+        }
+    }
+    if (mMixerPanel != nullptr) {
+        auto& console = mMixerPanel->console();
+        for (int i = 0; i < console.numStrips(); ++i) {
+            auto* strip = console.stripAt(i);
+            if (strip != nullptr) {
+                int meterIdx = mEngine.getMeterIndexForTrack(strip->trackId());
+                if (meterIdx >= 0) {
+                    float peak = mEngine.getTrackInputPeak(meterIdx);
+                    strip->updateMeter(peak, nowMs);
+                }
+            }
+        }
+    }
+
     if (mMidiFlashTicks > 0) {
         mMidiFlashTicks--;
     }
@@ -2802,6 +3261,17 @@ void MainComponent::timerCallback() {
     mShadowWriteTickCount++;
     if (mShadowWriteTickCount >= 6) {
         mShadowWriteTickCount = 0;
+        
+        auto now = std::chrono::steady_clock::now();
+        if (mLastAutosaveTime.time_since_epoch().count() == 0) {
+            mLastAutosaveTime = now;
+        } else {
+            auto elapsedSec = std::chrono::duration_cast<std::chrono::seconds>(now - mLastAutosaveTime).count();
+            if (elapsedSec >= kAutosaveIntervalSeconds) {
+                mLastAutosaveTime = now;
+                performAutosave();
+            }
+        }
         
         auto geometries = collectGeometries();
         
@@ -2925,6 +3395,11 @@ void MainComponent::processCalibrationFinished() {
 }
 
 void MainComponent::syncMixerUiToState() {
+    mMasterVolumeSlider.setValue(mProject.masterVolumeDb, juce::dontSendNotification);
+    mMasterMuteButton.setToggleState(mProject.masterMuted, juce::dontSendNotification);
+    mMasterDimButton.setToggleState(mProject.masterDimmed, juce::dontSendNotification);
+    mMasterOutputCombo.setSelectedId(mProject.masterOutputPair + 1, juce::dontSendNotification);
+
     for (auto& ctrl : mTrackMixerControls) {
         if (auto* track = findTrack(mProject, ctrl.trackId)) {
             if (ctrl.volumeSlider) ctrl.volumeSlider->setValue(track->volumeDb, juce::dontSendNotification);
@@ -2932,14 +3407,8 @@ void MainComponent::syncMixerUiToState() {
             if (ctrl.muteButton) ctrl.muteButton->setToggleState(track->isMuted, juce::dontSendNotification);
             if (ctrl.soloButton) ctrl.soloButton->setToggleState(track->isSoloed, juce::dontSendNotification);
             if (ctrl.armButton) ctrl.armButton->setToggleState(track->isArmed, juce::dontSendNotification);
-            if (ctrl.insertCombo) {
-                int fxId = 1;
-                if (!track->inserts.empty()) {
-                    if (track->inserts[0].type == EffectType::EQ) fxId = 2;
-                    else if (track->inserts[0].type == EffectType::Compressor) fxId = 3;
-                    else if (track->inserts[0].type == EffectType::Reverb) fxId = 4;
-                }
-                ctrl.insertCombo->setSelectedId(fxId, juce::dontSendNotification);
+            if (ctrl.insertList) {
+                ctrl.insertList->setInserts(track->inserts);
             }
         }
     }
@@ -2977,48 +3446,52 @@ void MainComponent::audioDeviceStopped() {
 }
 
 void MainComponent::updateMidiDevices() {
-    auto currentDevices = juce::MidiInput::getAvailableDevices();
-    
-    juce::Array<juce::MidiDeviceInfo> oldDevices;
-    {
-        const juce::ScopedLock sl (mMidiDeviceLock);
-        oldDevices = mActiveMidiDevices;
-    }
-    
-    // Remove callbacks for devices that are no longer available
-    for (auto& oldDev : oldDevices) {
-        bool stillAvailable = false;
-        for (auto& curDev : currentDevices) {
-            if (curDev.identifier == oldDev.identifier) {
-                stillAvailable = true;
-                break;
-            }
+    try {
+        auto currentDevices = juce::MidiInput::getAvailableDevices();
+        
+        juce::Array<juce::MidiDeviceInfo> oldDevices;
+        {
+            const juce::ScopedLock sl (mMidiDeviceLock);
+            oldDevices = mActiveMidiDevices;
         }
-        if (!stillAvailable) {
-            mDeviceManager.removeMidiInputDeviceCallback(oldDev.identifier, this);
-        }
-    }
-    
-    // Add callbacks for newly connected devices
-    for (auto& curDev : currentDevices) {
-        bool alreadyActive = false;
+        
+        // Remove callbacks for devices that are no longer available
         for (auto& oldDev : oldDevices) {
-            if (oldDev.identifier == curDev.identifier) {
-                alreadyActive = true;
-                break;
+            bool stillAvailable = false;
+            for (auto& curDev : currentDevices) {
+                if (curDev.identifier == oldDev.identifier) {
+                    stillAvailable = true;
+                    break;
+                }
+            }
+            if (!stillAvailable && mDeviceManager != nullptr) {
+                mDeviceManager->removeMidiInputDeviceCallback(oldDev.identifier, this);
             }
         }
-        if (!alreadyActive) {
-            mDeviceManager.setMidiInputDeviceEnabled(curDev.identifier, true);
-            mDeviceManager.addMidiInputDeviceCallback(curDev.identifier, this);
+        
+        // Add callbacks for newly connected devices
+        for (auto& curDev : currentDevices) {
+            bool alreadyActive = false;
+            for (auto& oldDev : oldDevices) {
+                if (oldDev.identifier == curDev.identifier) {
+                    alreadyActive = true;
+                    break;
+                }
+            }
+            if (!alreadyActive && mDeviceManager != nullptr) {
+                mDeviceManager->setMidiInputDeviceEnabled(curDev.identifier, true);
+                mDeviceManager->addMidiInputDeviceCallback(curDev.identifier, this);
+            }
         }
+        
+        {
+            const juce::ScopedLock sl (mMidiDeviceLock);
+            mActiveMidiDevices = currentDevices;
+        }
+        mForceMixerRebuild = true;
+    } catch (...) {
+        std::cerr << "[MainComp] updateMidiDevices exception intercepted safely." << std::endl;
     }
-    
-    {
-        const juce::ScopedLock sl (mMidiDeviceLock);
-        mActiveMidiDevices = currentDevices;
-    }
-    mForceMixerRebuild = true;
 }
 
 inline bool isCompatible(TrackType trackType, RegionType regionType) {
@@ -3086,6 +3559,11 @@ bool MainComponent::handleTransportShortcuts(int keyCode, const juce::KeyPress& 
     }
     if (keyCode == 'r' || keyCode == 'R') {
         toggleRecording();
+        repaint();
+        return true;
+    }
+    if ((keyCode == 'c' || keyCode == 'C') && !key.getModifiers().isCommandDown() && !key.getModifiers().isCtrlDown()) {
+        mUndoStack.executeCommand(std::make_unique<SetCycleEnabledCommand>(!mProject.loopActive, &mEngine), mProject);
         repaint();
         return true;
     }
@@ -3341,26 +3819,6 @@ void MainComponent::handleIncomingMidiMessage(juce::MidiInput* source, const juc
 }
 
 void MainComponent::mouseDown(const juce::MouseEvent& event) {
-    if (event.eventComponent != this) {
-        for (const auto& ctrl : mTrackMixerControls) {
-            if (event.eventComponent == ctrl.insertCombo.get() && event.mods.isPopupMenu()) {
-                juce::PopupMenu menu;
-                menu.addItem(1, "Remove VST Effect");
-                std::string trackId = ctrl.trackId;
-                menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(ctrl.insertCombo.get()), [this, trackId](int result) {
-                    if (result == 1) {
-                        for (auto& c : mTrackMixerControls) {
-                            if (c.trackId == trackId) {
-                                c.insertCombo->setSelectedId(1, juce::sendNotification);
-                                break;
-                            }
-                        }
-                    }
-                });
-                return;
-            }
-        }
-    }
     grabKeyboardFocus();
     auto pos = event.position;
 
@@ -3401,6 +3859,30 @@ void MainComponent::mouseDown(const juce::MouseEvent& event) {
     if (pos.y >= topBarHeight && pos.y <= topBarHeight + 30.0f && pos.x >= arrangeLeftX()) {
         double beat = getBeatForX(pos.x);
         if (beat >= 0.0) {
+            float startX = mTimelineTransform.getXForBeat(mProject.loopStart);
+            float endX = mTimelineTransform.getXForBeat(mProject.loopEnd);
+            const float handleEdgeMargin = 6.0f;
+
+            mCycleDragStartBeat = mProject.loopStart;
+            mCycleDragEndBeat = mProject.loopEnd;
+
+            if (mProject.loopEnd > mProject.loopStart && pos.x >= startX - handleEdgeMargin && pos.x <= endX + handleEdgeMargin) {
+                if (std::abs(pos.x - startX) <= handleEdgeMargin) {
+                    mIsDraggingCycleStart = true;
+                } else if (std::abs(pos.x - endX) <= handleEdgeMargin) {
+                    mIsDraggingCycleEnd = true;
+                } else {
+                    // Click inside existing cycle region: drag middle to move, or click to toggle enable/disable
+                    mIsDraggingCycleMove = true;
+                    mCycleDragOffsetBeats = beat - mProject.loopStart;
+                }
+            } else {
+                // Drag on empty ruler: create/set new cycle region
+                mIsSettingCycleRegion = true;
+                mCycleDragStartBeat = snapBeat(beat);
+                mCycleDragEndBeat = mCycleDragStartBeat;
+            }
+
             mIsScrubbingRuler = true;
             mUndoStack.executeDirect(std::make_unique<TransportSeekCommand>(mEngine, beat), mProject);
             repaint();
@@ -3425,7 +3907,7 @@ void MainComponent::mouseDown(const juce::MouseEvent& event) {
     // they are deleted rather than re-pointed.
 
     if (mAutomationMode) {
-        std::string activeParamId = mAutomationParamCombo.getSelectedId() == 2 ? "pan" : "volume";
+        std::string activeParamId = getActiveAutomationParamId();
         // 1. Check if click hit an automation point
         for (size_t i = 0; i < mProject.tracks.size(); ++i) {
             auto& track = mProject.tracks[i];
@@ -3537,8 +4019,9 @@ void MainComponent::handleRecordNoteOff(int pitch, int sourceDeviceIndex) {
 }
 
 void MainComponent::showAudioSettings() {
+    if (mDeviceManager == nullptr) return;
     auto* selector = new juce::AudioDeviceSelectorComponent(
-        mDeviceManager, 
+        *mDeviceManager, 
         0, 256, // min/max inputs
         0, 256, // min/max outputs
         true, true, // midi options
@@ -3572,7 +4055,6 @@ void MainComponent::createVolumePanSliders(TrackMixerControls& ctrl, const Track
     ctrl.volumeSlider->setValue(track.volumeDb, juce::dontSendNotification);
     ctrl.volumeSlider->addListener(this);
     ctrl.volumeSlider->setDoubleClickReturnValue(true, 0.0);
-    ctrl.volumeSlider->setPopupDisplayEnabled(true, false, this);
     ctrl.volumeSlider->setScrollWheelEnabled(true);
     ctrl.volumeSlider->setTooltip("Track volume (dB)");
     addAndMakeVisible(*ctrl.volumeSlider);
@@ -3583,7 +4065,6 @@ void MainComponent::createVolumePanSliders(TrackMixerControls& ctrl, const Track
     ctrl.panSlider->setValue(track.pan, juce::dontSendNotification);
     ctrl.panSlider->addListener(this);
     ctrl.panSlider->setDoubleClickReturnValue(true, 0.0);
-    ctrl.panSlider->setPopupDisplayEnabled(true, false, this);
     ctrl.panSlider->setScrollWheelEnabled(true);
     ctrl.panSlider->setTooltip("Track pan");
     addAndMakeVisible(*ctrl.panSlider);
@@ -3614,16 +4095,113 @@ void MainComponent::createMuteSoloArmButtons(TrackMixerControls& ctrl, const Tra
     addAndMakeVisible(*ctrl.armButton);
 }
 
-void MainComponent::createInsertCombo(TrackMixerControls& ctrl) {
-    ctrl.insertCombo = std::make_unique<juce::ComboBox>();
-    ctrl.insertCombo->addItem("No Fx", 1);
-    ctrl.insertCombo->addItem("+ EQ", 2);
-    ctrl.insertCombo->addItem("+ Comp", 3);
-    ctrl.insertCombo->addItem("+ Reverb", 4);
-    ctrl.insertCombo->setSelectedId(1, juce::dontSendNotification);
-    ctrl.insertCombo->addListener(this);
-    ctrl.insertCombo->addMouseListener(this, false);
-    addAndMakeVisible(*ctrl.insertCombo);
+void MainComponent::createInsertList(TrackMixerControls& ctrl, const Track& track) {
+    ctrl.insertList = std::make_unique<InsertSlotListComponent>();
+    ctrl.insertList->setInserts(track.inserts);
+
+    std::string trackId = track.id;
+
+    ctrl.insertList->onBypassToggled = [this, trackId](int slotIdx, bool nextBypass) {
+        auto* t = findTrack(mProject, trackId);
+        if (t != nullptr && slotIdx >= 0 && slotIdx < static_cast<int>(t->inserts.size())) {
+            std::string fxId = t->inserts[static_cast<size_t>(slotIdx)].id;
+            mUndoStack.executeCommand(std::make_unique<SetInsertEffectParameterCommand>(
+                mEngine, trackId, fxId, "bypassed", nextBypass ? 1.0f : 0.0f
+            ), mProject);
+            syncMixerUiToState();
+        }
+    };
+
+    ctrl.insertList->onRemoveClicked = [this, trackId](int slotIdx) {
+        auto* t = findTrack(mProject, trackId);
+        if (t != nullptr && slotIdx >= 0 && slotIdx < static_cast<int>(t->inserts.size())) {
+            std::string fxId = t->inserts[static_cast<size_t>(slotIdx)].id;
+            closePluginEditor(trackId, fxId);
+            mUndoStack.executeCommand(std::make_unique<RemoveInsertEffectCommand>(
+                mEngine, trackId, fxId
+            ), mProject);
+            syncMixerUiToState();
+        }
+    };
+
+    ctrl.insertList->onSlotClicked = [this, trackId](int slotIdx) {
+        auto* t = findTrack(mProject, trackId);
+        if (t != nullptr && slotIdx >= 0 && slotIdx < static_cast<int>(t->inserts.size())) {
+            const auto& fx = t->inserts[static_cast<size_t>(slotIdx)];
+            if (fx.type == EffectType::VstPlugin) {
+                openPluginEditor(trackId, fx.id);
+            } else {
+                openBuiltInInsertEditor(trackId, fx.id);
+            }
+        }
+    };
+
+
+    ctrl.insertList->onAddClicked = [this, trackId](juce::Component* target) {
+        showInsertPickerMenu(trackId, target);
+    };
+
+    addAndMakeVisible(*ctrl.insertList);
+}
+
+void MainComponent::showInsertPickerMenu(const std::string& trackId, juce::Component* targetComponent) {
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Built-in Effects");
+    menu.addItem(1, "EQ");
+    menu.addItem(2, "Compressor");
+    menu.addItem(3, "Reverb");
+
+    auto scannedPlugins = mEngine.getScannedPluginsVar();
+    struct PluginItem {
+        std::string name;
+        std::string path;
+    };
+    std::vector<PluginItem> vstEffects;
+
+    for (const auto& var : scannedPlugins) {
+        if (auto* obj = var.getDynamicObject()) {
+            bool isInst = static_cast<bool>(obj->getProperty("is_instrument"));
+            if (!isInst && shouldShowPlugin(var)) {
+                std::string name = obj->getProperty("name").toString().toStdString();
+                std::string path = obj->getProperty("path").toString().toStdString();
+                vstEffects.push_back({ name, path });
+            }
+        }
+    }
+
+    if (!vstEffects.empty()) {
+        menu.addSectionHeader("VST3 Effects");
+        for (size_t i = 0; i < vstEffects.size(); ++i) {
+            menu.addItem(static_cast<int>(10 + i), juce::String(vstEffects[i].name));
+        }
+    }
+
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(targetComponent), [this, trackId, vstEffects](int result) {
+        if (result <= 0) return;
+
+        InsertEffect fx;
+        if (result == 1) {
+            fx = InsertEffect{"fx_eq", EffectType::EQ, {{"hp_freq", 80.0f}, {"hp_q", 0.707f}, {"peak_freq", 1000.0f}, {"peak_q", 1.0f}, {"peak_gain", 0.0f}}};
+        } else if (result == 2) {
+            fx = InsertEffect{"fx_comp", EffectType::Compressor, {{"threshold", -20.0f}, {"ratio", 4.0f}, {"attack", 10.0f}, {"release", 100.0f}}};
+        } else if (result == 3) {
+            fx = InsertEffect{"fx_verb", EffectType::Reverb, {{"room_size", 0.5f}, {"damping", 0.5f}, {"wet_level", 0.33f}, {"dry_level", 0.4f}, {"width", 1.0f}}};
+        } else if (result >= 10) {
+            size_t idx = static_cast<size_t>(result - 10);
+            if (idx < vstEffects.size()) {
+                fx.type = EffectType::VstPlugin;
+                fx.pluginName = vstEffects[idx].name;
+                fx.pluginPath = vstEffects[idx].path;
+            }
+        }
+
+        if (!fx.id.empty() || fx.type == EffectType::VstPlugin) {
+            mUndoStack.executeCommand(std::make_unique<AddInsertEffectCommand>(
+                mEngine, trackId, fx
+            ), mProject);
+            syncMixerUiToState();
+        }
+    });
 }
 
 void MainComponent::rebuildMixerControls() {
@@ -3638,7 +4216,7 @@ void MainComponent::rebuildMixerControls() {
         ctrl.trackId = track.id;
         createVolumePanSliders(ctrl, track);
         createMuteSoloArmButtons(ctrl, track);
-        createInsertCombo(ctrl);
+        createInsertList(ctrl, track);
         createInputCombo(ctrl, track);
         mTrackMixerControls.push_back(std::move(ctrl));
     }
@@ -3684,6 +4262,9 @@ void MainComponent::wireTrackHeaderBasicCallbacks(TrackHeaderComponent& tile, co
         mUndoStack.executeCommand(std::make_unique<ArmTrackCommand>(trackId, !currentArm), mProject);
     };
     tile.onRename = [this, trackId] { promptRenameTrack(trackId); };
+    tile.onNameRenamed = [this, trackId](const std::string& newName) {
+        mUndoStack.executeCommand(std::make_unique<RenameTrackCommand>(trackId, newName), mProject);
+    };
     tile.onColorSwatch = [this, trackId] { showTrackColorPicker(trackId); };
     tile.onTimebaseToggled = [this, trackId](bool isMusical) {
         mUndoStack.executeCommand(std::make_unique<SetTrackTimebaseCommand>(trackId, isMusical), mProject);
@@ -3729,11 +4310,13 @@ void MainComponent::wireTrackHeaderMovementCallbacks(TrackHeaderComponent& tile,
         repaint();
     };
     tile.onDelete = [this, trackId] {
+        closePluginEditorsForTrack(trackId);
         mUndoStack.executeCommand(std::make_unique<DeleteTrackCommand>(trackId), mProject);
         if (mActiveTrackId == trackId) mActiveTrackId = "";
         syncTrackHeaders();
         repaint();
     };
+
 }
 
 // Rebuild/refresh the left-column tiles to match mProject.tracks and stack them
@@ -3806,9 +4389,11 @@ juce::ComboBox* MainComponent::getTrackInputCombo(const std::string& trackId) {
 // back to a conservative 2 when no device is open yet (e.g. in headless
 // unit tests), matching the stereo-interface common case.
 int MainComponent::activeInputChannelCount() const {
-    if (auto* device = mDeviceManager.getCurrentAudioDevice()) {
-        int count = device->getActiveInputChannels().countNumberOfSetBits();
-        if (count > 0) return count;
+    if (mDeviceManager != nullptr) {
+        if (auto* device = mDeviceManager->getCurrentAudioDevice()) {
+            int count = device->getActiveInputChannels().countNumberOfSetBits();
+            if (count > 0) return count;
+        }
     }
     return 2;
 }
@@ -3876,6 +4461,23 @@ void MainComponent::handleMixerButtonClicked(juce::Button* button) {
         repaint();
         return;
     }
+    if (button == &mDrummerFillButton || button == &mDrummerGenerateButton) {
+        if (!mActiveTrackId.empty()) {
+            auto* track = findTrack(mProject, mActiveTrackId);
+            if (track && track->type == TrackType::Drummer) {
+                std::string rId = "";
+                double spanBeats = 8.0;
+                if (!track->regions.empty()) {
+                    rId = track->regions[0].id;
+                    spanBeats = track->regions[0].lengthBeats;
+                }
+                bool isFill = (button == &mDrummerFillButton);
+                mUndoStack.executeCommand(std::make_unique<GenerateDrummerPatternCommand>(&mEngine, track->id, rId, 0.0, spanBeats, isFill), mProject);
+                repaint();
+            }
+        }
+        return;
+    }
     for (const auto& ctrl : mTrackMixerControls) {
         if (button == ctrl.muteButton.get()) {
             mUndoStack.executeCommand(std::make_unique<ToggleMuteCommand>(ctrl.trackId), mProject);
@@ -3901,6 +4503,15 @@ void MainComponent::handleMixerSliderChanged(juce::Slider* slider) {
             mProject.masterVolumeDb = static_cast<float>(slider->getValue());
         } else {
             mUndoStack.executeCommand(std::make_unique<SetMasterVolumeCommand>(mEngine, static_cast<float>(slider->getValue())), mProject);
+        }
+    }
+    if ((slider == &mDrummerIntensitySlider || slider == &mDrummerComplexitySlider) && !mActiveTrackId.empty()) {
+        auto* track = findTrack(mProject, mActiveTrackId);
+        if (track && track->type == TrackType::Drummer) {
+            float intensity = static_cast<float>(mDrummerIntensitySlider.getValue());
+            float complexity = static_cast<float>(mDrummerComplexitySlider.getValue());
+            mUndoStack.executeCommand(std::make_unique<SetDrummerTrackParamsCommand>(&mEngine, track->id, track->drummerStyle, intensity, complexity), mProject);
+            repaint();
         }
     }
     for (auto& ctrl : mTrackMixerControls) {
@@ -3953,11 +4564,21 @@ void MainComponent::handleInputComboChanged(const TrackMixerControls& ctrl, int 
 }
 
 void MainComponent::handleMixerComboChanged(juce::ComboBox* comboBox) {
-    for (const auto& ctrl : mTrackMixerControls) {
-        if (comboBox == ctrl.insertCombo.get()) {
-            handleInsertComboChanged(ctrl, comboBox->getSelectedId());
+    if (comboBox == &mDrummerStyleCombo && !mActiveTrackId.empty()) {
+        auto* track = findTrack(mProject, mActiveTrackId);
+        if (track && track->type == TrackType::Drummer) {
+            auto styles = DrummerPatternEngine::getAvailableStyles();
+            int sel = mDrummerStyleCombo.getSelectedId();
+            std::string style = "rock";
+            if (sel >= 1 && sel <= static_cast<int>(styles.size())) {
+                style = styles[sel - 1].id;
+            }
+            mUndoStack.executeCommand(std::make_unique<SetDrummerTrackParamsCommand>(&mEngine, track->id, style, track->drummerIntensity, track->drummerComplexity), mProject);
+            repaint();
             return;
         }
+    }
+    for (const auto& ctrl : mTrackMixerControls) {
         if (comboBox == ctrl.inputCombo.get()) {
             handleInputComboChanged(ctrl, comboBox->getSelectedId());
             return;
@@ -4022,6 +4643,7 @@ bool MainComponent::handleFileShortcuts(int keyCode, const juce::KeyPress& key) 
 }
 
 void MainComponent::createNewProject() {
+    closeAllPluginEditors();
     mUndoStack.executeCommand(std::make_unique<NewProjectCommand>(), mProject);
     mUndoStack.clear();
     mEngine.setBpm(mProject.bpm);
@@ -4030,7 +4652,7 @@ void MainComponent::createNewProject() {
     mEngine.setCountInEnabled(mProject.countInEnabled);
     mCurrentProjectPath = "";
     mEngine.clearVoices();
-    mWaveformCache.clear(); // Clear cached waveforms on new project!
+    mWaveformCache.clear();
     mActiveRegionId = "";
     mActiveTrackId = "";
     if (mPianoRollEditor) {
@@ -4038,6 +4660,34 @@ void MainComponent::createNewProject() {
     }
     resized();
     repaint();
+}
+
+void MainComponent::createNewProjectWithTemplate() {
+    showTemplatePickerDialog([this](const std::string& templateName) {
+        createNewProject();
+        if (templateName != "Empty Project") {
+            juce::File templateFile = juce::File::getCurrentWorkingDirectory().getChildFile("assets").getChildFile("templates").getChildFile(templateName + ".json");
+            if (!templateFile.existsAsFile()) {
+                templateFile = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory().getChildFile("assets").getChildFile("templates").getChildFile(templateName + ".json");
+            }
+            if (templateFile.existsAsFile()) {
+                auto cmd = std::make_unique<LoadProjectCommand>(templateFile.getFullPathName().toStdString(), &mEngine);
+                mUndoStack.executeCommand(std::move(cmd), mProject);
+                mUndoStack.clear();
+            }
+        }
+        mEngine.syncProjectGlobalState(mProject);
+        mCurrentProjectPath = "";
+        mEngine.clearVoices();
+        mWaveformCache.clear();
+        mActiveRegionId = "";
+        mActiveTrackId = "";
+        if (mPianoRollEditor) {
+            mPianoRollEditor->setVisible(false);
+        }
+        resized();
+        repaint();
+    });
 }
 
 void MainComponent::openProject() {
@@ -4086,6 +4736,8 @@ bool MainComponent::saveProject() {
     if (cmd.execute(mProject)) {
         mUndoStack.setHasUnsavedChanges(false);
         updateRecentFiles(mCurrentProjectPath);
+        juce::File autoSaveFile(mCurrentProjectPath + ".tocco.autosave");
+        if (autoSaveFile.existsAsFile()) autoSaveFile.deleteFile();
         return true;
     }
     return false;
@@ -4134,7 +4786,9 @@ void MainComponent::updateWindowTitle() {
 }
 
 void MainComponent::loadProjectFromFile(const juce::File& file) {
+    closeAllPluginEditors();
     // Route the actual load through the SAME command the MCP path uses, so GUI
+
     // Open and AI load run identical parse/validate/assign logic and can never
     // drift apart (defect D4, command-first parity). The command validates
     // plugins against the scanned list, sets projectFilePath, and (via
@@ -4153,10 +4807,7 @@ void MainComponent::loadProjectFromFile(const juce::File& file) {
     mCurrentProjectPath = file.getFullPathName().toStdString();
     mProject.projectFilePath = mCurrentProjectPath;
 
-    mEngine.setBpm(mProject.bpm);
-    mEngine.setMasterVolumeDb(mProject.masterVolumeDb);
-    mEngine.setMetronomeEnabled(mProject.metronomeEnabled);
-    mEngine.setCountInEnabled(mProject.countInEnabled);
+    mEngine.syncProjectGlobalState(mProject);
 
     // Sync engine to the loaded project
     syncEngineMidiNotes(mProject, mEngine);
@@ -4185,17 +4836,25 @@ juce::File MainComponent::getRecentFilesFile() {
 }
 
 void MainComponent::loadRecentFiles() {
-    mRecentFiles.clear();
-    juce::File f = getRecentFilesFile();
-    if (f.existsAsFile()) {
-        juce::StringArray lines;
-        f.readLines(lines);
-        for (auto& line : lines) {
-            if (line.isNotEmpty() && juce::File(line).existsAsFile()) {
-                mRecentFiles.add(line);
+    writeGlobalAppLog("loadRecentFiles", "entry");
+    try {
+        mRecentFiles.clear();
+        juce::File f = getRecentFilesFile();
+        if (f.existsAsFile()) {
+            juce::StringArray lines;
+            f.readLines(lines);
+            for (auto& line : lines) {
+                if (line.isNotEmpty()) {
+                    mRecentFiles.add(line);
+                }
             }
         }
+    } catch (const std::exception& e) {
+        writeGlobalAppLog("loadRecentFiles", "EXCEPTIONAL ERROR: " + std::string(e.what()));
+    } catch (...) {
+        writeGlobalAppLog("loadRecentFiles", "UNKNOWN EXCEPTIONAL ERROR");
     }
+    writeGlobalAppLog("loadRecentFiles", "exit");
 }
 
 void MainComponent::updateRecentFiles(const std::string& path) {
@@ -4578,7 +5237,7 @@ void MainComponent::drawRulerTicks(juce::Graphics& g, int topBarHeight, float ti
         // README ruler numbers: mono, 600 weight — bar numbers in ink, beat
         // subdivisions dimmer.
         g.setColour(isBar ? f.ink : f.ink.withAlpha(0.55f));
-        g.setFont(juce::Font(juce::FontOptions(juce::Font::getDefaultMonospacedFontName(), 10.0f, juce::Font::bold)));
+        g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), 10.0f, juce::Font::bold));
         juce::String txt = isBar ? juce::String(static_cast<int>(beat / 4.0) + 1) : juce::String(beat, 1);
         int yOffset = isBar ? 2 : 12;
         g.drawText(txt, static_cast<int>(x + 4), topBarHeight + yOffset, 50, 15, juce::Justification::left);
@@ -4595,6 +5254,23 @@ void MainComponent::drawRuler(juce::Graphics& g) {
 
     float timelineStartX = mTimelineTransform.timelineStartX;
     float maxTimelineWidth = arrangeRightX();
+
+    // Draw cycle region strip in ruler (Milestone F7)
+    if (mProject.loopEnd > mProject.loopStart) {
+        float cx1 = std::max(mTimelineTransform.getXForBeat(mProject.loopStart), timelineStartX);
+        float cx2 = std::min(mTimelineTransform.getXForBeat(mProject.loopEnd), maxTimelineWidth);
+        if (cx2 > cx1) {
+            juce::Colour cycleCol = mProject.loopActive ? juce::Colour(0xfff59e0b) : juce::Colour(0x77f59e0b);
+            g.setColour(cycleCol.withAlpha(mProject.loopActive ? 0.35f : 0.20f));
+            g.fillRect(cx1, static_cast<float>(topBarHeight), cx2 - cx1, 30.0f);
+            g.setColour(cycleCol);
+            g.drawHorizontalLine(topBarHeight + 1, cx1, cx2);
+            g.drawHorizontalLine(topBarHeight + 29, cx1, cx2);
+            g.drawVerticalLine(static_cast<int>(cx1), static_cast<float>(topBarHeight), static_cast<float>(topBarHeight + 30));
+            g.drawVerticalLine(static_cast<int>(cx2), static_cast<float>(topBarHeight), static_cast<float>(topBarHeight + 30));
+        }
+    }
+
     drawRulerTicks(g, topBarHeight, timelineStartX, maxTimelineWidth);
 }
 
@@ -4616,6 +5292,16 @@ void MainComponent::drawGridLines(juce::Graphics& g) {
     
     float tracksTop = yPosForTrackIndex(0);
     float tracksBottom = tracksTop + totalTracksContentHeight();
+
+    // Draw cycle region arrange background overlay (Milestone F7)
+    if (mProject.loopActive && mProject.loopEnd > mProject.loopStart) {
+        float cx1 = std::max(mTimelineTransform.getXForBeat(mProject.loopStart), timelineStartX);
+        float cx2 = std::min(mTimelineTransform.getXForBeat(mProject.loopEnd), maxTimelineWidth);
+        if (cx2 > cx1) {
+            g.setColour(juce::Colour(0xfff59e0b).withAlpha(0.08f));
+            g.fillRect(cx1, tracksTop, cx2 - cx1, tracksBottom - tracksTop);
+        }
+    }
 
     for (double beat = std::floor(startBeat); beat <= maxBeats; beat += beatSpacing) {
         float x = mTimelineTransform.getXForBeat(beat);
@@ -4761,6 +5447,34 @@ void MainComponent::mouseUp(const juce::MouseEvent& event) {
         handleMouseUpLoopHandle();
     } else if (mIsResizingTrackHeight) {
         handleMouseUpResizingTrackHeight();
+    } else if (mIsSettingCycleRegion || mIsDraggingCycleStart || mIsDraggingCycleEnd || mIsDraggingCycleMove) {
+        bool wasSetting = mIsSettingCycleRegion;
+        bool wasDraggingStart = mIsDraggingCycleStart;
+        bool wasDraggingEnd = mIsDraggingCycleEnd;
+        bool wasDraggingMove = mIsDraggingCycleMove;
+
+        mIsSettingCycleRegion = false;
+        mIsDraggingCycleStart = false;
+        mIsDraggingCycleEnd = false;
+        mIsDraggingCycleMove = false;
+
+        double finalStart = mProject.loopStart;
+        double finalEnd = mProject.loopEnd;
+
+        // Restore start state so the command execute() can capture old state cleanly for undo
+        mProject.loopStart = mCycleDragStartBeat;
+        mProject.loopEnd = mCycleDragEndBeat;
+
+        if (wasSetting && (finalEnd - finalStart < 0.25)) {
+            // Clicked without dragging: toggle enable/disable cycle
+            mUndoStack.executeCommand(std::make_unique<SetCycleEnabledCommand>(!mProject.loopActive, &mEngine), mProject);
+        } else if (wasDraggingMove && (finalStart == mCycleDragStartBeat && finalEnd == mCycleDragEndBeat)) {
+            // Clicked inside cycle without dragging: toggle enable/disable cycle
+            mUndoStack.executeCommand(std::make_unique<SetCycleEnabledCommand>(!mProject.loopActive, &mEngine), mProject);
+        } else if ((wasSetting || wasDraggingStart || wasDraggingEnd || wasDraggingMove) && finalEnd > finalStart) {
+            mUndoStack.executeCommand(std::make_unique<SetCycleRegionCommand>(finalStart, finalEnd, &mEngine), mProject);
+        }
+        repaint();
     }
 }
 
@@ -4772,7 +5486,7 @@ void MainComponent::mouseMove(const juce::MouseEvent& event) {
         return;
     }
     if (mAutomationMode) {
-        std::string activeParamId = mAutomationParamCombo.getSelectedId() == 2 ? "pan" : "volume";
+        std::string activeParamId = getActiveAutomationParamId();
         for (size_t i = 0; i < mProject.tracks.size(); ++i) {
             const auto& track = mProject.tracks[i];
             float yPos = yPosForTrackIndex(static_cast<int>(i));
@@ -4817,6 +5531,9 @@ double MainComponent::snapBeat(double beat) const {
     if (idx == 1) return std::round(beat / 4.0) * 4.0;
     if (idx == 2) return std::round(beat);
     if (idx == 3) return std::round(beat * 4.0) / 4.0;
+    if (idx == 4) return std::round(beat * 8.0) / 8.0;
+    if (idx == 5) return std::round(beat * 16.0) / 16.0;
+    if (idx == 6) return std::round(beat * 3.0) / 3.0;
     return beat;
 }
 
@@ -4940,6 +5657,25 @@ bool MainComponent::checkRegionHit(Track& track, juce::Point<float> pos, const j
         if (pos.x >= rx && pos.x <= rx + rw) {
             mActiveRegionId = r.id;
             mActiveTrackId = track.id;
+
+            // Milestone F2: Stale Badge click routing
+            if (r.type == RegionType::Audio && r.isGenerated) {
+                juce::Rectangle<float> rect(rx, yPosForTrackIndex(trackIndexForMouseY(pos.y)) + 4.0f, rw, track.rowHeight - 13.0f);
+                juce::Rectangle<float> badgeRect(rect.getRight() - 18.0f, rect.getY() + 3.0f, 14.0f, 14.0f);
+                if (badgeRect.contains(pos)) {
+                    uint64_t curUndoVer = mUndoStack.getVersion();
+                    auto cacheIt = mStalenessCache.find(r.id);
+                    if (cacheIt == mStalenessCache.end() || cacheIt->second.undoVersion != curUndoVer) {
+                        state::StalenessResult res = state::evaluateStaleness(mProject, r);
+                        mStalenessCache[r.id] = StalenessCacheEntry{ curUndoVer, res };
+                    }
+                    if (mStalenessCache[r.id].result.isStale) {
+                        regenerateVocalTake(r.id, true);
+                        return true;
+                    }
+                }
+            }
+
             if (event.mods.isPopupMenu()) {
                 showRegionContextMenu(r, track, pos);
                 return true;
@@ -4948,7 +5684,7 @@ bool MainComponent::checkRegionHit(Track& track, juce::Point<float> pos, const j
                 mUndoStack.executeCommand(std::make_unique<SplitRegionCommand>(r.id, clickBeat, ""), mProject);
                 return true;
             }
-            if (!mAutomationMode && r.type == RegionType::Audio && startRegionEditHandleDrag(track, r, pos, rx, rw)) {
+            if (!mAutomationMode && startRegionEditHandleDrag(track, r, pos, rx, rw)) {
                 return true;
             }
             startRegionDragOrTrim(track, r, clickBeat, pos.x - rx);
@@ -5045,10 +5781,41 @@ void MainComponent::startRegionDragOrTrim(Track& track, Region& r, double clickB
 
 void MainComponent::handleDragScrubbingRuler(juce::Point<float> pos) {
     double beat = getBeatForX(pos.x);
-    if (beat >= 0.0) {
-        mUndoStack.executeDirect(std::make_unique<TransportSeekCommand>(mEngine, beat), mProject);
-        repaint();
+    if (beat < 0.0) return;
+
+    if (mIsSettingCycleRegion) {
+        double currentBeat = snapBeat(beat);
+        double s = std::min(mCycleDragStartBeat, currentBeat);
+        double e = std::max(mCycleDragStartBeat, currentBeat);
+        if (e - s >= 0.25) {
+            mProject.loopStart = s;
+            mProject.loopEnd = e;
+            mProject.loopActive = true;
+            mEngine.setCycleRegion(s, e);
+            mEngine.setCycleEnabled(true);
+        }
+    } else if (mIsDraggingCycleStart) {
+        double newStart = snapBeat(beat);
+        if (newStart < mProject.loopEnd - 0.25) {
+            mProject.loopStart = std::max(0.0, newStart);
+            mEngine.setCycleRegion(mProject.loopStart, mProject.loopEnd);
+        }
+    } else if (mIsDraggingCycleEnd) {
+        double newEnd = snapBeat(beat);
+        if (newEnd > mProject.loopStart + 0.25) {
+            mProject.loopEnd = std::min(4000.0, newEnd);
+            mEngine.setCycleRegion(mProject.loopStart, mProject.loopEnd);
+        }
+    } else if (mIsDraggingCycleMove) {
+        double length = mCycleDragEndBeat - mCycleDragStartBeat;
+        double newStart = snapBeat(beat - mCycleDragOffsetBeats);
+        newStart = std::max(0.0, newStart);
+        mProject.loopStart = newStart;
+        mProject.loopEnd = newStart + length;
+        mEngine.setCycleRegion(mProject.loopStart, mProject.loopEnd);
     }
+    mUndoStack.executeDirect(std::make_unique<TransportSeekCommand>(mEngine, beat), mProject);
+    repaint();
 }
 
 void MainComponent::restoreRegionToStartState() {
@@ -5556,25 +6323,35 @@ void MainComponent::updateParamsPanel(bool forceRepopulate) {
             if (trackChanged || visibilityChanged) {
                 layoutWidgets();
             }
-        } else {
-            mInstrumentPickerCombo.setVisible(false);
-            mInstrumentPickerLabel.setVisible(false);
-            mPresetPickerCombo.setVisible(false);
-            mPresetPickerLabel.setVisible(false);
-            mWaveShapeCombo.setVisible(false);
-            mWaveShapeLabel.setVisible(false);
-            mAttackSlider.setVisible(false);
-            mAttackLabel.setVisible(false);
-            mDecaySlider.setVisible(false);
-            mDecayLabel.setVisible(false);
-            mSustainSlider.setVisible(false);
-            mSustainLabel.setVisible(false);
-            mReleaseSlider.setVisible(false);
-            mReleaseLabel.setVisible(false);
-            
             if (trackChanged) {
                 layoutWidgets();
             }
+        }
+
+        bool isDrummer = (track->type == TrackType::Drummer);
+        mDrummerStyleCombo.setVisible(isDrummer);
+        mDrummerStyleLabel.setVisible(isDrummer);
+        mDrummerIntensitySlider.setVisible(isDrummer);
+        mDrummerIntensityLabel.setVisible(isDrummer);
+        mDrummerComplexitySlider.setVisible(isDrummer);
+        mDrummerComplexityLabel.setVisible(isDrummer);
+        mDrummerFillButton.setVisible(isDrummer);
+        mDrummerGenerateButton.setVisible(isDrummer);
+        bool showWarning = isDrummer && (mProject.timeSignatureNumerator != 4 || mProject.timeSignatureDenominator != 4);
+        mDrummerMeterWarningLabel.setVisible(showWarning);
+
+        if (isDrummer) {
+            auto styles = DrummerPatternEngine::getAvailableStyles();
+            int styleId = 1;
+            for (size_t i = 0; i < styles.size(); ++i) {
+                if (styles[i].id == track->drummerStyle) {
+                    styleId = static_cast<int>(i + 1);
+                    break;
+                }
+            }
+            mDrummerStyleCombo.setSelectedId(styleId, juce::dontSendNotification);
+            mDrummerIntensitySlider.setValue(track->drummerIntensity, juce::dontSendNotification);
+            mDrummerComplexitySlider.setValue(track->drummerComplexity, juce::dontSendNotification);
         }
     } else {
         if (!mLastActiveTrackId.empty()) {
@@ -5640,12 +6417,94 @@ void MainComponent::updateParamsPanel(bool forceRepopulate) {
     }
 }
 
+void MainComponent::updateAutomationParamCombo() {
+    std::string currentParamId = getActiveAutomationParamId();
+    mAutomationParamCombo.clear(juce::dontSendNotification);
+
+    mAutomationParamCombo.addItem("Volume", 1);
+    mAutomationParamCombo.addItem("Pan", 2);
+
+    int nextId = 3;
+    Track* activeTrack = findTrack(mProject, mActiveTrackId);
+    if (activeTrack != nullptr) {
+        for (const auto& fx : activeTrack->inserts) {
+            std::string fxName;
+            if (fx.type == EffectType::EQ) fxName = "EQ";
+            else if (fx.type == EffectType::Compressor) fxName = "Comp";
+            else if (fx.type == EffectType::Reverb) fxName = "Reverb";
+            else fxName = fx.pluginName.empty() ? "VST3" : fx.pluginName;
+
+            const auto& paramMetas = getEffectParamMetadata(fx.type);
+            if (!paramMetas.empty()) {
+                for (const auto& meta : paramMetas) {
+                    std::string fullParamId = fx.id + ":" + meta.id;
+                    std::string label = fxName + " - " + meta.name;
+                    mAutomationParamCombo.addItem(juce::String(label), nextId);
+                    if (currentParamId == fullParamId) {
+                        mAutomationParamCombo.setSelectedId(nextId, juce::dontSendNotification);
+                    }
+                    nextId++;
+                }
+            } else {
+                for (const auto& [pName, pVal] : fx.parameters) {
+                    if (pName == "bypassed") continue;
+                    std::string fullParamId = fx.id + ":" + pName;
+                    std::string label = fxName + " - " + pName;
+                    mAutomationParamCombo.addItem(juce::String(label), nextId);
+                    if (currentParamId == fullParamId) {
+                        mAutomationParamCombo.setSelectedId(nextId, juce::dontSendNotification);
+                    }
+                    nextId++;
+                }
+            }
+        }
+    }
+
+    if (mAutomationParamCombo.getSelectedId() == 0) {
+        mAutomationParamCombo.setSelectedId(1, juce::dontSendNotification);
+    }
+}
+
+std::string MainComponent::getActiveAutomationParamId() const {
+    int selectedId = mAutomationParamCombo.getSelectedId();
+    if (selectedId == 1) return "volume";
+    if (selectedId == 2) return "pan";
+
+    int nextId = 3;
+    Track* activeTrack = findTrack(mProject, mActiveTrackId);
+    if (activeTrack != nullptr) {
+        for (const auto& fx : activeTrack->inserts) {
+            const auto& paramMetas = getEffectParamMetadata(fx.type);
+            if (!paramMetas.empty()) {
+                for (const auto& meta : paramMetas) {
+                    if (selectedId == nextId) {
+                        return fx.id + ":" + meta.id;
+                    }
+                    nextId++;
+                }
+            } else {
+                for (const auto& [pName, pVal] : fx.parameters) {
+                    if (pName == "bypassed") continue;
+                    if (selectedId == nextId) {
+                        return fx.id + ":" + pName;
+                    }
+                    nextId++;
+                }
+            }
+        }
+    }
+    return "volume";
+}
+
 void MainComponent::toggleAutomationMode(bool active) {
     if (mAutomationMode != active) {
         mAutomationMode = active;
         mAutomationButton.setToggleState(active, juce::dontSendNotification);
         mAutomationButton.setColour(juce::TextButton::buttonColourId, 
             mAutomationMode ? juce::Colour(0xfff59e0b).withAlpha(0.6f) : juce::Colour(0xff1f212a));
+        if (mAutomationMode) {
+            updateAutomationParamCombo();
+        }
         mAutomationParamCombo.setVisible(mAutomationMode);
         resized();
         repaint();
@@ -5659,7 +6518,28 @@ float MainComponent::getYForValue(float value, float yPos, const std::string& pa
     } else if (paramId == "volume") {
         normalized = (value - (-60.0f)) / 66.0f;
     } else {
-        normalized = value;
+        auto colonPos = paramId.find(':');
+        if (colonPos != std::string::npos) {
+            std::string actualParamName = paramId.substr(colonPos + 1);
+            const ParamMeta* meta = nullptr;
+            Track* activeTrack = findTrack(mProject, mActiveTrackId);
+            if (activeTrack != nullptr) {
+                std::string effectId = paramId.substr(0, colonPos);
+                for (const auto& fx : activeTrack->inserts) {
+                    if (fx.id == effectId) {
+                        meta = findParamMeta(fx.type, actualParamName);
+                        break;
+                    }
+                }
+            }
+            if (meta && meta->maxValue > meta->minValue) {
+                normalized = (value - meta->minValue) / (meta->maxValue - meta->minValue);
+            } else {
+                normalized = value;
+            }
+        } else {
+            normalized = value;
+        }
     }
     normalized = std::clamp(normalized, 0.0f, 1.0f);
     return (yPos + 36.0f) - normalized * 32.0f;
@@ -5672,7 +6552,28 @@ float MainComponent::getValueForY(float y, float yPos, const std::string& paramI
     } else if (paramId == "volume") {
         return -60.0f + normalized * 66.0f;
     } else {
-        return normalized;
+        auto colonPos = paramId.find(':');
+        if (colonPos != std::string::npos) {
+            std::string actualParamName = paramId.substr(colonPos + 1);
+            const ParamMeta* meta = nullptr;
+            Track* activeTrack = findTrack(mProject, mActiveTrackId);
+            if (activeTrack != nullptr) {
+                std::string effectId = paramId.substr(0, colonPos);
+                for (const auto& fx : activeTrack->inserts) {
+                    if (fx.id == effectId) {
+                        meta = findParamMeta(fx.type, actualParamName);
+                        break;
+                    }
+                }
+            }
+            if (meta && meta->maxValue > meta->minValue) {
+                return meta->minValue + normalized * (meta->maxValue - meta->minValue);
+            } else {
+                return normalized;
+            }
+        } else {
+            return normalized;
+        }
     }
 }
 
@@ -5704,6 +6605,157 @@ void MainComponent::showHelpWindow() {
         mHelpWindow->toFront(true);
     }
 }
+
+void MainComponent::openPluginEditor(const std::string& trackId, const std::string& pluginId) {
+    auto key = trackId + ":" + pluginId;
+    auto it = mPluginWindows.find(key);
+    if (it != mPluginWindows.end() && it->second != nullptr) {
+        it->second->toFront(true);
+        return;
+    }
+
+    juce::AudioPluginInstance* instance = mEngine.getPluginInstance(trackId, pluginId);
+    if (!instance) {
+        juce::AlertWindow::showMessageBoxAsync(
+            juce::AlertWindow::WarningIcon,
+            "Plugin Error",
+            "Plugin instance is not active in engine.",
+            "OK"
+        );
+        return;
+    }
+
+    std::string displayName = instance->getName().toStdString();
+    if (displayName.empty()) displayName = pluginId;
+
+    auto window = std::make_unique<PluginWindow>(juce::String(displayName), [this, trackId, pluginId] {
+        juce::Component::SafePointer<MainComponent> safeThis(this);
+        juce::MessageManager::callAsync([safeThis, trackId, pluginId] {
+            if (safeThis != nullptr) {
+                safeThis->closePluginEditor(trackId, pluginId);
+            }
+        });
+    });
+
+    if (instance->hasEditor()) {
+        if (auto* editor = instance->createEditorIfNeeded()) {
+            window->setContentOwned(editor, true);
+        } else {
+            auto* label = new juce::Label("", "Plugin provides no editor view.");
+            label->setFont(juce::Font(14.0f));
+            label->setJustificationType(juce::Justification::centred);
+            window->setContentOwned(label, true);
+        }
+    } else {
+        auto* label = new juce::Label("", "Plugin has no custom editor UI.");
+        label->setFont(juce::Font(14.0f));
+        label->setJustificationType(juce::Justification::centred);
+        window->setContentOwned(label, true);
+    }
+
+
+    window->centreWithSize(640, 480);
+    window->setVisible(true);
+    window->toFront(true);
+    mPluginWindows[key] = std::move(window);
+}
+
+void MainComponent::openBuiltInInsertEditor(const std::string& trackId, const std::string& insertId) {
+    auto key = trackId + ":" + insertId;
+    auto it = mPluginWindows.find(key);
+    if (it != mPluginWindows.end() && it->second != nullptr) {
+        it->second->toFront(true);
+        return;
+    }
+
+    Track* track = findTrack(mProject, trackId);
+    if (!track) return;
+
+    const InsertEffect* fxPtr = nullptr;
+    for (const auto& fx : track->inserts) {
+        if (fx.id == insertId) {
+            fxPtr = &fx;
+            break;
+        }
+    }
+    if (!fxPtr) return;
+
+    std::string displayName;
+    if (fxPtr->type == EffectType::EQ) displayName = "EQ - " + track->name;
+    else if (fxPtr->type == EffectType::Compressor) displayName = "Compressor - " + track->name;
+    else if (fxPtr->type == EffectType::Reverb) displayName = "Reverb - " + track->name;
+    else displayName = "Effect - " + track->name;
+
+    auto window = std::make_unique<PluginWindow>(juce::String(displayName), [this, trackId, insertId] {
+        juce::Component::SafePointer<MainComponent> safeThis(this);
+        juce::MessageManager::callAsync([safeThis, trackId, insertId] {
+            if (safeThis != nullptr) {
+                safeThis->closePluginEditor(trackId, insertId);
+            }
+        });
+    });
+
+    auto editorPanel = std::make_unique<BuiltInInsertEditorPanel>(
+        mEngine, mUndoStack, trackId, insertId, fxPtr->type, fxPtr->parameters, mProject, [this] {
+            syncMixerUiToState();
+        }
+    );
+
+    window->setContentOwned(editorPanel.release(), true);
+    window->setVisible(true);
+    window->toFront(true);
+    mPluginWindows[key] = std::move(window);
+}
+
+void MainComponent::closePluginEditor(const std::string& trackId, const std::string& pluginId) {
+    auto key = trackId + ":" + pluginId;
+    auto it = mPluginWindows.find(key);
+    if (it != mPluginWindows.end()) {
+        if (it->second != nullptr) {
+            if (auto* editor = dynamic_cast<juce::AudioProcessorEditor*>(it->second->getContentComponent())) {
+                if (auto* proc = &editor->processor) {
+                    proc->editorBeingDeleted(editor);
+                }
+            }
+            it->second->clearContentComponent();
+        }
+        mPluginWindows.erase(it);
+    }
+}
+
+void MainComponent::closeAllPluginEditors() {
+    for (auto& pair : mPluginWindows) {
+        if (pair.second != nullptr) {
+            if (auto* editor = dynamic_cast<juce::AudioProcessorEditor*>(pair.second->getContentComponent())) {
+                if (auto* proc = &editor->processor) {
+                    proc->editorBeingDeleted(editor);
+                }
+            }
+            pair.second->clearContentComponent();
+        }
+    }
+    mPluginWindows.clear();
+}
+
+void MainComponent::closePluginEditorsForTrack(const std::string& trackId) {
+    std::string prefix = trackId + ":";
+    for (auto it = mPluginWindows.begin(); it != mPluginWindows.end(); ) {
+        if (it->first.rfind(prefix, 0) == 0) {
+            if (it->second != nullptr) {
+                if (auto* editor = dynamic_cast<juce::AudioProcessorEditor*>(it->second->getContentComponent())) {
+                    if (auto* proc = &editor->processor) {
+                        proc->editorBeingDeleted(editor);
+                    }
+                }
+                it->second->clearContentComponent();
+            }
+            it = mPluginWindows.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 
 void MainComponent::showAboutWindow() {
     juce::String title = "About Tocco";
@@ -5857,13 +6909,6 @@ void MainComponent::setParamsVisible(bool visible) {
 }
 
 void MainComponent::setMixerControlsVisible(bool visible) {
-    // Task 6: master volume is a MixerPanel child now, so it shows whenever the
-    // panel is docked -- no separate toggle here. The per-track volume/mute/
-    // solo/arm are owned by the left-column tile (T2) and never surface here;
-    // pan/insert/input are positioned for the selected track by
-    // layoutMixerPanelPerTrack when the Mixer column is docked. This entry
-    // point only forces everything hidden when the whole main UI is hidden
-    // (e.g. the piano-roll overlay), so nothing lingers on top of it.
     if (!visible && mMixerPanel) mMixerPanel->setVisible(false);
     for (auto& ctrl : mTrackMixerControls) {
         if (ctrl.volumeSlider) ctrl.volumeSlider->setVisible(false);
@@ -5872,19 +6917,14 @@ void MainComponent::setMixerControlsVisible(bool visible) {
         if (ctrl.armButton) ctrl.armButton->setVisible(false);
         if (!visible) {
             if (ctrl.panSlider) ctrl.panSlider->setVisible(false);
-            if (ctrl.insertCombo) ctrl.insertCombo->setVisible(false);
+            if (ctrl.insertList) ctrl.insertList->setVisible(false);
             if (ctrl.inputCombo) ctrl.inputCombo->setVisible(false);
         }
     }
 }
 
 void MainComponent::layoutTrackHeaderWidgets() {
-    // Intentionally empty (M2.5 Task 3). This used to float each MIDI track's
-    // input-routing combo on the painted arrange header at x=170, repositioning
-    // it on scroll. The painted header is gone and the routing combos now live
-    // in the docked Mixer panel (see layoutMixerPanelPerTrack), so there is
-    // nothing to float here. Kept as a named seam mouseWheelMove/layoutWidgets
-    // call.
+    // Intentionally empty (M2.5 Task 3).
 }
 
 void MainComponent::drawModeBanner(juce::Graphics& g) {
@@ -5900,7 +6940,7 @@ void MainComponent::drawModeBanner(juce::Graphics& g) {
     g.setColour(bg);
     g.fillRect(bannerRect);
     g.setColour(juce::Colours::white);
-    g.setFont(juce::FontOptions(11.0f, juce::Font::bold));
+    g.setFont(juce::Font(11.0f, juce::Font::bold));
     juce::String text = mScissorsMode ? "SCISSORS MODE - Click a region to split it. Press ESC to exit."
                                       : "AUTOMATION MODE - Click a track timeline to add points. Press ESC to exit.";
     g.drawText(text, bannerRect, juce::Justification::centred, true);
@@ -5966,6 +7006,7 @@ void MainComponent::showRegionContextMenu(Region& r, Track& track, juce::Point<f
     if (r.type == RegionType::Midi) {
         menu.addSeparator();
         menu.addItem(10, "Generate Voice from This Region...");
+        menu.addItem(12, "Distribute Lyrics...");
     } else if (r.type == RegionType::Audio && r.loopOriginalBpm > 0.0) {
         menu.addSeparator();
         menu.addItem(11, "Clear loop tempo (play at native speed)");
@@ -6025,6 +7066,8 @@ void MainComponent::handleRegionMenuResultExtended(int result, const std::string
         askToGenerateVoiceFromRegion(rId);
     } else if (result == 11) {
         mUndoStack.executeCommand(std::make_unique<ClearLoopTempoCommand>(rId), mProject);
+    } else if (result == 12) {
+        showDistributeLyricsDialog(rId);
     } else if (result >= 100) {
         int trackIdx = result - 100;
         if (trackIdx >= 0 && trackIdx < (int)mProject.tracks.size()) {
@@ -6050,11 +7093,52 @@ void MainComponent::askToRenameRegion(const std::string& rId) {
     }));
 }
 
+void MainComponent::showDistributeLyricsDialog(const std::string& rId) {
+    auto [track, region] = findRegion(mProject, rId);
+    if (!region || !track || region->type != RegionType::Midi) return;
+
+    std::vector<tocco::NoteRef> noteRefs;
+    for (const auto& n : region->midiNotes) {
+        tocco::NoteRef nr;
+        nr.id = n.id;
+        nr.startBeat = n.startBeat;
+        nr.pitch = n.pitch;
+        nr.currentLyric = n.lyric;
+        nr.currentIsMelisma = n.isMelisma;
+        noteRefs.push_back(nr);
+    }
+
+    auto dialog = std::make_unique<tocco::DistributeLyricsDialog>(noteRefs);
+    auto* rawDialog = dialog.get();
+
+    juce::CallOutBox::launchAsynchronously(
+        std::move(dialog),
+        getScreenBounds().withSize(450, 260),
+        nullptr
+    );
+
+    rawDialog->onApply = [this, rId, rawDialog](const std::vector<std::string>& syllables) {
+        mUndoStack.executeCommand(std::make_unique<DistributeLyricsCommand>(rId, syllables), mProject);
+        if (auto* cob = rawDialog->findParentComponentOfClass<juce::CallOutBox>()) {
+            cob->dismiss();
+        }
+        repaint();
+    };
+
+    rawDialog->onCancel = [rawDialog]() {
+        if (auto* cob = rawDialog->findParentComponentOfClass<juce::CallOutBox>()) {
+            cob->dismiss();
+        }
+    };
+}
+
 void MainComponent::showEmptySpaceContextMenu(Track& track, double clickBeat) {
     juce::PopupMenu menu;
     menu.addItem(1, "Paste", mClipboardHasData && isCompatible(track.type, mClipboardRegion.type));
     if (track.type == TrackType::Midi) {
         menu.addItem(2, "Create Empty MIDI Region");
+    } else if (track.type == TrackType::Drummer) {
+        menu.addItem(3, "Generate Drummer Pattern");
     }
     menu.showMenuAsync(juce::PopupMenu::Options(), [this, trackId = track.id, clickBeat](int result) {
         if (result == 1) {
@@ -6062,6 +7146,9 @@ void MainComponent::showEmptySpaceContextMenu(Track& track, double clickBeat) {
         } else if (result == 2) {
             double snapBeatVal = snapBeat(clickBeat);
             mUndoStack.executeCommand(std::make_unique<CreateMidiRegionCommand>(trackId, snapBeatVal, 4.0, ""), mProject);
+        } else if (result == 3) {
+            double snapBeatVal = snapBeat(clickBeat);
+            mUndoStack.executeCommand(std::make_unique<GenerateDrummerPatternCommand>(&mEngine, trackId, "", snapBeatVal, 4.0), mProject);
         }
         repaint();
     });
@@ -6206,9 +7293,14 @@ void MainComponent::showInstrumentPickerMenu(const std::string& trackId, juce::C
     auto scannedPlugins = mEngine.getScannedPluginsVar();
     int vstId = 3000;
     std::string activePluginPath;
+    std::string activePluginId;
+    std::string activePluginName;
+
     for (const auto& fx : track->inserts) {
         if (fx.type == EffectType::VstPlugin && fx.isInstrument) {
             activePluginPath = fx.pluginPath;
+            activePluginId = fx.id;
+            activePluginName = fx.pluginName.empty() ? fx.pluginPath : fx.pluginName;
             break;
         }
     }
@@ -6231,6 +7323,11 @@ void MainComponent::showInstrumentPickerMenu(const std::string& trackId, juce::C
     }
     menu.addSubMenu("VST3 Instruments", vstMenu);
 
+    if (!activePluginId.empty()) {
+        menu.addSeparator();
+        menu.addItem(50, "Open Plugin Window (" + activePluginName + ")", true);
+    }
+
     menu.addSeparator();
 
     // 4. Scan option
@@ -6243,19 +7340,26 @@ void MainComponent::showInstrumentPickerMenu(const std::string& trackId, juce::C
 
     // Show menu
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(targetComponent),
-                       [this, trackId, vsts](int result) {
+                       [this, trackId, activePluginId, vsts](int result) {
                            if (result == 0) return;
                            
                            auto* t = findTrack(mProject, trackId);
                            if (!t) return;
                            
+                           if (result == 50 && !activePluginId.empty()) {
+                               openPluginEditor(trackId, activePluginId);
+                               return;
+                           }
+
                            if (result == 100) {
                                mUndoStack.executeCommand(std::make_unique<ScanPluginsCommand>(mEngine), mProject);
                                return;
                            }
+
                            
                            if (result >= 1000 && result <= 1004) {
                                 int shape = result - 1000;
+                                closePluginEditorsForTrack(trackId);
                                 if (!mUndoStack.executeCommand(std::make_unique<SetTrackInstrumentCommand>(
                                     &mEngine, trackId, 0.1f, 0.1f, 0.8f, 0.3f, shape
                                 ), mProject)) {
@@ -6268,6 +7372,7 @@ void MainComponent::showInstrumentPickerMenu(const std::string& trackId, juce::C
                             } else if (result >= 2000 && result < 2000 + (int)mPresetCache.size()) {
                                 int idx = result - 2000;
                                 if (idx >= 0 && idx < (int)mPresetCache.size()) {
+                                    closePluginEditorsForTrack(trackId);
                                     if (!mUndoStack.executeCommand(std::make_unique<SetTrackInstrumentCommand>(
                                         &mEngine, trackId, mPresetCache[idx].name
                                     ), mProject)) {
@@ -6281,6 +7386,7 @@ void MainComponent::showInstrumentPickerMenu(const std::string& trackId, juce::C
                             } else if (result >= 3000 && result < 3000 + (int)vsts.size()) {
                                 int idx = result - 3000;
                                 if (idx >= 0 && idx < (int)vsts.size()) {
+                                    closePluginEditorsForTrack(trackId);
                                     if (!mUndoStack.executeCommand(std::make_unique<SetTrackInstrumentCommand>(
                                         &mEngine, trackId, vsts[idx].first, vsts[idx].second
                                     ), mProject)) {
@@ -6292,6 +7398,7 @@ void MainComponent::showInstrumentPickerMenu(const std::string& trackId, juce::C
                                     }
                                 }
                             }
+
                        });
 }
 
@@ -6782,6 +7889,94 @@ void MainComponent::onGuestStatusChanged(bool isAlive)
             }
         }
     });
+}
+
+void MainComponent::showTemplatePickerDialog(std::function<void(const std::string&)> onTemplateChosen) {
+    juce::PopupMenu menu;
+    menu.addItem(1, "Empty Project");
+    menu.addItem(2, "Songwriter");
+    menu.addItem(3, "Beat Maker");
+    menu.addItem(4, "Vocal Take");
+
+    menu.showMenuAsync(juce::PopupMenu::Options(), [onTemplateChosen](int res) {
+        if (res == 2) onTemplateChosen("Songwriter");
+        else if (res == 3) onTemplateChosen("Beat Maker");
+        else if (res == 4) onTemplateChosen("Vocal Take");
+        else onTemplateChosen("Empty Project");
+    });
+}
+
+void MainComponent::performAutosave() {
+    if (!mUndoStack.hasUnsavedChanges()) return;
+
+    juce::File autoSaveFile;
+    if (!mCurrentProjectPath.empty()) {
+        autoSaveFile = juce::File(mCurrentProjectPath + ".tocco.autosave");
+    } else {
+        juce::File appData = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Tocco");
+        appData.createDirectory();
+        autoSaveFile = appData.getChildFile("unsaved.tocco.autosave");
+    }
+
+    std::string projectJson = serializeProject(
+        mProject,
+        mEngine.getPlayheadBeats(),
+        mEngine.isPlaying(),
+        mEngine.isRecording(),
+        mEngine.getManualLatencyOffsetMs(),
+        mEngine.getInputLatency(),
+        mEngine.getOutputLatency(),
+        mActiveTrackId,
+        mActiveRegionId
+    );
+
+    juce::File tempFile = autoSaveFile.withFileExtension("tmp");
+    if (tempFile.replaceWithText(projectJson)) {
+        tempFile.moveFileTo(autoSaveFile);
+    }
+}
+
+void MainComponent::checkForCrashRecovery() {
+    juce::File autoSaveFile;
+    if (!mCurrentProjectPath.empty()) {
+        autoSaveFile = juce::File(mCurrentProjectPath + ".tocco.autosave");
+    } else {
+        juce::File appData = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Tocco");
+        autoSaveFile = appData.getChildFile("unsaved.tocco.autosave");
+    }
+
+    if (!autoSaveFile.existsAsFile()) return;
+
+    if (!mCurrentProjectPath.empty()) {
+        juce::File origFile(mCurrentProjectPath);
+        if (origFile.existsAsFile() && autoSaveFile.getLastModificationTime() <= origFile.getLastModificationTime()) {
+            autoSaveFile.deleteFile();
+            return;
+        }
+    }
+
+    juce::String timeStr = autoSaveFile.getLastModificationTime().toString(true, true);
+    juce::String msg = "Tocco closed unexpectedly. Would you like to recover your unsaved work from " + timeStr + "?";
+
+    juce::AlertWindow::showAsync(
+        juce::MessageBoxOptions()
+            .withIconType(juce::MessageBoxIconType::QuestionIcon)
+            .withTitle("Crash Recovery")
+            .withMessage(msg)
+            .withButton("Recover")
+            .withButton("Discard")
+            .withButton("Ask me later"),
+        [this, autoSaveFile](int result) mutable {
+            if (result == 1) { // Recover
+                loadProjectFromFile(autoSaveFile);
+                autoSaveFile.deleteFile();
+                mUndoStack.setHasUnsavedChanges(true);
+            } else if (result == 2) { // Discard
+                autoSaveFile.deleteFile();
+            }
+            // result == 3 or 0: "Ask me later" / dismiss — leave autosave file intact
+        }
+    );
 }
 
 } // namespace MusiqueBox

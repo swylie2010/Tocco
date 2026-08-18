@@ -1,69 +1,80 @@
 #include <ui/KeyboardComponent.h>
 #include <ui/MetalLookAndFeel.h>
 #include <ui/Finish.h>
+#include <common/AppLogger.h>
 
 namespace MusiqueBox {
 
 KeyboardComponent::KeyboardComponent(juce::MidiKeyboardState& state)
     : mKeyboardState(state)
 {
-    // Hide Button
-    mHideButton.getProperties().set("metalStyle", "chip");
-    mHideButton.onClick = [this] { if (onHide) onHide(); };
-    addAndMakeVisible(mHideButton);
+    auto logK = [](const std::string& msg) {
+        writeGlobalAppLog("KeyboardComp", msg);
+    };
+    logK("Constructor entry");
+    try {
+        mHideButton.getProperties().set("metalStyle", "chip");
+        mHideButton.onClick = [this] { if (onHide) onHide(); };
+        addAndMakeVisible(mHideButton);
+        logK("mHideButton done");
 
-    // MIDI Connection Status Label
-    mMidiStatusLabel.setFont(juce::FontOptions(9.5f));
-    mMidiStatusLabel.setJustificationType(juce::Justification::centredLeft);
-    mMidiStatusLabel.setText("Keys Active", juce::dontSendNotification);
-    addAndMakeVisible(mMidiStatusLabel);
+        mMidiStatusLabel.setFont(juce::Font(9.5f));
+        mMidiStatusLabel.setJustificationType(juce::Justification::centredLeft);
+        mMidiStatusLabel.setText("Keys Active", juce::dontSendNotification);
+        addAndMakeVisible(mMidiStatusLabel);
+        logK("mMidiStatusLabel done");
 
-    // Octave Up / Down
-    mOctaveDownButton.getProperties().set("metalStyle", "chip");
-    mOctaveDownButton.onClick = [this] { if (onOctaveChanged) onOctaveChanged(mBaseOctave - 1); };
-    addAndMakeVisible(mOctaveDownButton);
+        mOctaveDownButton.getProperties().set("metalStyle", "chip");
+        mOctaveDownButton.onClick = [this] { if (onOctaveChanged) onOctaveChanged(mBaseOctave - 1); };
+        addAndMakeVisible(mOctaveDownButton);
 
-    mOctaveUpButton.getProperties().set("metalStyle", "chip");
-    mOctaveUpButton.onClick = [this] { if (onOctaveChanged) onOctaveChanged(mBaseOctave + 1); };
-    addAndMakeVisible(mOctaveUpButton);
+        mOctaveUpButton.getProperties().set("metalStyle", "chip");
+        mOctaveUpButton.onClick = [this] { if (onOctaveChanged) onOctaveChanged(mBaseOctave + 1); };
+        addAndMakeVisible(mOctaveUpButton);
 
-    mOctaveValLabel.setFont(juce::FontOptions(11.0f, juce::Font::bold));
-    mOctaveValLabel.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(mOctaveValLabel);
-    setOctave(4); // Default to octave 4
+        mOctaveValLabel.setFont(juce::Font(11.0f, juce::Font::bold));
+        mOctaveValLabel.setJustificationType(juce::Justification::centred);
+        addAndMakeVisible(mOctaveValLabel);
+        setOctave(4);
+        logK("Octave buttons & labels done");
 
-    // Velocity Slider
-    mVelocitySlider.setSliderStyle(juce::Slider::LinearHorizontal);
-    mVelocitySlider.setRange(0.0, 1.0, 0.01);
-    mVelocitySlider.setValue(0.8);
-    mVelocitySlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
-    mVelocitySlider.setScrollWheelEnabled(true);
-    mVelocitySlider.setDoubleClickReturnValue(true, 0.8);
-    mVelocitySlider.setPopupDisplayEnabled(true, false, this);
-    mVelocitySlider.setTooltip("Keys velocity");
-    addAndMakeVisible(mVelocitySlider);
+        // Velocity Slider
+        mVelocitySlider.setSliderStyle(juce::Slider::LinearHorizontal);
+        mVelocitySlider.setRange(0.0, 1.0, 0.01);
+        mVelocitySlider.setValue(0.8);
+        mVelocitySlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+        mVelocitySlider.setScrollWheelEnabled(true);
+        mVelocitySlider.setDoubleClickReturnValue(true, 0.8);
+        mVelocitySlider.setTooltip("Keys velocity");
+        addAndMakeVisible(mVelocitySlider);
 
-    mVelocityLabel.setFont(juce::FontOptions(9.5f));
-    mVelocityLabel.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(mVelocityLabel);
+        mVelocityLabel.setFont(juce::Font(9.5f));
+        mVelocityLabel.setJustificationType(juce::Justification::centredLeft);
+        addAndMakeVisible(mVelocityLabel);
 
-    // Sound Picker Combo
-    mSoundPicker.setEditableText(false);
-    mSoundPicker.onChange = [this] { if (onSoundChanged) onSoundChanged(mSoundPicker.getSelectedId()); };
-    addAndMakeVisible(mSoundPicker);
+        // Sound Picker Combo
+        mSoundPicker.setEditableText(false);
+        mSoundPicker.onChange = [this] { if (onSoundChanged) onSoundChanged(mSoundPicker.getSelectedId()); };
+        addAndMakeVisible(mSoundPicker);
 
-    mSoundLabel.setFont(juce::FontOptions(9.5f));
-    mSoundLabel.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(mSoundLabel);
+        mSoundLabel.setFont(juce::Font(9.5f));
+        mSoundLabel.setJustificationType(juce::Justification::centredLeft);
+        addAndMakeVisible(mSoundLabel);
 
-    // Hint Label
-    mHintLabel.setFont(juce::FontOptions(9.5f));
-    mHintLabel.setJustificationType(juce::Justification::centred);
-    mHintLabel.setText("A-L keys play too", juce::dontSendNotification);
-    addAndMakeVisible(mHintLabel);
+        // Hint Label
+        mHintLabel.setFont(juce::Font(9.5f));
+        mHintLabel.setJustificationType(juce::Justification::centred);
+        mHintLabel.setText("A-L keys play too", juce::dontSendNotification);
+        addAndMakeVisible(mHintLabel);
 
-    // Listen to MIDI Keyboard State
-    mKeyboardState.addListener(this);
+        // Listen to MIDI Keyboard State
+        mKeyboardState.addListener(this);
+        logK("Constructor finished successfully");
+    } catch (const std::exception& e) {
+        logK("EXCEPTIONAL ERROR in KeyboardComponent: " + std::string(e.what()));
+    } catch (...) {
+        logK("UNKNOWN EXCEPTIONAL ERROR in KeyboardComponent");
+    }
 }
 
 KeyboardComponent::~KeyboardComponent()

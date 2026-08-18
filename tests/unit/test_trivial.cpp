@@ -1,6 +1,7 @@
 /**
  * Trivial check to verify Catch2 compilation and test runner execution.
  */
+#define CATCH_CONFIG_RUNNER
 #include <catch2/catch_test_macros.hpp>
 
 TEST_CASE("Trivial test passes", "[trivial]") {

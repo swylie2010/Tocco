@@ -34,6 +34,15 @@ public:
     std::function<void(const std::string&)> onSoloToggled;
     std::function<void(const std::string&)> onSelect;
     std::function<void(const std::string&, juce::Component*)> onInstrumentClick;
+    std::function<void(const std::string&, const std::string&)> onNameRenamed;
+
+    void setStripWidthMode(StripWidthMode mode);
+    StripWidthMode stripWidthMode() const { return mWidthMode; }
+
+    int numStrips() const { return static_cast<int>(mStrips.size()); }
+    ChannelStrip* stripAt(int i) {
+        return (i >= 0 && i < static_cast<int>(mStrips.size())) ? mStrips[static_cast<size_t>(i)].get() : nullptr;
+    }
 
     int stripCountForTest() const { return static_cast<int>(mStrips.size()); }
     ChannelStrip* stripForTest(int i) {
@@ -54,6 +63,7 @@ private:
     juce::Viewport mViewport;
     juce::Component mRow;                            // the scrolled content
     std::vector<std::unique_ptr<ChannelStrip>> mStrips;
+    StripWidthMode mWidthMode{StripWidthMode::Standard};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ConsoleView)
 };

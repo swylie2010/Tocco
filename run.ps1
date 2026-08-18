@@ -52,8 +52,11 @@ if (($Command -join " ") -match "Tocco\.exe") {
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # --- Ensure CMake and build tools are on PATH if available ---
+$pioCmakePath = "C:\Users\user\.platformio\packages\tool-cmake\bin"
 $vsCmakePath = "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
-if (Test-Path $vsCmakePath) {
+if (Test-Path $pioCmakePath) {
+    $env:PATH = "$pioCmakePath;$env:PATH"
+} elseif (Test-Path $vsCmakePath) {
     $env:PATH = "$vsCmakePath;$env:PATH"
 }
 

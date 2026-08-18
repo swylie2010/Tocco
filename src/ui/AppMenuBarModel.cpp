@@ -77,6 +77,10 @@ juce::PopupMenu AppMenuBarModel::buildEditMenu() const {
     juce::PopupMenu m;
     addMenuItem(m, kEditUndo, "Undo", "Ctrl+Z", queryState(mCallbacks.canUndo));
     addMenuItem(m, kEditRedo, "Redo", "Ctrl+Y", queryState(mCallbacks.canRedo));
+    m.addSeparator();
+    addMenuItem(m, kEditCut, "Cut", "Ctrl+X");
+    addMenuItem(m, kEditCopy, "Copy", "Ctrl+C");
+    addMenuItem(m, kEditPaste, "Paste", "Ctrl+V");
     return m;
 }
 
@@ -149,6 +153,9 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
         case kFileSetKey:             invoke(mCallbacks.setProjectKey); break;
         case kEditUndo:               invoke(mCallbacks.undo); break;
         case kEditRedo:               invoke(mCallbacks.redo); break;
+        case kEditCut:                invoke(mCallbacks.cut); break;
+        case kEditCopy:               invoke(mCallbacks.copy); break;
+        case kEditPaste:              invoke(mCallbacks.paste); break;
         case kViewToggleLoops:        invoke(mCallbacks.toggleLoops); break;
         case kViewToggleMixer:        invoke(mCallbacks.toggleMixer); break;
         case kViewToggleAutomation:   invoke(mCallbacks.toggleAutomation); break;

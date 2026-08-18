@@ -25,10 +25,10 @@ void LcdDisplay::drawField(juce::Graphics& g, juce::Rectangle<float> area,
                            juce::Colour glow, CachedField& cache) {
     auto labelArea = area.removeFromTop(11.0f);
     g.setColour(glow.withAlpha(0.55f));
-    g.setFont(juce::Font(juce::FontOptions(8.5f)).withExtraKerningFactor(0.18f));
+    g.setFont(juce::Font(8.5f).withExtraKerningFactor(0.18f));
     g.drawText(label.toUpperCase(), labelArea, juce::Justification::centred, false);
 
-    juce::Font mono(juce::FontOptions("Consolas", 17.0f, juce::Font::bold));
+    juce::Font mono("Consolas", 17.0f, juce::Font::bold);
     g.setFont(mono);
     
     auto ib = area.getSmallestIntegerContainer();

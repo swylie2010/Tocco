@@ -43,6 +43,7 @@ Tocco exposes two communication channels for AI agents to interact with the DAW:
     -   Protocol: Model Context Protocol (MCP) JSON-RPC 2.0 over standard I/O streams or WebSocket/IPC.
     -   Target Binary: The running `Tocco.exe` GUI instance (with background MCP server active).
     -   Purpose: Provides tools to mutate state, edit regions, import audio/MIDI, tweak VST3 parameters, trigger plugin scans, and render the arrangement offline.
+    -   **File IPC Notification Discipline (Decision of Record)**: When communicating over file IPC (`request.json`/`response.json`), `get_job_status` polling is the supported outcome channel. Server notifications are emitted strictly over stdio streams and do not overwrite `response.json`, preserving pending command responses.
 
 ---
 

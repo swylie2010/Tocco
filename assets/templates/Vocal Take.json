@@ -1,0 +1,43 @@
+{
+  "project_metadata": {
+    "schema_version": 1,
+    "name": "Vocal Take",
+    "bpm": 120.0,
+    "time_sig_num": 4,
+    "time_sig_den": 4,
+    "key_root": "C",
+    "key_scale": "major",
+    "master_volume_db": 0.0,
+    "loop_start": 0.0,
+    "loop_end": 8.0,
+    "next_track_id": 3,
+    "next_region_id": 1,
+    "next_note_id": 1
+  },
+  "tracks": [
+    {
+      "id": "trk_1",
+      "name": "Lead Vocal",
+      "type": "audio",
+      "color_hex": "#ef4444",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "is_muted": false,
+      "is_soloed": false,
+      "is_armed": true,
+      "regions": []
+    },
+    {
+      "id": "trk_2",
+      "name": "Backing Track",
+      "type": "audio",
+      "color_hex": "#64748b",
+      "volume_db": -3.0,
+      "pan": 0.0,
+      "is_muted": false,
+      "is_soloed": false,
+      "is_armed": false,
+      "regions": []
+    }
+  ]
+}

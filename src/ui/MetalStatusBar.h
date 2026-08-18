@@ -47,7 +47,11 @@ public:
 
     MetalStatusBar() {
         setInterceptsMouseClicks(false, false);
-        addAndMakeVisible(mCpuMeter);
+    }
+    void init() {
+        if (mCpuMeter.getParentComponent() == nullptr) {
+            addAndMakeVisible(mCpuMeter);
+        }
     }
 
     /** Store the status line; call repaint on change. */

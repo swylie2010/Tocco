@@ -16,6 +16,7 @@
  * (issue a command, update selection, etc).
  */
 #pragma once
+#include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <state/StateModels.h>
 #include <ui/Finish.h>
@@ -51,6 +52,16 @@ public:
     std::function<void(float)> onVolumeDragEnded;
     std::function<void()> onInstrumentClick;
     std::function<void(bool)> onTimebaseToggled;
+    std::function<void(const std::string&)> onNameRenamed;
+
+    static constexpr float kMeterDecayRate = 0.85f;
+    static constexpr int kPeakHoldTimeMs = 1500;
+
+    void updateMeter(float rawPeak, int64_t nowMs);
+    void clearClip();
+    float levelDbForTest() const { return mCurrentLevelDb; }
+    float peakHoldDbForTest() const { return mPeakHoldDb; }
+    bool isClipLatchedForTest() const { return mClipLatched; }
 
     // Test accessors: bounds for assertions that don't need to drive JUCE's
     // mouse-event machinery, and direct button/slider access for tests that
@@ -77,6 +88,8 @@ private:
     void initFader();
     juce::Colour trackHue() const;
     std::string subTypeLabel() const;
+    void startInlineRenaming();
+    void commitInlineRenaming();
 
     std::string mTrackId;
     std::string mName{"Track"};
@@ -88,6 +101,12 @@ private:
     float mVolumeDb{0.0f};
     bool mPluginFailed{false};
     bool mIsTimebaseMusical{true};
+
+    float mCurrentLevelDb{-100.0f};
+    float mPeakHoldDb{-100.0f};
+    int64_t mPeakHoldTimeMs{0};
+    bool mClipLatched{false};
+    juce::Rectangle<int> mMeterArea;
 
     // Real child components (rule G1): each owns its own hit-testing and
     // fires a callback from its own onClick/onValueChange -- the tile never
@@ -102,6 +121,7 @@ private:
     // Cached by resized(), read by paint() -- the band where name/sub-type
     // text is drawn (text itself needs no hit-testing, so it stays painted).
     juce::Rectangle<int> mTextArea;
+    std::unique_ptr<juce::TextEditor> mNameEditor;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(TrackHeaderComponent)
 };

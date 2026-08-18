@@ -75,6 +75,12 @@ D. Catch2 Test Framework
   ARISING FROM, OUT OF OR IN CONNECTION WITH THE USE OR INABILITY TO USE THE
   SOFTWARE OR FROM OTHER DEALINGS IN THE SOFTWARE.
 
+E. Signalsmith Stretch Library
+------------------------------
+* Copyright (c) 2022-2026 Geraint Luff / Signalsmith Audio Ltd.
+* License: MIT License (see Section 3 below)
+* Website: https://github.com/Signalsmith-Audio/signalsmith-stretch
+
 ------------------------------------------------------------------------
 2. BUNDLED FONTS (SIL OPEN FONT LICENSE v1.1)
 ------------------------------------------------------------------------

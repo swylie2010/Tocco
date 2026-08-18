@@ -81,7 +81,9 @@ GuestServiceClient* GuestServiceClient::getActiveInstance()
 GuestServiceClient::GuestServiceClient(ProjectState& project)
     : Thread("GuestServiceClient"), mProject(project)
 {
-    activeInstance = this;
+    if (activeInstance == nullptr) {
+        activeInstance = this;
+    }
     mHeartbeatChecker = std::make_unique<HeartbeatChecker>(*this);
     mAliveToken = std::make_shared<std::atomic<bool>>(true);
 }
@@ -114,95 +116,111 @@ bool GuestServiceClient::isGuestAlive() const
 
 bool GuestServiceClient::startGuest()
 {
-    stopGuest();
+    auto logStep = [](const std::string& step) {
+        std::cerr << "[GuestClient] " << step << std::endl;
+        juce::File logFile = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Tocco").getChildFile("logs").getChildFile("tocco_app.log");
+        logFile.appendText(juce::Time::getCurrentTime().toString(true, true) + " [GuestClient] " + step + "\n");
+    };
+    logStep("startGuest entry, dispatching async background spawn...");
 
-    mGuestGeneration++;
-    mLastExitCode = -1;
-    mGuestIsAlive = false;
-    mHandshakeCompleted = false;
-    {
-        const juce::ScopedLock sl(mJobMutex);
-        mActiveJobId.clear();
-    }
+    juce::Thread::launch([this, logStep]() {
+        stopGuest();
+        logStep("stopGuest done, setting generation...");
+        mGuestGeneration.fetch_add(1);
+
+        mLastExitCode = -1;
+        mGuestIsAlive = false;
+        mHandshakeCompleted = false;
+        {
+            const juce::ScopedLock sl(mJobMutex);
+            mActiveJobId.clear();
+        }
 
 #if JUCE_WINDOWS
-    HANDLE hChildStd_IN_Rd = NULL;
-    HANDLE hChildStd_IN_Wr = NULL;
-    HANDLE hChildStd_OUT_Rd = NULL;
-    HANDLE hChildStd_OUT_Wr = NULL;
+        HANDLE hChildStd_IN_Rd = NULL;
+        HANDLE hChildStd_IN_Wr = NULL;
+        HANDLE hChildStd_OUT_Rd = NULL;
+        HANDLE hChildStd_OUT_Wr = NULL;
 
-    SECURITY_ATTRIBUTES saAttr;
-    saAttr.nLength = sizeof(SECURITY_ATTRIBUTES);
-    saAttr.bInheritHandle = TRUE;
-    saAttr.lpSecurityDescriptor = NULL;
+        SECURITY_ATTRIBUTES saAttr;
+        saAttr.nLength = sizeof(SECURITY_ATTRIBUTES);
+        saAttr.bInheritHandle = TRUE;
+        saAttr.lpSecurityDescriptor = NULL;
 
-    // Create stdout pipe
-    if (!CreatePipe(&hChildStd_OUT_Rd, &hChildStd_OUT_Wr, &saAttr, 0))
-        return false;
-    if (!SetHandleInformation(hChildStd_OUT_Rd, HANDLE_FLAG_INHERIT, 0)) {
-        CloseHandle(hChildStd_OUT_Rd); CloseHandle(hChildStd_OUT_Wr);
-        return false;
-    }
+        if (!CreatePipe(&hChildStd_OUT_Rd, &hChildStd_OUT_Wr, &saAttr, 0)) return;
+        if (!SetHandleInformation(hChildStd_OUT_Rd, HANDLE_FLAG_INHERIT, 0)) {
+            CloseHandle(hChildStd_OUT_Rd); CloseHandle(hChildStd_OUT_Wr); return;
+        }
+        if (!CreatePipe(&hChildStd_IN_Rd, &hChildStd_IN_Wr, &saAttr, 0)) {
+            CloseHandle(hChildStd_OUT_Rd); CloseHandle(hChildStd_OUT_Wr); return;
+        }
+        if (!SetHandleInformation(hChildStd_IN_Wr, HANDLE_FLAG_INHERIT, 0)) {
+            CloseHandle(hChildStd_OUT_Rd); CloseHandle(hChildStd_OUT_Wr);
+            CloseHandle(hChildStd_IN_Rd); CloseHandle(hChildStd_IN_Wr); return;
+        }
 
-    // Create stdin pipe
-    if (!CreatePipe(&hChildStd_IN_Rd, &hChildStd_IN_Wr, &saAttr, 0)) {
-        CloseHandle(hChildStd_OUT_Rd); CloseHandle(hChildStd_OUT_Wr);
-        return false;
-    }
-    if (!SetHandleInformation(hChildStd_IN_Wr, HANDLE_FLAG_INHERIT, 0)) {
-        CloseHandle(hChildStd_OUT_Rd); CloseHandle(hChildStd_OUT_Wr);
-        CloseHandle(hChildStd_IN_Rd); CloseHandle(hChildStd_IN_Wr);
-        return false;
-    }
+        PROCESS_INFORMATION pi;
+        ZeroMemory(&pi, sizeof(pi));
 
-    // Spawn process
-    STARTUPINFOW si;
-    PROCESS_INFORMATION pi;
-    ZeroMemory(&si, sizeof(si));
-    si.cb = sizeof(si);
-    si.hStdError = hChildStd_OUT_Wr;
-    si.hStdOutput = hChildStd_OUT_Wr;
-    si.hStdInput = hChildStd_IN_Rd;
-    si.dwFlags |= STARTF_USESTDHANDLES;
+        juce::File rootDir;
+        if (!mProject.projectFilePath.empty()) {
+            rootDir = juce::File(mProject.projectFilePath).getParentDirectory();
+        } else if (!mProject.sandboxProjectRoot.empty()) {
+            rootDir = juce::File(mProject.sandboxProjectRoot);
+        } else {
+            rootDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Tocco");
+        }
 
-    ZeroMemory(&pi, sizeof(pi));
+        juce::File scriptFile = rootDir.getChildFile("guest").getChildFile("stub_guest.py");
+        juce::File execDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+        if (!scriptFile.existsAsFile()) {
+            scriptFile = execDir.getChildFile("guest").getChildFile("stub_guest.py");
+            if (!scriptFile.existsAsFile()) {
+                scriptFile = juce::File::getCurrentWorkingDirectory().getChildFile("guest").getChildFile("stub_guest.py");
+            }
+        }
+        juce::File genDir = rootDir.getChildFile(".generated");
+        if (!genDir.exists()) genDir.createDirectory();
 
-    juce::File rootDir;
-    if (!mProject.projectFilePath.empty()) {
-        rootDir = juce::File(mProject.projectFilePath).getParentDirectory();
-    } else if (!mProject.sandboxProjectRoot.empty()) {
-        rootDir = juce::File(mProject.sandboxProjectRoot);
-    } else {
-        rootDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Tocco");
-    }
+        juce::File venvPython;
+        venvPython = rootDir.getChildFile(".venv").getChildFile("Scripts").getChildFile("python.exe");
+        if (!venvPython.existsAsFile()) {
+            venvPython = execDir.getChildFile(".venv").getChildFile("Scripts").getChildFile("python.exe");
+            if (!venvPython.existsAsFile()) {
+                juce::File localAppData = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getParentDirectory().getChildFile("Local");
+                juce::File pyPrograms = localAppData.getChildFile("Programs").getChildFile("Python");
+                if (pyPrograms.isDirectory()) {
+                    for (const char* pyVer : { "Python314", "Python313", "Python312", "Python311", "Python310", "Python39", "Python38" }) {
+                        juce::File candidate = pyPrograms.getChildFile(pyVer).getChildFile("python.exe");
+                        if (candidate.existsAsFile() && candidate.getSize() > 0) {
+                            venvPython = candidate;
+                            break;
+                        }
+                    }
+                }
+                if (!venvPython.existsAsFile()) {
+                    venvPython = juce::File::getCurrentWorkingDirectory().getChildFile(".venv").getChildFile("Scripts").getChildFile("python.exe");
+                }
+            }
+        }
 
-    juce::File scriptFile = rootDir.getChildFile("guest").getChildFile("stub_guest.py");
-    juce::File genDir = rootDir.getChildFile(".generated");
-    if (!genDir.exists()) genDir.createDirectory();
+        juce::String pythonPath = venvPython.existsAsFile() ? venvPython.getFullPathName() : "";
+        juce::String cmdLine = (pythonPath.isNotEmpty() ? ("\"" + pythonPath + "\"") : "python") + " -u \"" + scriptFile.getFullPathName() + "\"";
+        std::vector<wchar_t> cmdBuf(cmdLine.length() + 1, 0);
+        wcscpy_s(cmdBuf.data(), cmdBuf.size(), cmdLine.toWideCharPointer());
 
-    juce::String cmdLine = "python -u \"" + scriptFile.getFullPathName() + "\"";
-    std::vector<wchar_t> cmdLineW(cmdLine.toWideCharPointer(), cmdLine.toWideCharPointer() + cmdLine.length() + 1);
+        STARTUPINFOW si;
+        ZeroMemory(&si, sizeof(si));
+        si.cb = sizeof(si);
+        si.hStdError = hChildStd_OUT_Wr;
+        si.hStdOutput = hChildStd_OUT_Wr;
+        si.hStdInput = hChildStd_IN_Rd;
+        si.dwFlags |= STARTF_USESTDHANDLES;
 
-    BOOL success = CreateProcessW(
-        NULL,
-        cmdLineW.data(),
-        NULL,
-        NULL,
-        TRUE,
-        CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
-        NULL,
-        NULL,
-        &si,
-        &pi
-    );
-
-    if (!success) {
-        std::cerr << "First spawn attempt failed (GetLastError = " << GetLastError() << "). Retrying with fallback..." << std::endl;
-        cmdLine = "py -u \"" + scriptFile.getFullPathName() + "\"";
-        std::vector<wchar_t> cmdLineW2(cmdLine.toWideCharPointer(), cmdLine.toWideCharPointer() + cmdLine.length() + 1);
-        success = CreateProcessW(
+        logStep("Attempting CreateProcessW with cmdLine: " + cmdLine.toStdString());
+        BOOL success = CreateProcessW(
             NULL,
-            cmdLineW2.data(),
+            cmdBuf.data(),
             NULL,
             NULL,
             TRUE,
@@ -212,53 +230,56 @@ bool GuestServiceClient::startGuest()
             &si,
             &pi
         );
-    }
 
-    CloseHandle(hChildStd_IN_Rd);
-    CloseHandle(hChildStd_OUT_Wr);
+        CloseHandle(hChildStd_IN_Rd);
+        CloseHandle(hChildStd_OUT_Wr);
 
-    if (!success) {
-        std::cerr << "Spawning guest process failed. GetLastError = " << GetLastError() << std::endl;
-        CloseHandle(hChildStd_IN_Wr);
-        CloseHandle(hChildStd_OUT_Rd);
-        return false;
-    }
+        if (!success) {
+            logStep("Spawning guest process failed completely.");
+            CloseHandle(hChildStd_IN_Wr);
+            CloseHandle(hChildStd_OUT_Rd);
+            return;
+        }
+        logStep("Guest process spawned successfully. PID: " + std::to_string(pi.dwProcessId));
 
-    {
-        std::lock_guard<std::mutex> lock(mLifecycleMutex);
-        mChildStd_IN_Wr = hChildStd_IN_Wr;
-        mChildStd_OUT_Rd = hChildStd_OUT_Rd;
-        mProcessHandle = pi.hProcess;
-        mThreadHandle = pi.hThread;
-    }
-#else
-    return false;
+        {
+            std::lock_guard<std::mutex> lock(mLifecycleMutex);
+            mChildStd_IN_Wr = hChildStd_IN_Wr;
+            mChildStd_OUT_Rd = hChildStd_OUT_Rd;
+            mProcessHandle = pi.hProcess;
+            mThreadHandle = pi.hThread;
+        }
 #endif
 
-    startThread();
-    mHeartbeatChecker->startTimer(1000);
+        logStep("Starting reader thread...");
+        startThread();
 
-    // Send hello handshake
-    auto* caps = new juce::Array<juce::var>();
-    caps->add(juce::var(juce::String("sine_test")));
+        // Send hello handshake
+        logStep("Preparing hello handshake...");
+        auto* caps = new juce::Array<juce::var>();
+        caps->add(juce::var(juce::String("sine_test")));
 
-    auto* params = new juce::DynamicObject();
-    params->setProperty("protocol_version", "1.0");
-    params->setProperty("capabilities", juce::var(*caps));
-    params->setProperty("model_name", "tocco_host");
+        auto* params = new juce::DynamicObject();
+        params->setProperty("protocol_version", "1.0");
+        params->setProperty("client_name", "ToccoDAW");
+        params->setProperty("capabilities", juce::var(*caps));
 
-    auto* req = new juce::DynamicObject();
-    req->setProperty("jsonrpc", "2.0");
-    req->setProperty("id", 1);
-    req->setProperty("method", "hello");
-    req->setProperty("params", juce::var(params));
+        auto* req = new juce::DynamicObject();
+        req->setProperty("jsonrpc", "2.0");
+        req->setProperty("id", 1);
+        req->setProperty("method", "hello");
+        req->setProperty("params", juce::var(params));
 
-    if (!writeToGuest(juce::var(req))) {
-        std::cerr << "GuestServiceClient: Hello handshake write failed.\n";
-        stopGuest();
-        return false;
-    }
-    mLastHeartbeatTime = juce::Time::getApproximateMillisecondCounter();
+        logStep("Writing hello handshake to guest...");
+        bool handshakeWritten = writeToGuest(juce::var(req));
+        logStep("writeToGuest returned: " + std::string(handshakeWritten ? "true" : "false"));
+        if (!handshakeWritten) {
+            stopGuest();
+            return;
+        }
+        mLastHeartbeatTime = juce::Time::getApproximateMillisecondCounter();
+        logStep("startGuest finished successfully.");
+    });
 
     return true;
 }
@@ -278,6 +299,9 @@ void GuestServiceClient::stopGuest()
     }
 
     signalThreadShouldExit();
+    if (!isThreadRunning() || juce::Thread::getCurrentThreadId() != getThreadId()) {
+        stopThread(2000);
+    }
 
     {
         std::lock_guard<std::mutex> lock(mLifecycleMutex);
@@ -291,8 +315,14 @@ void GuestServiceClient::stopGuest()
                 mLastExitCode.store(static_cast<int>(exitCode));
             } else {
                 TerminateProcess(proc, 0);
-                if (GetExitCodeProcess(proc, &exitCode)) {
-                    mLastExitCode.store(static_cast<int>(exitCode));
+                DWORD waitRes = WaitForSingleObject(proc, 2000);
+                if (waitRes == WAIT_OBJECT_0) {
+                    if (GetExitCodeProcess(proc, &exitCode)) {
+                        mLastExitCode.store(static_cast<int>(exitCode));
+                    }
+                } else {
+                    std::cerr << "GuestServiceClient Warning: TerminateProcess timed out waiting for process exit\n";
+                    mLastExitCode.store(-1);
                 }
             }
             CloseHandle(proc);
@@ -344,14 +374,27 @@ void GuestServiceClient::stopGuest()
     } else {
         bool exitedCleanly = waitForThreadToExit(2000);
         if (!exitedCleanly) {
-            std::cerr << "GuestServiceClient Warning: Reader thread timed out after 2000ms in stopGuest()\n";
+            std::cerr << "GuestServiceClient Warning: Reader thread timed out after 2000ms in stopGuest(), forcing stopThread(5000)\n";
+            stopThread(5000);
         }
     }
 }
 
 std::string GuestServiceClient::submitJob(const std::string& trackId, double startBeat, double lengthBeats, int pitch, const std::string& voice, const std::string& sourceMidiTrackId, const std::string& sourceMidiRegionId)
 {
-    if (!isGuestAlive()) return "";
+    if (!isGuestAlive() || !isHandshakeCompleted()) {
+        if (!startGuest()) {
+            return "";
+        }
+        int attempts = 0;
+        while ((!isGuestAlive() || !isHandshakeCompleted()) && attempts < 50) {
+            juce::Thread::sleep(100);
+            attempts++;
+        }
+        if (!isGuestAlive() || !isHandshakeCompleted()) {
+            return "";
+        }
+    }
 
     std::string jobId = "job_" + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()).toStdString();
 
@@ -703,15 +746,17 @@ void GuestServiceClient::handleIncomingLine(const std::string& line)
     auto* obj = json.getDynamicObject();
     if (!obj) return;
 
+    if (mHandshakeCompleted) {
+        mLastHeartbeatTime = juce::Time::getApproximateMillisecondCounter();
+        mGuestIsAlive = true;
+    }
+
     if (obj->hasProperty("method")) {
         juce::String method = obj->getProperty("method").toString();
         juce::var params = obj->getProperty("params");
 
         if (method == "alive") {
-            if (mHandshakeCompleted) {
-                mLastHeartbeatTime = juce::Time::getApproximateMillisecondCounter();
-                mGuestIsAlive = true;
-            }
+            // Liveness refreshed above on all messages
         }
         else if (method == "job_progress") {
             auto* paramsObj = params.getDynamicObject();
@@ -812,10 +857,12 @@ void GuestServiceClient::handleIncomingLine(const std::string& line)
                     } else {
                         mModelVersion = "tocco_svs";
                     }
-                    mGuestIsAlive = true;
+                    bool wasAlive = mGuestIsAlive.exchange(true);
                     mHandshakeCompleted = true;
                     mLastHeartbeatTime = juce::Time::getApproximateMillisecondCounter();
-                    notifyStatusChanged(true);
+                    if (!wasAlive) {
+                        notifyStatusChanged(true);
+                    }
                 }
             }
         } else {
@@ -949,6 +996,8 @@ void GuestServiceClient::notifyFinished(const std::string& jobId, const std::str
             rootDir = juce::File(mProject.projectFilePath).getParentDirectory();
         } else if (!mProject.sandboxProjectRoot.empty()) {
             rootDir = juce::File(mProject.sandboxProjectRoot);
+        } else {
+            rootDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Tocco");
         }
 
         if (rootDir.exists()) {
@@ -1114,11 +1163,10 @@ juce::var GuestServiceClient::createSingingPayload(const ProjectState& project, 
             noteObj->setProperty("length_beats", wrapper.lengthBeats);
             noteObj->setProperty("velocity", note.velocity);
             noteObj->setProperty("pitch_offset_cents", note.pitchOffsetCents);
-            noteObj->setProperty("lyric", juce::String(note.lyric));
-            noteObj->setProperty("is_melisma", note.isMelisma);
-
             std::string syllabic, cleanText;
             parseSyllable(note.lyric, syllabic, cleanText);
+            noteObj->setProperty("lyric", juce::String(note.lyric));
+            noteObj->setProperty("is_melisma", note.isMelisma);
             noteObj->setProperty("syllabic", juce::String(syllabic));
 
             notesArr->add(juce::var(noteObj));

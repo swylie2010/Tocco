@@ -1,0 +1,43 @@
+{
+  "project_metadata": {
+    "schema_version": 1,
+    "name": "Songwriter",
+    "bpm": 110.0,
+    "time_sig_num": 4,
+    "time_sig_den": 4,
+    "key_root": "G",
+    "key_scale": "major",
+    "master_volume_db": 0.0,
+    "loop_start": 0.0,
+    "loop_end": 8.0,
+    "next_track_id": 3,
+    "next_region_id": 1,
+    "next_note_id": 1
+  },
+  "tracks": [
+    {
+      "id": "trk_1",
+      "name": "Vocal Mic",
+      "type": "audio",
+      "color_hex": "#3b82f6",
+      "volume_db": 0.0,
+      "pan": 0.0,
+      "is_muted": false,
+      "is_soloed": false,
+      "is_armed": true,
+      "regions": []
+    },
+    {
+      "id": "trk_2",
+      "name": "Acoustic Piano",
+      "type": "midi",
+      "color_hex": "#10b981",
+      "volume_db": -2.0,
+      "pan": 0.0,
+      "is_muted": false,
+      "is_soloed": false,
+      "is_armed": false,
+      "regions": []
+    }
+  ]
+}

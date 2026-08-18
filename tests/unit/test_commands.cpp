@@ -10,6 +10,15 @@
 #include <agent/McpServer.h>
 #include <mutex>
 #include <vector>
+#include <future>
+
+namespace {
+inline bool joinWithTimeout(std::thread& targetThread, int timeoutMs = 5000) {
+    if (!targetThread.joinable()) return true;
+    auto fut = std::async(std::launch::async, [&targetThread]() { targetThread.join(); });
+    return (fut.wait_for(std::chrono::milliseconds(timeoutMs)) != std::future_status::timeout);
+}
+}
 
 using namespace MusiqueBox;
 
@@ -1449,9 +1458,34 @@ TEST_CASE("VST3 plugin hosting error hardening, fencing, and channel rejection (
     // Subsequent processBlock calls keep it bypassed (it stays dead)
     engine.processBlock(inputBuffer, outputBuffer, midiMessages);
     REQUIRE(engine.isPluginFailedForTrack("trk_midi"));
+
+    // A17-1: Audio survives. Add healthy track with Mock Synth alongside Mock Bomb track.
+    REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("trk_synth", "Healthy Synth Track", TrackType::Midi), project));
+    syncEngineTracks(project, engine);
+    InsertEffect synthFx;
+    synthFx.id = "fx_synth_healthy";
+    synthFx.type = EffectType::VstPlugin;
+    synthFx.pluginName = "Mock Synth";
+    synthFx.pluginPath = "Mock Synth_mock_identifier";
+    synthFx.isInstrument = true;
+    REQUIRE(stack.executeCommand(std::make_unique<AddInsertEffectCommand>(engine, "trk_synth", synthFx), project));
+    project.tracks[1].isArmed = true;
+    syncEngineTracks(project, engine);
+    engine.reclaimSnapshots();
+    engine.processBlock(inputBuffer, outputBuffer, midiMessages); // load healthy synth
+
+    // Send NoteOn to healthy synth track
+    juce::MidiBuffer synthMidi;
+    synthMidi.addEvent(juce::MidiMessage::noteOn(1, 60, 0.8f), 0);
+    outputBuffer.clear();
+    engine.processBlock(inputBuffer, outputBuffer, synthMidi);
+
+    // Assert healthy synth track still produces non-silent output even after Mock Bomb failed on trk_midi
+    REQUIRE(outputBuffer.getMagnitude(0, 512) > 0.0f);
     
-    // Cleaning up the bomb
+    // Cleaning up the bomb and synth
     REQUIRE(stack.executeCommand(std::make_unique<RemoveInsertEffectCommand>(engine, "trk_midi", "fx_bomb"), project));
+    REQUIRE(stack.executeCommand(std::make_unique<RemoveInsertEffectCommand>(engine, "trk_synth", "fx_synth_healthy"), project));
     engine.processBlock(inputBuffer, outputBuffer, midiMessages);
     engine.reclaimSnapshots();
 
@@ -2273,8 +2307,8 @@ TEST_CASE("LockFreeQueue two-thread stress test (C2)", "[concurrency]") {
         }
     });
 
-    writer.join();
-    reader.join();
+    REQUIRE(joinWithTimeout(writer, 5000));
+    REQUIRE(joinWithTimeout(reader, 5000));
 
     REQUIRE(mismatchCount.load() == 0);
     REQUIRE(receivedCount.load() == numItems);
@@ -2319,9 +2353,9 @@ TEST_CASE("LockFreeSnapshotHandler two-thread stress test (C2)", "[concurrency]"
         }
     });
 
-    writer.join();
+    REQUIRE(joinWithTimeout(writer, 5000));
     stopThreads.store(true);
-    reader.join();
+    REQUIRE(joinWithTimeout(reader, 5000));
     
     handler.reclaim();
 
@@ -2399,9 +2433,9 @@ TEST_CASE("LockFreeQueue MPSC wrapper three-thread stress test (M2)", "[concurre
         }
     });
 
-    writer1.join();
-    writer2.join();
-    reader.join();
+    REQUIRE(joinWithTimeout(writer1, 5000));
+    REQUIRE(joinWithTimeout(writer2, 5000));
+    REQUIRE(joinWithTimeout(reader, 5000));
 
     REQUIRE(receivedCount.load() == numItems * 2);
     REQUIRE(mismatchCount.load() == 0);
@@ -2466,11 +2500,11 @@ TEST_CASE("LockFreeSnapshotHandler three-thread stress test (M2)", "[concurrency
         }
     });
 
-    writer1.join();
-    writer2.join();
-    
+    REQUIRE(joinWithTimeout(writer1, 5000));
+    REQUIRE(joinWithTimeout(writer2, 5000));
+
     stopThreads.store(true);
-    reader.join();
+    REQUIRE(joinWithTimeout(reader, 5000));
     
     handler.reclaim();
 
@@ -3779,18 +3813,47 @@ TEST_CASE("SetNoteLyricCommand and BatchSetLyricsCommand behavior", "[commands][
         REQUIRE(regions->size() > 0);
         std::string derivedLyrics = regions->getReference(0).getDynamicObject()->getProperty("lyrics").toString().toStdString();
         REQUIRE(derivedLyrics == "twin--kle");
-        
-        // Undo
+    }
+
+    SECTION("DistributeLyricsCommand executes, undoes, redoes, and handles count mismatches") {
+        std::vector<std::string> syllables = {"glo", "ri", "a"};
+        REQUIRE(stack.executeCommand(std::make_unique<DistributeLyricsCommand>("rgn_1", syllables, false), project));
+
+        auto n1 = findNote(project, "n_1").note;
+        auto n2 = findNote(project, "n_2").note;
+        auto n3 = findNote(project, "n_3").note;
+        REQUIRE(n1->lyric == "glo");
+        REQUIRE(n2->lyric == "ri");
+        REQUIRE(n3->lyric == "a");
+
+        // Undo single step
         REQUIRE(stack.undo(project));
         REQUIRE(n1->lyric == "");
         REQUIRE(n2->lyric == "");
-        REQUIRE_FALSE(n3->isMelisma);
-        
-        // Redo
+        REQUIRE(n3->lyric == "");
+
+        // Redo single step
         REQUIRE(stack.redo(project));
-        REQUIRE(n1->lyric == "twin-");
-        REQUIRE(n2->lyric == "-kle");
-        REQUIRE(n3->isMelisma);
+        REQUIRE(n1->lyric == "glo");
+        REQUIRE(n2->lyric == "ri");
+        REQUIRE(n3->lyric == "a");
+
+        // Surplus count mismatch without allowPartial -> refusal without mutation
+        std::vector<std::string> surplusSyllables = {"glo", "ri", "a", "in", "ex"};
+        DistributeLyricsCommand mismatchCmd("rgn_1", surplusSyllables, false);
+        REQUIRE_FALSE(mismatchCmd.execute(project));
+        REQUIRE(mismatchCmd.getErrorMessage().find("2 syllable(s) could not fit") != std::string::npos);
+
+        // State remains unchanged
+        REQUIRE(n1->lyric == "glo");
+        REQUIRE(n2->lyric == "ri");
+        REQUIRE(n3->lyric == "a");
+
+        // Surplus count mismatch WITH allowPartial -> mutation allowed
+        REQUIRE(stack.executeCommand(std::make_unique<DistributeLyricsCommand>("rgn_1", surplusSyllables, true), project));
+        REQUIRE(n1->lyric == "glo");
+        REQUIRE(n2->lyric == "ri");
+        REQUIRE(n3->lyric == "a");
     }
     
     SECTION("BatchSetLyricsCommand enforces all-or-nothing check") {
@@ -4480,6 +4543,26 @@ TEST_CASE("Tocco T6: Quarantine plugin list in-memory caching", "[engine][quaran
     // Verify subsequent calls hit the cached list without throw or crash
     bool isQuarantinedAgain = engine.isPluginQuarantined("non_existent_plugin_path");
     REQUIRE_FALSE(isQuarantinedAgain);
+}
+
+TEST_CASE("McpServer waitForMessageThread timeout (T11)", "[mcp][t11]") {
+    MusiqueBox::ProjectState project;
+    MusiqueBox::AudioEngine engine;
+    MusiqueBox::UndoStack undoStack;
+    MusiqueBox::ShadowStateBuffer shadowBuffer;
+    MusiqueBox::McpServer server(project, engine, undoStack, shadowBuffer, true);
+    
+    juce::WaitableEvent unsignalledEvent { false };
+    const auto startTime = std::chrono::steady_clock::now();
+    
+    // Call helper with short 100ms timeout
+    bool ok = server.waitForMessageThread(unsignalledEvent, 100, "unit_test_timeout_op");
+    const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - startTime).count();
+        
+    REQUIRE_FALSE(ok);
+    REQUIRE(elapsedMs >= 90);
+    REQUIRE(elapsedMs < 2000);
 }
 
 

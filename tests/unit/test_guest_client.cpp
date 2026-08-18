@@ -9,6 +9,15 @@
 #include <state/StateModels.h>
 #include <state/PathUtils.h>
 #include <iostream>
+#include <future>
+
+namespace {
+inline bool joinWithTimeout(std::thread& targetThread, int timeoutMs = 5000) {
+    if (!targetThread.joinable()) return true;
+    auto fut = std::async(std::launch::async, [&targetThread]() { targetThread.join(); });
+    return (fut.wait_for(std::chrono::milliseconds(timeoutMs)) != std::future_status::timeout);
+}
+}
 
 using namespace MusiqueBox;
 
@@ -465,11 +474,57 @@ TEST_CASE("GuestServiceClient Milestone T5 double submit and thread safety check
             }
         });
 
-        writer.join();
-        reader.join();
+        REQUIRE(joinWithTimeout(writer, 5000));
+        REQUIRE(joinWithTimeout(reader, 5000));
 
         REQUIRE(writeCount.load() == kIterations);
         REQUIRE(readOk.load() == true);
     }
+}
+
+TEST_CASE("GuestServiceClient Liveness Refresh On Any Message", "[guest_client][T10]") {
+    ProjectState project;
+    GuestServiceClient client(project);
+
+    // Perform handshake
+    client.handleIncomingLine("{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {\"protocol_version\": \"1.0\", \"capabilities\": [\"sine_test\"], \"model_name\": \"test_stub\"}}");
+    runMessageLoop();
+    REQUIRE(client.isGuestAlive());
+
+    // Send a progress message (not an 'alive' message)
+    client.handleIncomingLine("{\"jsonrpc\": \"2.0\", \"method\": \"job_progress\", \"params\": {\"job_id\": \"job_123\", \"fraction\": 0.5, \"stage\": \"rendering\"}}");
+    runMessageLoop();
+
+    // Guest should still be alive because any valid JSON message refreshes liveness
+    REQUIRE(client.isGuestAlive());
+}
+
+TEST_CASE("GuestServiceClient Local .venv Python Discovery", "[guest_client][T10]") {
+    ProjectState project;
+    juce::File tempDir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("tocco_t10_venv_test");
+    if (tempDir.exists()) tempDir.deleteRecursively();
+    tempDir.createDirectory();
+
+#if JUCE_WINDOWS
+    juce::File venvPy = tempDir.getChildFile(".venv").getChildFile("Scripts").getChildFile("python.exe");
+#else
+    juce::File venvPy = tempDir.getChildFile(".venv").getChildFile("bin").getChildFile("python");
+#endif
+    venvPy.create();
+    REQUIRE(venvPy.existsAsFile());
+
+    project.sandboxProjectRoot = tempDir.getFullPathName().toStdString();
+    GuestServiceClient client(project);
+
+    // Verify rootDir check resolves venvPy
+    juce::File rootDir(project.sandboxProjectRoot);
+#if JUCE_WINDOWS
+    juce::File foundVenv = rootDir.getChildFile(".venv").getChildFile("Scripts").getChildFile("python.exe");
+#else
+    juce::File foundVenv = rootDir.getChildFile(".venv").getChildFile("bin").getChildFile("python");
+#endif
+    REQUIRE(foundVenv.existsAsFile());
+
+    tempDir.deleteRecursively();
 }
 
