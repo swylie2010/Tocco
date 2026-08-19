@@ -67,6 +67,12 @@ void LoopBrowserPanel::initLayout() {
     } catch (...) {
         writeGlobalAppLog("LoopBrowser", "UNKNOWN EXCEPTIONAL ERROR in mSearchBox setup");
     }
+
+    mKeyFilterCombo.onChange = [this] { textEditorTextChanged(mSearchBox); };
+    addAndMakeVisible(mKeyFilterCombo);
+
+    mTagFilterCombo.onChange = [this] { textEditorTextChanged(mSearchBox); };
+    addAndMakeVisible(mTagFilterCombo);
     
     writeGlobalAppLog("LoopBrowser", "mListBox setup");
     mListBox.setModel(this);
@@ -142,6 +148,13 @@ void LoopBrowserPanel::resized() {
     searchRow.removeFromRight(5); // gap
     mSearchBox.setBounds(searchRow);
     r.removeFromTop(6);
+
+    auto filterRow = r.removeFromTop(24);
+    int halfW = (filterRow.getWidth() - 4) / 2;
+    mKeyFilterCombo.setBounds(filterRow.removeFromLeft(halfW));
+    filterRow.removeFromLeft(4);
+    mTagFilterCombo.setBounds(filterRow);
+    r.removeFromTop(6);
     
     auto volumeRow = r.removeFromBottom(24);
     mVolumeLabel.setBounds(volumeRow.removeFromLeft(30));
@@ -213,13 +226,95 @@ void LoopBrowserPanel::buttonClicked(juce::Button* button) {
     }
 }
 
+LoopBrowserPanel::LoopMetadata LoopBrowserPanel::getMetadataForFile(const juce::File& file) const {
+    std::string fname = file.getFileName().toStdString();
+    for (const auto& meta : mMetadataList) {
+        if (meta.filename == fname) return meta;
+    }
+    LoopMetadata fallback;
+    fallback.filename = fname;
+    fallback.name = file.getFileNameWithoutExtension().toStdString();
+    fallback.bpm = detectBpmFromFilename(fallback.name);
+    return fallback;
+}
+
+void LoopBrowserPanel::loadIndexJson() {
+    mMetadataList.clear();
+    mKeyFilterCombo.clear();
+    mTagFilterCombo.clear();
+    mKeyFilterCombo.addItem("Key: All", 1);
+    mTagFilterCombo.addItem("Tag: All", 1);
+
+    if (!mLoopsFolder.isDirectory()) return;
+    juce::File indexFile = mLoopsFolder.getChildFile("loops_index.json");
+    if (!indexFile.existsAsFile()) return;
+
+    auto parsed = juce::JSON::parse(indexFile);
+    if (parsed.isObject() && parsed.getDynamicObject()->hasProperty("loops")) {
+        if (auto* arr = parsed.getDynamicObject()->getProperty("loops").getArray()) {
+            std::set<std::string> keys;
+            std::set<std::string> tags;
+            for (int i = 0; i < arr->size(); ++i) {
+                auto* obj = arr->getReference(i).getDynamicObject();
+                if (obj && obj->hasProperty("filename")) {
+                    LoopMetadata meta;
+                    meta.filename = obj->getProperty("filename").toString().toStdString();
+                    meta.name = obj->hasProperty("name") ? obj->getProperty("name").toString().toStdString() : meta.filename;
+                    meta.bpm = obj->hasProperty("bpm") ? static_cast<double>(obj->getProperty("bpm")) : 0.0;
+                    meta.key = obj->hasProperty("key") ? obj->getProperty("key").toString().toStdString() : "";
+                    meta.genre = obj->hasProperty("genre") ? obj->getProperty("genre").toString().toStdString() : "";
+                    if (obj->hasProperty("tags")) {
+                        if (auto* tagArr = obj->getProperty("tags").getArray()) {
+                            for (int j = 0; j < tagArr->size(); ++j) {
+                                std::string t = tagArr->getReference(j).toString().toStdString();
+                                meta.tags.push_back(t);
+                                tags.insert(t);
+                            }
+                        }
+                    }
+                    if (!meta.key.empty()) keys.insert(meta.key);
+                    mMetadataList.push_back(meta);
+                }
+            }
+            int keyId = 2;
+            for (const auto& k : keys) {
+                mKeyFilterCombo.addItem("Key: " + k, keyId++);
+            }
+            int tagId = 2;
+            for (const auto& t : tags) {
+                mTagFilterCombo.addItem("Tag: " + t, tagId++);
+            }
+        }
+    }
+    mKeyFilterCombo.setSelectedId(1, juce::dontSendNotification);
+    mTagFilterCombo.setSelectedId(1, juce::dontSendNotification);
+}
+
 void LoopBrowserPanel::textEditorTextChanged(juce::TextEditor& editor) {
     juce::ignoreUnused(editor);
     mFilteredFiles.clear();
     juce::String searchStr = mSearchBox.getText().toLowerCase();
     
+    juce::String selectedKeyStr = mKeyFilterCombo.getText();
+    std::string selectedKey = "";
+    if (selectedKeyStr.startsWith("Key: ") && selectedKeyStr != "Key: All") {
+        selectedKey = selectedKeyStr.substring(5).toStdString();
+    }
+    
+    juce::String selectedTagStr = mTagFilterCombo.getText();
+    std::string selectedTag = "";
+    if (selectedTagStr.startsWith("Tag: ") && selectedTagStr != "Tag: All") {
+        selectedTag = selectedTagStr.substring(5).toStdString();
+    }
+
     for (const auto& f : mAllFiles) {
-        if (searchStr.isEmpty() || f.getFileName().toLowerCase().contains(searchStr)) {
+        LoopMetadata meta = getMetadataForFile(f);
+        bool keyMatch = selectedKey.empty() || (meta.key == selectedKey);
+        bool tagMatch = selectedTag.empty() || (std::find(meta.tags.begin(), meta.tags.end(), selectedTag) != meta.tags.end());
+        bool textMatch = searchStr.isEmpty() || f.getFileName().toLowerCase().contains(searchStr) ||
+                         juce::String(meta.key).toLowerCase().contains(searchStr) ||
+                         juce::String(meta.name).toLowerCase().contains(searchStr);
+        if (textMatch && keyMatch && tagMatch) {
             mFilteredFiles.add(f);
         }
     }
@@ -266,6 +361,7 @@ void LoopBrowserPanel::refreshFileList() {
     mAllFiles.clear();
     if (!mLoopsFolder.isDirectory()) return;
     
+    loadIndexJson();
     mLoopsFolder.findChildFiles(mAllFiles, juce::File::findFiles, false, "*.wav;*.aif;*.aiff;*.mp3;*.flac;*.mid;*.midi");
     
     textEditorTextChanged(mSearchBox);

@@ -49,7 +49,15 @@ static void* createDeviceManagerRaw() {
     }
 }
 static bool executeInitialiseCall(juce::AudioDeviceManager* mgr) {
-    juce::String res = mgr->initialise(0, 2, nullptr, true);
+    juce::String res = mgr->initialise(2, 2, nullptr, true);
+    if (res.isEmpty() && mgr != nullptr) {
+        juce::AudioDeviceManager::AudioDeviceSetup setup;
+        mgr->getAudioDeviceSetup(setup);
+        if (setup.inputChannels.findNextSetBit(0) < 0) {
+            setup.inputChannels.setRange(0, 2, true);
+            mgr->setAudioDeviceSetup(setup, true);
+        }
+    }
     return res.isEmpty();
 }
 static char doInitialiseDeviceManager(void* devMgr) {
@@ -79,7 +87,7 @@ static bool safeInitialiseDeviceManager(juce::AudioDeviceManager* devMgr, juce::
 static juce::AudioDeviceManager* createDeviceManagerRaw() { return new juce::AudioDeviceManager(); }
 static bool safeInitialiseDeviceManager(juce::AudioDeviceManager* devMgr, juce::String& outFailure) {
     if (devMgr == nullptr) return false;
-    outFailure = devMgr->initialise(0, 2, nullptr, true);
+    outFailure = devMgr->initialise(2, 2, nullptr, true);
     return true;
 }
 #endif
@@ -97,13 +105,21 @@ MainComponent::MainComponent(ProjectState& project, AudioEngine& engine, UndoSta
     logStep("Step 2: loadUiSettings");
     try { loadUiSettings(); } catch (const std::exception& e) { logStep("EXCEPTIONAL ERROR in loadUiSettings: " + std::string(e.what())); } catch (...) { logStep("UNKNOWN EXCEPTIONAL ERROR in loadUiSettings"); }
     
-    logStep("Step 4: AudioDeviceManager deferred");
-    mAudioDeviceFailure = "Audio device initialization deferred";
-    
+    logStep("Step 4: AudioDeviceManager creation (A22-6)");
+    mDeviceManager = std::unique_ptr<juce::AudioDeviceManager>(static_cast<juce::AudioDeviceManager*>(createDeviceManagerRaw()));
+    if (mDeviceManager != nullptr) {
+        if (!safeInitialiseDeviceManager(mDeviceManager.get(), mAudioDeviceFailure)) {
+            writeGlobalAppLog("MainComp", "AudioDeviceManager init failure: " + mAudioDeviceFailure.toStdString());
+        }
+        mDeviceManager->addAudioCallback(this);
+    } else {
+        mAudioDeviceFailure = "AudioDeviceManager allocation failed";
+    }
+
     logStep("Step 5: initWidgets");
     try { initWidgets(); } catch (const std::exception& e) { logStep("EXCEPTIONAL ERROR in initWidgets: " + std::string(e.what())); } catch (...) { logStep("UNKNOWN EXCEPTIONAL ERROR in initWidgets"); }
     logStep("Step 5.1: initWidgets finished");
-    
+
     logStep("Step 3: TooltipWindow creation");
     try {
         mTooltipWindow = std::make_unique<juce::TooltipWindow>(nullptr, 700);
@@ -114,7 +130,7 @@ MainComponent::MainComponent(ProjectState& project, AudioEngine& engine, UndoSta
     logStep("Step 6: setWantsKeyboardFocus");
     setWantsKeyboardFocus(true);
     logStep("Step 6.1: setWantsKeyboardFocus done");
-    
+
     logStep("Step 9: MidiDeviceListConnection deferred");
     juce::Component::SafePointer<MainComponent> safeThis(this);
     juce::MessageManager::callAsync([safeThis] {
@@ -136,10 +152,10 @@ MainComponent::MainComponent(ProjectState& project, AudioEngine& engine, UndoSta
         if (safeThis == nullptr) return;
         writeGlobalAppLog("MainComp", "Step 10: updateMidiDevices");
         try { safeThis->updateMidiDevices(); writeGlobalAppLog("MainComp", "Step 10.1: updateMidiDevices done"); } catch (...) { writeGlobalAppLog("MainComp", "EXCEPTIONAL ERROR in updateMidiDevices"); }
-        
+
         writeGlobalAppLog("MainComp", "Step 11: cachePresets");
         try { safeThis->cachePresets(); writeGlobalAppLog("MainComp", "Step 11.1: cachePresets done"); } catch (...) { writeGlobalAppLog("MainComp", "EXCEPTIONAL ERROR in cachePresets"); }
-        
+
         writeGlobalAppLog("MainComp", "Step 12: GuestServiceClient addListener");
         if (auto* client = GuestServiceClient::getActiveInstance()) {
             client->addListener(safeThis.getComponent());
@@ -147,7 +163,7 @@ MainComponent::MainComponent(ProjectState& project, AudioEngine& engine, UndoSta
         }
         writeGlobalAppLog("MainComp", "Step 14: MainComponent constructor completed successfully!");
     });
-    
+
     logStep("Step 13: startTimerHz");
     startTimerHz(60);
     logStep("Step 13.1: startTimerHz done");
@@ -158,6 +174,7 @@ MainComponent::MainComponent(ProjectState& project, AudioEngine& engine, UndoSta
 
 MainComponent::~MainComponent() {
     closeAllPluginEditors();
+    mEngine.setPluginEditorOpenPredicate(nullptr);
     mEngine.setStopCallback(nullptr);
     stopTimer();
 
@@ -336,6 +353,8 @@ void MainComponent::initWidgets() {
     addAndMakeVisible(mDrummerMeterWarningLabel);
 
     addAndMakeVisible(mStatusBar);
+    mJobTrayPanel = std::make_unique<JobTrayPanel>(mJobQueue);
+    mStatusBar.addAndMakeVisible(mJobTrayPanel.get());
     addAndMakeVisible(mLcd);
     initLcdCallbacks();
     addAndMakeVisible(mPlayhead);
@@ -535,6 +554,36 @@ void MainComponent::initWidgets() {
     mMixerPanel->console().onNameRenamed = [this](const std::string& id, const std::string& newName) {
         mUndoStack.executeCommand(std::make_unique<RenameTrackCommand>(id, newName), mProject);
     };
+    mMixerPanel->console().onOutputChanged = [this](const std::string& id, const std::string& targetOutputTrackId) {
+        mUndoStack.executeCommand(std::make_unique<SetTrackOutputCommand>(mEngine, id, targetOutputTrackId), mProject);
+    };
+    mMixerPanel->console().onSendLevelDragStarted = [this](const std::string& id, const std::string& targetBusId, float db) {
+        mActiveHeaderConsoleDragTrackId = id;
+        mActiveHeaderConsoleDragStartValue = db;
+        mIsDraggingHeaderConsoleFader = true;
+    };
+    mMixerPanel->console().onSendLevelDragEnded = [this](const std::string& id, const std::string& targetBusId, float db) {
+        if (mIsDraggingHeaderConsoleFader && mActiveHeaderConsoleDragTrackId == id) {
+            mIsDraggingHeaderConsoleFader = false;
+            mUndoStack.executeCommand(std::make_unique<SetAuxSendCommand>(mEngine, id, targetBusId, db), mProject);
+        }
+    };
+    mMixerPanel->console().onSendLevelChanged = [this](const std::string& id, const std::string& targetBusId, float db) {
+        if (mIsDraggingHeaderConsoleFader && mActiveHeaderConsoleDragTrackId == id) {
+            if (auto* t = findTrack(mProject, id)) {
+                auto it = std::find_if(t->sends.begin(), t->sends.end(),
+                                       [&targetBusId](const AuxSend& s) { return s.targetTrackId == targetBusId; });
+                if (it != t->sends.end()) {
+                    it->sendLevelDb = db;
+                } else {
+                    t->sends.push_back({targetBusId, db, false, false});
+                }
+                syncEngineTracks(mProject, mEngine);
+            }
+        } else {
+            mUndoStack.executeCommand(std::make_unique<SetAuxSendCommand>(mEngine, id, targetBusId, db), mProject);
+        }
+    };
     mMixerPanel->onEnterThisTrack = [this] { updateParamsPanel(); };
 
     logW("initTooltips");
@@ -562,6 +611,7 @@ void MainComponent::initMenuBar() {
     // would silently discard unsaved work, since the button was previously
     // the only path to New. Same async continuation as Ctrl+N below.
     cb.newProject     = [this] { askToSaveChanges([this](bool proceed) { if (proceed) createNewProject(); }); };
+    cb.newFromTemplate = [this] { askToSaveChanges([this](bool proceed) { if (proceed) createNewProjectWithTemplate(); }); };
     cb.openProject    = [this] { openProject(); };
     cb.saveProject    = [this] { saveProject(); };
     cb.saveProjectAs  = [this] { saveProjectAs(); };
@@ -603,6 +653,7 @@ void MainComponent::initMenuBar() {
     cb.addMidiTrack  = [this] { triggerAddTrackCommand(); };
     cb.addAudioTrack = [this] { triggerAddAudioTrackCommand(); };
     cb.addDrummerTrack = [this] { triggerAddDrummerTrackCommand(); };
+    cb.addBusTrack = [this] { triggerAddBusTrackCommand(); };
 
     // --- Options ---
     cb.showFinishMenu    = [this] { showFinishMenu(); };
@@ -2235,6 +2286,16 @@ void MainComponent::drawTrack(juce::Graphics& g, int index, const Track& track) 
                         nameText += " [" + juce::String(progression) + "]";
                     }
                 }
+                if (r.takes.size() > 1) {
+                    int activeIdx = 1;
+                    for (size_t ti = 0; ti < r.takes.size(); ++ti) {
+                        if (r.takes[ti].takeId == r.activeTakeId) {
+                            activeIdx = static_cast<int>(ti + 1);
+                            break;
+                        }
+                    }
+                    nameText += " [T " + juce::String(activeIdx) + "/" + juce::String(r.takes.size()) + "]";
+                }
                 
                 // Milestone F2: Stale Badge Rendering
                 if (r.type == RegionType::Audio && r.isGenerated) {
@@ -3135,7 +3196,20 @@ void MainComponent::timerCallback() {
                 if (colonPos != std::string::npos) {
                     std::string trackId = key.substr(0, colonPos);
                     std::string pluginId = key.substr(colonPos + 1);
-                    if (mEngine.getPluginInstance(trackId, pluginId) == nullptr) {
+                    bool isStillValid = false;
+                    Track* trk = findTrack(mProject, trackId);
+                    if (trk != nullptr) {
+                        for (const auto& fx : trk->inserts) {
+                            if (fx.id == pluginId) {
+                                isStillValid = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!isStillValid && mEngine.getPluginInstance(trackId, pluginId) != nullptr) {
+                        isStillValid = true;
+                    }
+                    if (!isStillValid) {
                         if (it->second != nullptr) {
                             if (auto* editor = dynamic_cast<juce::AudioProcessorEditor*>(it->second->getContentComponent())) {
                                 if (auto* proc = &editor->processor) {
@@ -3975,8 +4049,10 @@ void MainComponent::toggleRecording() {
                     }
                 }
             }
-            if (activeTrack && (activeTrack->type == TrackType::Midi || activeTrack->type == TrackType::Drummer)) {
+            if (activeTrack) {
                 mUndoStack.executeCommand(std::make_unique<ArmTrackCommand>(activeTrack->id, true), mProject);
+            } else if (!mProject.tracks.empty()) {
+                mUndoStack.executeCommand(std::make_unique<ArmTrackCommand>(mProject.tracks[0].id, true), mProject);
             } else {
                 auto addCmd = std::make_unique<AddTrackCommand>("", "", TrackType::Midi);
                 auto* rawAddCmd = addCmd.get();
@@ -4796,15 +4872,23 @@ void MainComponent::loadProjectFromFile(const juce::File& file) {
     // engine sync, UI reset, recent files -- stay here.
     auto cmd = std::make_unique<LoadProjectCommand>(file.getFullPathName().toStdString(), &mEngine);
     if (!mUndoStack.executeCommand(std::move(cmd), mProject)) {
-        juce::AlertWindow::showMessageBoxAsync(
-            juce::AlertWindow::WarningIcon,
-            "Could Not Load Project",
-            juce::String(mUndoStack.getLastErrorMsg())
-        );
+        showCopyableErrorAlert("Could Not Load Project", juce::String(mUndoStack.getLastErrorMsg()));
         return;
     }
 
-    mCurrentProjectPath = file.getFullPathName().toStdString();
+    juce::String fileName = file.getFileName();
+    if (fileName.endsWithIgnoreCase(".autosave")) {
+        if (fileName.startsWithIgnoreCase("unsaved.")) {
+            mCurrentProjectPath = "";
+        } else if (fileName.endsWithIgnoreCase(".tocco.autosave")) {
+            juce::String origName = fileName.dropLastCharacters(15);
+            mCurrentProjectPath = file.getParentDirectory().getChildFile(origName).getFullPathName().toStdString();
+        } else {
+            mCurrentProjectPath = "";
+        }
+    } else {
+        mCurrentProjectPath = file.getFullPathName().toStdString();
+    }
     mProject.projectFilePath = mCurrentProjectPath;
 
     mEngine.syncProjectGlobalState(mProject);
@@ -4826,7 +4910,13 @@ void MainComponent::loadProjectFromFile(const juce::File& file) {
     if (mPianoRollEditor) {
         mPianoRollEditor->setVisible(false);
     }
-    updateRecentFiles(mCurrentProjectPath);
+    if (!mCurrentProjectPath.empty()) {
+        updateRecentFiles(mCurrentProjectPath);
+    }
+    mForceMixerRebuild = true;
+    rebuildMixerControls();
+    syncTrackHeaders();
+    syncMixerUiToState();
     resized();
     repaint();
 }
@@ -7012,6 +7102,21 @@ void MainComponent::showRegionContextMenu(Region& r, Track& track, juce::Point<f
         menu.addItem(11, "Clear loop tempo (play at native speed)");
     }
     
+    if (r.takes.size() > 1) {
+        menu.addSeparator();
+        juce::PopupMenu takesSubMenu;
+        for (size_t ti = 0; ti < r.takes.size(); ++ti) {
+            const auto& tk = r.takes[ti];
+            bool isActive = (tk.takeId == r.activeTakeId);
+            juce::String takeLabel = "Take " + juce::String(ti + 1);
+            if (!tk.label.empty()) takeLabel += ": " + juce::String(tk.label);
+            takesSubMenu.addItem(200 + static_cast<int>(ti), takeLabel, true, isActive);
+        }
+        menu.addSubMenu("Select Take", takesSubMenu);
+        menu.addItem(199, r.takesExpanded ? "Hide Take Lanes" : "Show Take Lanes");
+        menu.addItem(198, "Delete Active Take");
+    }
+    
     juce::PopupMenu subMenu;
     for (int i = 0; i < (int)mProject.tracks.size(); ++i) {
         auto& t = mProject.tracks[i];
@@ -7068,6 +7173,17 @@ void MainComponent::handleRegionMenuResultExtended(int result, const std::string
         mUndoStack.executeCommand(std::make_unique<ClearLoopTempoCommand>(rId), mProject);
     } else if (result == 12) {
         showDistributeLyricsDialog(rId);
+    } else if (result == 199) {
+        mUndoStack.executeCommand(std::make_unique<ToggleTakeLanesCommand>(rId), mProject);
+    } else if (result == 198) {
+        if (region && !region->activeTakeId.empty()) {
+            mUndoStack.executeCommand(std::make_unique<DeleteTakeCommand>(rId, region->activeTakeId), mProject);
+        }
+    } else if (result >= 200 && result < 300) {
+        int takeIdx = result - 200;
+        if (region && takeIdx >= 0 && takeIdx < (int)region->takes.size()) {
+            mUndoStack.executeCommand(std::make_unique<SelectTakeCommand>(rId, region->takes[static_cast<size_t>(takeIdx)].takeId), mProject);
+        }
     } else if (result >= 100) {
         int trackIdx = result - 100;
         if (trackIdx >= 0 && trackIdx < (int)mProject.tracks.size()) {
@@ -7977,6 +8093,34 @@ void MainComponent::checkForCrashRecovery() {
             // result == 3 or 0: "Ask me later" / dismiss — leave autosave file intact
         }
     );
+}
+
+void MainComponent::showCopyableErrorAlert(const juce::String& title, const juce::String& message) {
+    try {
+        juce::File appData = AudioEngine::getAppDataDirectory();
+        appData.createDirectory();
+        juce::File logFile = appData.getChildFile("gui_errors.log");
+        juce::String timestamp = juce::Time::getCurrentTime().toString(true, true);
+        logFile.appendText("[" + timestamp + "] [" + title + "] " + message + "\n");
+    } catch (...) {}
+
+    juce::AlertWindow::showAsync(
+        juce::MessageBoxOptions()
+            .withIconType(juce::MessageBoxIconType::WarningIcon)
+            .withTitle(title)
+            .withMessage(message + "\n\n(Tip: Click 'Copy Error' to copy this error message to your clipboard.)")
+            .withButton("OK")
+            .withButton("Copy Error"),
+        [message](int result) {
+            if (result == 2) {
+                juce::SystemClipboard::copyTextToClipboard(message);
+            }
+        }
+    );
+}
+
+void MainComponent::triggerAddBusTrackCommand() {
+    mUndoStack.executeCommand(std::make_unique<AddBusTrackCommand>(mEngine, "Bus Track"), mProject);
 }
 
 } // namespace MusiqueBox

@@ -114,35 +114,61 @@ if ($lockedSomething) {
 #    T11 §2.6 flips $strict to $true and an unbounded wait fails the run outright.
 #    Blocking it today would fail every build over pre-existing debt, which teaches
 #    people to bypass the door -- the one thing that must never happen.
+# Resolve Python interpreter shared by all tool checkers
+$py = $null
+foreach ($cand in @(".venv/Scripts/python.exe", "python", "python3")) {
+    if (Test-Path (Join-Path $repoRoot $cand)) { $py = Join-Path $repoRoot $cand; break }
+    if (Get-Command $cand -ErrorAction SilentlyContinue) { $py = $cand; break }
+}
+if (-not $py -and (Get-Command "py" -ErrorAction SilentlyContinue)) { $py = "py -3" }
+
+if (-not $py) {
+    Write-Error "[preflight] Aborting: No Python interpreter found; cannot execute project mechanical gates."
+    exit 1
+}
+
+# 5. Rule 23 (CONVENTIONS §11): nothing in this repo may wait forever.
 $strict = $true
 $checker = Join-Path $repoRoot "tools/check_deadlines.py"
-if (Test-Path $checker) {
-    $py = $null
-    foreach ($cand in @("python", "python3")) {
-        if (Get-Command $cand -ErrorAction SilentlyContinue) { $py = $cand; break }
-    }
-    if (-not $py -and (Get-Command "py" -ErrorAction SilentlyContinue)) { $py = "py -3" }
+if (-not (Test-Path $checker)) {
+    Write-Error "[preflight] Aborting: Required checker 'tools/check_deadlines.py' missing!"
+    exit 1
+}
 
-    if ($py) {
-        $out = & cmd /c "$py `"$checker`" 2>&1"
-        $checkExit = $LASTEXITCODE
-        $summary = $out | Select-String -Pattern "error\(s\)" | Select-Object -Last 1
-        if ($summary) {
-            Write-Host "[preflight] Rule 23: $summary"
-        } else {
-            Write-Host "[preflight] Rule 23: no unbounded waits found."
-        }
-        if ($checkExit -ne 0) {
-            if ($strict) {
-                Write-Error "[preflight] Aborting: Rule 23 violation. Run '$py tools/check_deadlines.py' for the list."
-                exit 1
-            } else {
-                Write-Warning "[preflight] Unbounded waits present (pre-T11 debt, not blocking yet). Details: $py tools/check_deadlines.py"
-            }
-        }
+$out = & cmd /c "$py `"$checker`" 2>&1"
+$checkExit = $LASTEXITCODE
+$summary = $out | Select-String -Pattern "error\(s\)" | Select-Object -Last 1
+if ($summary) {
+    Write-Host "[preflight] Rule 23: $summary"
+} else {
+    Write-Host "[preflight] Rule 23: no unbounded waits found."
+}
+if ($checkExit -ne 0) {
+    if ($strict) {
+        Write-Error "[preflight] Aborting: Rule 23 violation. Run '$py tools/check_deadlines.py' for the list."
+        exit 1
     } else {
-        Write-Warning "[preflight] No Python interpreter found; skipped the Rule 23 deadline check."
+        Write-Warning "[preflight] Unbounded waits present (pre-T11 debt, not blocking yet). Details: $py tools/check_deadlines.py"
     }
+}
+
+# 6. Mechanical Runway Gate: verify that every completed/countersigned row in RUNWAY.md
+#    references a valid, branch-reachable commit hash.
+$landedChecker = Join-Path $repoRoot "tools/check_landed.py"
+if (-not (Test-Path $landedChecker)) {
+    Write-Error "[preflight] Aborting: Required checker 'tools/check_landed.py' missing!"
+    exit 1
+}
+
+$landedOut = & cmd /c "$py `"$landedChecker`" 2>&1"
+$landedExit = $LASTEXITCODE
+$landedSummary = $landedOut | Select-String -Pattern "checked|SUCCESS|FAILED" | Select-Object -Last 1
+if ($landedSummary) {
+    Write-Host "[preflight] Runway Gate: $landedSummary"
+}
+if ($landedExit -ne 0) {
+    Write-Error "[preflight] Aborting: Runway mechanical gate failed. Run '$py tools/check_landed.py' for details."
+    exit 1
 }
 
 Write-Host "[preflight] Runway clear."

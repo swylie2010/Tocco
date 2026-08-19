@@ -51,6 +51,7 @@ public:
 
     bool isGuestAlive() const;
     bool isHandshakeCompleted() const { return mHandshakeCompleted.load(); }
+    bool waitForHandshake(int maxTimeoutMs = 5000);
     
     // Spawns process and starts read thread
     bool startGuest();

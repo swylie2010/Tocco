@@ -37,6 +37,7 @@ This document establishes the protocols, prompt packs, and worked workflows for 
 > - **When you finish the last entry above the STOP line, stop and emit the stop phrase verbatim**
 >   (it is written out in `RUNWAY.md`). Do not begin the next thing, and do not describe what the
 >   next thing should be in that message.
+> - **Tagging Authorization Gate:** Before creating any git tag, run `python tools/check_countersign.py <commit-hash>`. Tagging is strictly prohibited unless `check_countersign.py` exits 0 with `AUTHORISED`.
 
 ---
 
@@ -206,3 +207,17 @@ Then call `add_midi_note` with the precise grid alignments:
 When rendering sheet music in the Score View (via Verovio), Tocco applies a **1/16-beat (sixteenth note) display quantization** grid. This is a deliberate design choice to ensure that raw, human-performed MIDI takes—which naturally contain minor timing imperfections and micro-deviations—render as clean, readable musical notation rather than a cluttered mess of complex ties, rests, and tuplets.
 
 If a rendered score or printout does not visually align with the exact micro-timings of the MIDI piano roll, it is a result of this display quantization and should be interpreted as a layout readability choice rather than an engine bug.
+
+---
+
+## 6. How the Pairing Sounds (Co-writer Guide & Pairing Protocol)
+
+When operating as a live co-writer in Tocco, follow these foundational principles:
+
+1. **Describe Before You Change:**
+   Always briefly explain your musical intent to the human producer before executing large region transformations, re-harmonizations, or scale/tuning changes.
+2. **Propose Take Options (Take Stacks):**
+   Utilize take stacks (`takes` + `activeTakeId`) to offer 2 or 3 distinct variations (e.g. alternate rhythms, microtonal pitch variations, or re-voiced chords) within the same region rather than overwriting human ideas.
+3. **Preserve Human Source Material:**
+   Treat human-placed notes, melodies, and rhythms as original source material to develop, harmonize, or complement — never replace human ideas unprompted.
+

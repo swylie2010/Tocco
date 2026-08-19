@@ -11,6 +11,8 @@
 
 #include <agent/GuestServiceClient.h>
 
+#include <engine/JobQueue.h>
+
 namespace MusiqueBox {
 
 static constexpr const char* kServerName = "ToccoPairStudio";
@@ -72,6 +74,9 @@ private:
     void executeGenerateAudioStub(const juce::var& reqId, const juce::var& params);
     void executeRegenerateVocalTake(const juce::var& reqId, const juce::var& params);
     void executeGetJobStatus(const juce::var& reqId, const juce::var& params);
+    void executeListJobs(const juce::var& reqId);
+    void executeGetJob(const juce::var& reqId, const juce::var& params);
+    void executeCancelJob(const juce::var& reqId, const juce::var& params);
     void injectResponseMeta(juce::DynamicObject* result);
     bool parseAndExecute(const std::string& cmdName, const juce::var& args);
 
@@ -94,6 +99,8 @@ private:
     AudioEngine& mEngine;
     UndoStack& mUndoStack;
     ShadowStateBuffer& mShadowBuffer;
+    JobQueue mJobQueue;
+    JobQueue& getJobQueue() { return mJobQueue; }
     bool mIsHeadless;
     bool mEnableFileIpcExplicit{false};
 

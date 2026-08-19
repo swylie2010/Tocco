@@ -67,10 +67,27 @@ public:
     bool isPreviewActive() const;
     juce::File getPreviewingFile() const;
 
+    // --- Public Getters for Testing ---
+    juce::ComboBox& getKeyFilterCombo() { return mKeyFilterCombo; }
+    juce::ComboBox& getTagFilterCombo() { return mTagFilterCombo; }
+    const juce::Array<juce::File>& getFilteredFiles() const { return mFilteredFiles; }
+
+    struct LoopMetadata {
+        std::string filename;
+        std::string name;
+        double bpm{0.0};
+        std::string key;
+        std::vector<std::string> tags;
+        std::string genre;
+    };
+    
+    LoopMetadata getMetadataForFile(const juce::File& file) const;
+
 private:
     void initLayout();
     void initPreviewControls();
     void refreshFileList();
+    void loadIndexJson();
     void previewLoop(const juce::File& file);
     void chooseFolder();
 
@@ -81,11 +98,14 @@ private:
     juce::File mLoopsFolder;
     juce::Array<juce::File> mAllFiles;
     juce::Array<juce::File> mFilteredFiles;
+    std::vector<LoopMetadata> mMetadataList;
 
     juce::Label mTitleLabel;
     juce::TextButton mSetFolderButton{"Select Folder..."};
     juce::Label mFolderLabel;
     juce::TextEditor mSearchBox;
+    juce::ComboBox mKeyFilterCombo;
+    juce::ComboBox mTagFilterCombo;
     juce::ListBox mListBox;
     juce::TextButton mStopPreviewButton{"Stop"};
     juce::Slider mVolumeSlider;

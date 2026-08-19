@@ -8,9 +8,82 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <juce_core/juce_core.h>
 #include <state/StateModels.h>
+#include <common/AppLogger.h>
 
 namespace MusiqueBox {
+
+struct TuningDefinition {
+    std::string name;
+    std::string key;
+    std::vector<double> cents;
+    std::string description;
+};
+
+inline const std::vector<TuningDefinition>& getAvailableTunings() {
+    static std::vector<TuningDefinition> sTuningsCache;
+    static bool sLoaded = false;
+    if (!sLoaded) {
+        sLoaded = true;
+        juce::File exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+        juce::File file = exeDir.getChildFile("assets/theory/tunings.json");
+        if (!file.existsAsFile()) {
+            file = juce::File::getCurrentWorkingDirectory().getChildFile("assets/theory/tunings.json");
+        }
+        if (file.existsAsFile()) {
+            auto parsed = juce::JSON::parse(file);
+            if (parsed.isObject() && parsed.getDynamicObject()->hasProperty("tunings")) {
+                if (auto* arr = parsed.getDynamicObject()->getProperty("tunings").getArray()) {
+                    for (int i = 0; i < arr->size(); ++i) {
+                        auto* obj = arr->getReference(i).getDynamicObject();
+                        if (obj && obj->hasProperty("key") && obj->hasProperty("cents")) {
+                            TuningDefinition t;
+                            t.name = obj->getProperty("name").toString().toStdString();
+                            t.key = obj->getProperty("key").toString().toStdString();
+                            t.description = obj->getProperty("description").toString().toStdString();
+                            if (auto* cArr = obj->getProperty("cents").getArray()) {
+                                for (int j = 0; j < cArr->size(); ++j) {
+                                    t.cents.push_back(static_cast<double>(cArr->getReference(j)));
+                                }
+                            }
+                            sTuningsCache.push_back(t);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return sTuningsCache;
+}
+
+inline TuningDefinition getTuningByKey(const std::string& key) {
+    const auto& tunings = getAvailableTunings();
+    for (const auto& t : tunings) {
+        if (t.key == key) return t;
+    }
+    TuningDefinition def;
+    def.name = "Equal Temperament";
+    def.key = "equal_temperament";
+    for (int i = 0; i < 12; ++i) def.cents.push_back(i * 100.0);
+    return def;
+}
+
+inline double getCentsOffsetForPitchAndTuning(int pitch, const std::string& tuningKey) {
+    TuningDefinition t = getTuningByKey(tuningKey);
+    if (t.cents.empty()) return 0.0;
+    if (t.cents.size() == 24) {
+        int pc = pitch % 12;
+        if (pc < 0) pc += 12;
+        int step = pc * 2;
+        return t.cents[step] - (pc * 100.0);
+    } else if (t.cents.size() == 12) {
+        int pc = pitch % 12;
+        if (pc < 0) pc += 12;
+        return t.cents[pc] - (pc * 100.0);
+    }
+    return 0.0;
+}
 
 inline int noteNameToPitchClass(const std::string& name) {
     std::string s = name;
@@ -37,24 +110,96 @@ inline int noteNameToPitchClass(const std::string& name) {
     return 0;
 }
 
+struct ScaleDefinition {
+    std::string key;
+    std::string name;
+    std::vector<int> intervals;
+    std::vector<double> cents;
+    std::string description;
+};
+
+inline const std::map<std::string, ScaleDefinition>& getLoadedScalesMap() {
+    static std::map<std::string, ScaleDefinition> sScalesCache;
+    static bool sCacheLoaded = false;
+    if (!sCacheLoaded) {
+        sCacheLoaded = true;
+        juce::File exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+        juce::File scalesFile = exeDir.getChildFile("assets/theory/scales.json");
+        if (!scalesFile.existsAsFile()) {
+            scalesFile = juce::File::getCurrentWorkingDirectory().getChildFile("assets/theory/scales.json");
+        }
+        if (scalesFile.existsAsFile()) {
+            auto parsed = juce::JSON::parse(scalesFile);
+            if (parsed.isObject() && parsed.getDynamicObject()->hasProperty("scales")) {
+                if (auto* arr = parsed.getDynamicObject()->getProperty("scales").getArray()) {
+                    for (int i = 0; i < arr->size(); ++i) {
+                        auto* scaleObj = arr->getReference(i).getDynamicObject();
+                        if (scaleObj && scaleObj->hasProperty("key")) {
+                            ScaleDefinition def;
+                            def.key = scaleObj->getProperty("key").toString().toStdString();
+                            def.name = scaleObj->hasProperty("name") ? scaleObj->getProperty("name").toString().toStdString() : def.key;
+                            def.description = scaleObj->hasProperty("description") ? scaleObj->getProperty("description").toString().toStdString() : "";
+                            
+                            if (scaleObj->hasProperty("intervals")) {
+                                if (auto* ivArr = scaleObj->getProperty("intervals").getArray()) {
+                                    for (int j = 0; j < ivArr->size(); ++j) {
+                                        def.intervals.push_back(static_cast<int>(ivArr->getReference(j)));
+                                    }
+                                }
+                            }
+                            if (scaleObj->hasProperty("cents")) {
+                                if (auto* cArr = scaleObj->getProperty("cents").getArray()) {
+                                    for (int j = 0; j < cArr->size(); ++j) {
+                                        def.cents.push_back(static_cast<double>(cArr->getReference(j)));
+                                    }
+                                }
+                            }
+                            if (def.cents.empty() && !def.intervals.empty()) {
+                                for (int iv : def.intervals) def.cents.push_back(iv * 100.0);
+                            }
+                            if (def.intervals.empty() && !def.cents.empty()) {
+                                for (double c : def.cents) def.intervals.push_back(static_cast<int>(std::round(c / 100.0)));
+                            }
+                            sScalesCache[def.key] = def;
+                        }
+                    }
+                }
+            }
+        } else {
+            writeGlobalAppLog("MusicTheory", "ERROR: Mandatory assets/theory/scales.json missing or unreadable!");
+        }
+    }
+    return sScalesCache;
+}
+
 inline std::vector<int> getScaleIntervals(const std::string& scaleName) {
     std::string s = scaleName;
     for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    
-    if (s == "major" || s == "ionian") return {0, 2, 4, 5, 7, 9, 11};
-    if (s == "minor" || s == "natural_minor" || s == "aeolian") return {0, 2, 3, 5, 7, 8, 10};
-    if (s == "harmonic_minor") return {0, 2, 3, 5, 7, 8, 11};
-    if (s == "melodic_minor") return {0, 2, 3, 5, 7, 9, 11};
-    if (s == "dorian") return {0, 2, 3, 5, 7, 9, 10};
-    if (s == "phrygian") return {0, 1, 3, 5, 7, 8, 10};
-    if (s == "lydian") return {0, 2, 4, 6, 7, 9, 11};
-    if (s == "mixolydian") return {0, 2, 4, 5, 7, 9, 10};
-    if (s == "locrian") return {0, 1, 3, 5, 6, 8, 10};
-    if (s == "pentatonic_major") return {0, 2, 4, 7, 9};
-    if (s == "pentatonic_minor") return {0, 3, 5, 7, 10};
-    if (s == "chromatic") return {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11};
-    
-    return {0, 2, 4, 5, 7, 9, 11};
+    if (s == "ionian") s = "major";
+    if (s == "aeolian" || s == "minor") s = "natural_minor";
+
+    const auto& map = getLoadedScalesMap();
+    auto it = map.find(s);
+    if (it != map.end()) {
+        return it->second.intervals;
+    }
+    writeGlobalAppLog("MusicTheory", "ERROR: Scale key not found in scales.json: " + scaleName);
+    return {};
+}
+
+inline std::vector<double> getScaleCents(const std::string& scaleName) {
+    std::string s = scaleName;
+    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (s == "ionian") s = "major";
+    if (s == "aeolian" || s == "minor") s = "natural_minor";
+
+    const auto& map = getLoadedScalesMap();
+    auto it = map.find(s);
+    if (it != map.end()) {
+        return it->second.cents;
+    }
+    writeGlobalAppLog("MusicTheory", "ERROR: Scale key not found in scales.json: " + scaleName);
+    return {};
 }
 
 inline bool isPitchInScale(int pitch, const std::string& keyRoot, const std::string& scaleName) {
@@ -108,27 +253,60 @@ inline std::vector<int> getUniquePitchClasses(const std::vector<int>& pitches) {
     return pcs;
 }
 
+struct LoadedChordDefinition {
+    std::string key;
+    std::string name;
+    std::string suffix;
+    std::vector<int> intervals;
+};
+
+inline const std::vector<LoadedChordDefinition>& getLoadedChords() {
+    static std::vector<LoadedChordDefinition> sChordsCache;
+    static bool sLoaded = false;
+    if (!sLoaded) {
+        sLoaded = true;
+        juce::File exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+        juce::File file = exeDir.getChildFile("assets/theory/chords.json");
+        if (!file.existsAsFile()) {
+            file = juce::File::getCurrentWorkingDirectory().getChildFile("assets/theory/chords.json");
+        }
+        if (file.existsAsFile()) {
+            auto parsed = juce::JSON::parse(file);
+            if (parsed.isObject() && parsed.getDynamicObject()->hasProperty("chords")) {
+                if (auto* arr = parsed.getDynamicObject()->getProperty("chords").getArray()) {
+                    for (int i = 0; i < arr->size(); ++i) {
+                        auto* obj = arr->getReference(i).getDynamicObject();
+                        if (obj && obj->hasProperty("key") && obj->hasProperty("intervals")) {
+                            LoadedChordDefinition def;
+                            def.key = obj->getProperty("key").toString().toStdString();
+                            def.name = obj->hasProperty("name") ? obj->getProperty("name").toString().toStdString() : def.key;
+                            def.suffix = obj->hasProperty("suffix") ? obj->getProperty("suffix").toString().toStdString() : "";
+                            if (auto* ivArr = obj->getProperty("intervals").getArray()) {
+                                for (int j = 0; j < ivArr->size(); ++j) {
+                                    def.intervals.push_back(static_cast<int>(ivArr->getReference(j)));
+                                }
+                            }
+                            sChordsCache.push_back(def);
+                        }
+                    }
+                }
+            }
+        } else {
+            writeGlobalAppLog("MusicTheory", "ERROR: Mandatory assets/theory/chords.json missing or unreadable!");
+        }
+    }
+    return sChordsCache;
+}
+
 inline std::string detectChord(const std::vector<int>& pitches) {
     std::vector<int> pcs = getUniquePitchClasses(pitches);
     if (pcs.size() < 3) return "";
     
-    struct KnownChord {
-        std::vector<int> intervals;
-        std::string shortName;
-    };
-    
-    static const KnownChord knownChords[] = {
-        {{0, 4, 7}, ""},          // Major Triad
-        {{0, 3, 7}, "m"},         // Minor Triad
-        {{0, 3, 6}, "dim"},       // Diminished Triad
-        {{0, 4, 8}, "aug"},       // Augmented Triad
-        {{0, 4, 7, 10}, "7"},     // Dominant 7th
-        {{0, 4, 7, 11}, "maj7"},   // Major 7th
-        {{0, 3, 7, 10}, "m7"},    // Minor 7th
-        {{0, 3, 6, 10}, "m7b5"},  // Half-diminished 7th
-        {{0, 3, 6, 9}, "dim7"},   // Diminished 7th
-        {{0, 5, 7}, "sus4"}       // Suspended 4th
-    };
+    const auto& knownChords = getLoadedChords();
+    if (knownChords.empty()) {
+        writeGlobalAppLog("MusicTheory", "ERROR: detectChord called with empty chord table!");
+        return "";
+    }
     
     for (int root : pcs) {
         std::vector<int> offsets;
@@ -139,7 +317,7 @@ inline std::string detectChord(const std::vector<int>& pitches) {
         
         for (const auto& kc : knownChords) {
             if (offsets == kc.intervals) {
-                return pitchClassToNoteName(root) + kc.shortName;
+                return pitchClassToNoteName(root) + kc.suffix;
             }
         }
     }

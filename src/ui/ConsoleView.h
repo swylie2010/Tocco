@@ -35,6 +35,10 @@ public:
     std::function<void(const std::string&)> onSelect;
     std::function<void(const std::string&, juce::Component*)> onInstrumentClick;
     std::function<void(const std::string&, const std::string&)> onNameRenamed;
+    std::function<void(const std::string&, const std::string&)> onOutputChanged;           // (trackId, targetOutputTrackId)
+    std::function<void(const std::string&, const std::string&, float)> onSendLevelChanged; // (trackId, targetBusId, levelDb)
+    std::function<void(const std::string&, const std::string&, float)> onSendLevelDragStarted;
+    std::function<void(const std::string&, const std::string&, float)> onSendLevelDragEnded;
 
     void setStripWidthMode(StripWidthMode mode);
     StripWidthMode stripWidthMode() const { return mWidthMode; }

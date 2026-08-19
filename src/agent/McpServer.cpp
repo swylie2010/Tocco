@@ -11,6 +11,7 @@
 #include <common/AppLogger.h>
 #include <iostream>
 #include <filesystem>
+#include <fstream>
 
 #ifdef _WIN32
 #include <io.h>
@@ -638,17 +639,123 @@ void McpServer::initializeRegistry() {
         makeSchema({
             {"id", makeProp("string", "Unique ID. If empty, a monotonic trk_N ID will be generated.")},
             {"name", makeProp("string", "Friendly name. If empty, a default name will be generated.")},
-            {"type", makeEnumProp("string", "Track type.", {"audio", "midi", "drummer"})}
+            {"type", makeEnumProp("string", "Track type.", {"audio", "midi", "drummer", "bus"})}
         }, {"type"}),
-        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string& outCreatedId) {
             auto* obj = args.getDynamicObject();
             if (!obj) return false;
             std::string id = obj->getProperty("id").toString().toStdString();
             std::string nameStr = obj->getProperty("name").toString().toStdString();
             std::string typeStr = obj->getProperty("type").toString().toStdString();
+            if (typeStr == "bus") {
+                return stack.executeCommand(std::make_unique<AddBusTrackCommand>(eng, nameStr.empty() ? "Bus" : nameStr), proj, &outCreatedId);
+            }
             TrackType type = (typeStr == "audio") ? TrackType::Audio : 
                              ((typeStr == "midi") ? TrackType::Midi : TrackType::Drummer);
             return stack.executeCommand(std::make_unique<AddTrackCommand>(id, nameStr, type), proj, &outCreatedId);
+        }
+    });
+
+    // 9b. add_bus_track
+    mRegistry.push_back({
+        "add_bus_track",
+        "Add a submix / aux bus track.",
+        true,
+        makeSchema({
+            {"name", makeProp("string", "Friendly name for the bus track.")}
+        }, {"name"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string& outCreatedId) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string nameStr = obj->getProperty("name").toString().toStdString();
+            return stack.executeCommand(std::make_unique<AddBusTrackCommand>(eng, nameStr), proj, &outCreatedId);
+        }
+    });
+
+    // 9c. set_track_output
+    mRegistry.push_back({
+        "set_track_output",
+        "Set output routing for a track (to Master or a Bus track ID).",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Source track ID.")},
+            {"output_track_id", makeProp("string", "Target bus track ID, or empty/master for Master Output.")}
+        }, {"track_id", "output_track_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            std::string outTrackId = obj->getProperty("output_track_id").toString().toStdString();
+            return stack.executeCommand(std::make_unique<SetTrackOutputCommand>(eng, trackId, outTrackId), proj);
+        }
+    });
+
+    // 9d. set_aux_send
+    mRegistry.push_back({
+        "set_aux_send",
+        "Set an aux send level from a track to a bus track.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Source track ID.")},
+            {"target_track_id", makeProp("string", "Target bus track ID.")},
+            {"send_level_db", makeProp("number", "Send level in dB (-100 to +6).")}
+        }, {"track_id", "target_track_id", "send_level_db"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string trackId = obj->getProperty("track_id").toString().toStdString();
+            std::string targetTrackId = obj->getProperty("target_track_id").toString().toStdString();
+            float sendLevelDb = static_cast<float>(obj->getProperty("send_level_db"));
+            return stack.executeCommand(std::make_unique<SetAuxSendCommand>(eng, trackId, targetTrackId, sendLevelDb), proj);
+        }
+    });
+
+    // 9e. list_takes
+    mRegistry.push_back({
+        "list_takes",
+        "List all take candidates stored on a region's take stack.",
+        false,
+        makeSchema({
+            {"region_id", makeProp("string", "Region ID to inspect.")}
+        }, {"region_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack&, std::string& outResult) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regId = obj->getProperty("region_id").toString().toStdString();
+            auto [track, region] = findRegion(proj, regId);
+            if (!region) return false;
+
+            juce::Array<juce::var> takesArr;
+            for (const auto& tk : region->takes) {
+                auto* tkObj = new juce::DynamicObject();
+                tkObj->setProperty("take_id", juce::String(tk.takeId));
+                tkObj->setProperty("label", juce::String(tk.label));
+                std::string srcStr = tk.source == TakeSource::Generated ? "generated" :
+                                     (tk.source == TakeSource::Edited ? "edited" : "recorded");
+                tkObj->setProperty("source", juce::String(srcStr));
+                tkObj->setProperty("is_active", tk.takeId == region->activeTakeId);
+                takesArr.add(juce::var(tkObj));
+            }
+            outResult = juce::JSON::toString(takesArr).toStdString();
+            return true;
+        }
+    });
+
+    // 9f. select_take
+    mRegistry.push_back({
+        "select_take",
+        "Select an active take from a region's take stack.",
+        true,
+        makeSchema({
+            {"region_id", makeProp("string", "Region ID.")},
+            {"take_id", makeProp("string", "Take ID to select as active.")}
+        }, {"region_id", "take_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string regId = obj->getProperty("region_id").toString().toStdString();
+            std::string tkId = obj->getProperty("take_id").toString().toStdString();
+            return stack.executeCommand(std::make_unique<SelectTakeCommand>(regId, tkId), proj);
         }
     });
 
@@ -1244,6 +1351,54 @@ void McpServer::initializeRegistry() {
         }
     });
 
+    // 24.1. set_master_mute
+    mRegistry.push_back({
+        "set_master_mute",
+        "Set master mute state (true/false).",
+        true,
+        makeSchema({
+            {"muted", makeProp("boolean", "True to mute master, false to unmute.")}
+        }, {"muted"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            bool muted = static_cast<bool>(obj->getProperty("muted"));
+            return stack.executeCommand(std::make_unique<SetMasterMuteCommand>(eng, muted), proj);
+        }
+    });
+
+    // 24.2. set_master_dim
+    mRegistry.push_back({
+        "set_master_dim",
+        "Set master dim state (true/false).",
+        true,
+        makeSchema({
+            {"dimmed", makeProp("boolean", "True to dim master (-20 dB), false to un-dim.")}
+        }, {"dimmed"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            bool dimmed = static_cast<bool>(obj->getProperty("dimmed"));
+            return stack.executeCommand(std::make_unique<SetMasterDimCommand>(eng, dimmed), proj);
+        }
+    });
+
+    // 24.3. set_master_output_pair
+    mRegistry.push_back({
+        "set_master_output_pair",
+        "Set master hardware output channel pair index (e.g. 0 for Out 1/2, 1 for Out 3/4).",
+        true,
+        makeSchema({
+            {"pair_index", makeProp("number", "Output pair index (0-based).")}
+        }, {"pair_index"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            int pairIndex = static_cast<int>(obj->getProperty("pair_index"));
+            return stack.executeCommand(std::make_unique<SetMasterOutputPairCommand>(eng, pairIndex), proj);
+        }
+    });
+
     // 25. set_pan
     mRegistry.push_back({
         "set_pan",
@@ -1442,6 +1597,21 @@ void McpServer::initializeRegistry() {
                 syncEngineMidiNotes(proj, eng);
             }
             return success;
+        }
+    });
+
+    mRegistry.push_back({
+        "set_project_tuning",
+        "Set the project-level tuning (e.g., 'equal_temperament', 'quarter_tone_24_edo', 'just_intonation_major', 'pythagorean').",
+        true,
+        makeSchema({
+            {"tuning", makeProp("string", "Tuning key name from assets/theory/tunings.json.")}
+        }, {"tuning"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            std::string tuning = obj->getProperty("tuning").toString().toStdString();
+            return stack.executeCommand(std::make_unique<SetProjectTuningCommand>(tuning), proj);
         }
     });
 
@@ -2341,6 +2511,7 @@ void McpServer::run() {
                         juce::String content = reqFile.loadFileAsString();
                         reqFile.deleteFile(); // Delete immediately to avoid duplicate processing
                         
+                        mLastIpcRequestWasFile = true;
                         if (!isJsonDepthSafe(content)) {
                             std::cerr << "Parse error: nesting limit exceeded in request.json.\n";
                             sendErrorResponse(juce::var(), -32700, "Parse error: nesting limit exceeded");
@@ -2356,10 +2527,14 @@ void McpServer::run() {
                                 } else {
                                     std::string reqLine = content.trim().toStdString();
                                     if (!reqLine.empty()) {
-                                        mLastIpcRequestWasFile = true;
                                         processLine(reqLine);
+                                    } else {
+                                        sendErrorResponse(juce::var(), -32600, "Invalid Request: empty content");
                                     }
                                 }
+                            } else {
+                                std::cerr << "[McpServer] Parse error: unparseable JSON in request.json: " << content.toStdString() << "\n";
+                                sendErrorResponse(juce::var(), -32700, "Parse error: unparseable JSON");
                             }
                         }
                     }
@@ -2402,14 +2577,9 @@ void McpServer::run() {
         }
 
         if (now - lastReclaimTime >= 100) {
+            sweepIpcLitter();
             lastReclaimTime = now;
             mEngine.reclaimSnapshots();
-        }
-    }
-
-    if (mIsHeadless) {
-        if (auto* messageManager = juce::MessageManager::getInstanceWithoutCreating()) {
-            messageManager->stopDispatchLoop();
         }
     }
 }
@@ -2434,7 +2604,12 @@ void McpServer::sendResponse(const juce::var& responseObj, const std::string& pr
             return;
         }
         
-        respFile.replaceWithText(responseJson);
+        std::ofstream out(respFile.getFullPathName().toStdString(), std::ios::trunc | std::ios::out);
+        if (out.is_open()) {
+            out << responseJson.toStdString();
+            out.flush();
+            out.close();
+        }
         return;
     }
     
@@ -2454,7 +2629,7 @@ void McpServer::sendNotification(const juce::var& notificationObj) {
     juce::String notificationJson = juce::JSON::toString(notificationObj, true);
     std::string notificationStr = notificationJson.toStdString() + "\n";
 
-    bool isFileIpc = mLastIpcRequestWasFile.exchange(false);
+    bool isFileIpc = mLastIpcRequestWasFile.load();
     if (isFileIpc) {
         // Decision of record (A21-13 / R11 Spec §4.5): get_job_status polling is the supported outcome channel on file IPC.
         // Notifications are not written to response.json to avoid overwriting pending command responses.
@@ -2690,7 +2865,32 @@ void McpServer::handleToolsList(const juce::var& reqId) {
     }, {"region_id", "syllables"}));
     tools.add(juce::var(toolDistributeLyrics));
 
-    // get_job_status
+    // list_jobs
+    auto* toolListJobs = new juce::DynamicObject();
+    toolListJobs->setProperty("name", "list_jobs");
+    toolListJobs->setProperty("description", "List all jobs in the async JobQueue with status, progress, cost estimate, and results.");
+    toolListJobs->setProperty("inputSchema", makeSchema({}));
+    tools.add(juce::var(toolListJobs));
+
+    // get_job
+    auto* toolGetJob = new juce::DynamicObject();
+    toolGetJob->setProperty("name", "get_job");
+    toolGetJob->setProperty("description", "Get details and status of a specific job by jobId.");
+    toolGetJob->setProperty("inputSchema", makeSchema({
+        {"job_id", makeProp("string", "The jobId to inspect (e.g. 'job_1')")}
+    }, {"job_id"}));
+    tools.add(juce::var(toolGetJob));
+
+    // cancel_job
+    auto* toolCancelJob = new juce::DynamicObject();
+    toolCancelJob->setProperty("name", "cancel_job");
+    toolCancelJob->setProperty("description", "Cancel a queued or running job by jobId.");
+    toolCancelJob->setProperty("inputSchema", makeSchema({
+        {"job_id", makeProp("string", "The jobId to cancel")}
+    }, {"job_id"}));
+    tools.add(juce::var(toolCancelJob));
+
+    // get_job_status (kept for backwards compatibility)
     auto* toolGetJobStatus = new juce::DynamicObject();
     toolGetJobStatus->setProperty("name", "get_job_status");
     toolGetJobStatus->setProperty("description", "Get the status and progress of SVS generation jobs.");
@@ -2717,6 +2917,12 @@ void McpServer::handleToolsCall(const juce::var& reqId, const juce::var& params)
     
     if (toolName == "get_shadow_state") {
         executeGetShadowState(reqId);
+    } else if (toolName == "list_jobs") {
+        executeListJobs(reqId);
+    } else if (toolName == "get_job") {
+        executeGetJob(reqId, toolArgs);
+    } else if (toolName == "cancel_job") {
+        executeCancelJob(reqId, toolArgs);
     } else if (toolName == "get_job_status") {
         executeGetJobStatus(reqId, toolArgs);
     } else if (toolName == "get_state_delta") {
@@ -3302,7 +3508,11 @@ std::string McpServer::generateCompositionGuide() const {
     guide += "- **Render Audio:** Use `render_to_file` to export a high-quality mix to a `.wav` file.\n\n";
     guide += "## 4. Singing and Lyrics\n";
     guide += "- **Set lyrics per note:** Use `set_note_lyrics` to attach syllables and melisma continuation markers to MIDI notes for SVS rendering.\n";
-    guide += "- **Syllables notation:** Syllables are joined dynamically into region-level lyrics; use a trailing hyphen (e.g., 'star-') for starting/middle syllables, a leading hyphen (e.g., '-light') for ending syllables, and a blank lyric with `is_melisma: true` to extend a syllable.\n";
+    guide += "- **Syllables notation:** Syllables are joined dynamically into region-level lyrics; use a trailing hyphen (e.g., 'star-') for starting/middle syllables, a leading hyphen (e.g., '-light') for ending syllables, and a blank lyric with `is_melisma: true` to extend a syllable.\n\n";
+    guide += "## 5. How the Pairing Sounds (Co-writer Guide)\n";
+    guide += "- **Describe before you change:** Explain musical intent before executing large transformations or re-harmonizations.\n";
+    guide += "- **Propose Take Options:** Utilize take stacks (`takes` + `activeTakeId`) to offer 2 or 3 distinct variations without replacing human ideas.\n";
+    guide += "- **Preserve Human Source Material:** Treat human-placed notes, melodies, and rhythms as original source material to develop.\n";
     return guide;
 }
 
@@ -3740,13 +3950,7 @@ void McpServer::executeGenerateAudioStub(const juce::var& reqId, const juce::var
             sendErrorResponse(reqId, -32603, "Failed to start guest process");
             return;
         }
-        // Wait up to 5 seconds for version handshake to complete on background thread
-        int attempts = 0;
-        while ((!client->isGuestAlive() || !client->isHandshakeCompleted()) && attempts < 50) {
-            juce::Thread::sleep(100);
-            attempts++;
-        }
-        if (!client->isGuestAlive() || !client->isHandshakeCompleted()) {
+        if (!client->waitForHandshake(5000)) {
             sendErrorResponse(reqId, -32603, "Guest process started but handshake did not complete in time.");
             return;
         }
@@ -3830,17 +4034,12 @@ void McpServer::executeRegenerateVocalTake(const juce::var& reqId, const juce::v
         return;
     }
 
-    if (!client->isGuestAlive()) {
+    if (!client->isGuestAlive() || !client->isHandshakeCompleted()) {
         if (!client->startGuest()) {
             sendErrorResponse(reqId, -32603, "Failed to start guest process");
             return;
         }
-        int attempts = 0;
-        while (!client->isGuestAlive() && attempts < 30) {
-            juce::Thread::sleep(100);
-            attempts++;
-        }
-        if (!client->isGuestAlive()) {
+        if (!client->waitForHandshake(5000)) {
             sendErrorResponse(reqId, -32603, "Guest process started but handshake did not complete in time.");
             return;
         }
@@ -4201,12 +4400,129 @@ void McpServer::executeGetGuiStatus(const juce::var& reqId) {
     result->setProperty("timestamp", juce::Time::getCurrentTime().toString(true, true));
     result->setProperty("timestamp_unix", juce::Time::currentTimeMillis() / 1000.0);
     result->setProperty("ipc_dir", mIpcDir.getFullPathName());
+    result->setProperty("busy_jobs", mJobQueue.getBusyCount());
 
     injectResponseMeta(result.get());
 
     juce::DynamicObject::Ptr contentObj = new juce::DynamicObject();
     contentObj->setProperty("type", "text");
     contentObj->setProperty("text", juce::JSON::toString(juce::var(result), false));
+
+    juce::Array<juce::var> contentArray;
+    contentArray.add(juce::var(contentObj));
+
+    juce::DynamicObject::Ptr resObj = new juce::DynamicObject();
+    resObj->setProperty("content", contentArray);
+    resObj->setProperty("isError", false);
+
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    root->setProperty("result", juce::var(resObj));
+
+    sendResponse(juce::var(root));
+}
+
+void McpServer::executeListJobs(const juce::var& reqId) {
+    auto jobs = mJobQueue.listJobs();
+    juce::Array<juce::var> jobsArr;
+
+    for (const auto& j : jobs) {
+        auto* jobObj = new juce::DynamicObject();
+        jobObj->setProperty("job_id", juce::String(j.jobId));
+        jobObj->setProperty("kind", juce::String(j.kind));
+        jobObj->setProperty("title", juce::String(j.title));
+        jobObj->setProperty("status", juce::String(jobStatusToString(j.status)));
+        jobObj->setProperty("progress", j.progress);
+        jobObj->setProperty("cost_estimate_sec", j.costEstimateSec);
+        if (!j.resultRef.empty()) jobObj->setProperty("result_ref", juce::String(j.resultRef));
+        if (!j.error.empty()) jobObj->setProperty("error", juce::String(j.error));
+        jobsArr.add(juce::var(jobObj));
+    }
+
+    auto* resultObj = new juce::DynamicObject();
+    resultObj->setProperty("jobs", jobsArr);
+    resultObj->setProperty("busy_count", mJobQueue.getBusyCount());
+    injectResponseMeta(resultObj);
+
+    juce::DynamicObject::Ptr contentObj = new juce::DynamicObject();
+    contentObj->setProperty("type", "text");
+    contentObj->setProperty("text", juce::JSON::toString(juce::var(resultObj), false));
+
+    juce::Array<juce::var> contentArray;
+    contentArray.add(juce::var(contentObj));
+
+    juce::DynamicObject::Ptr resObj = new juce::DynamicObject();
+    resObj->setProperty("content", contentArray);
+    resObj->setProperty("isError", false);
+
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    root->setProperty("result", juce::var(resObj));
+
+    sendResponse(juce::var(root));
+}
+
+void McpServer::executeGetJob(const juce::var& reqId, const juce::var& params) {
+    std::string jobId;
+    if (auto* obj = params.getDynamicObject()) {
+        jobId = obj->getProperty("job_id").toString().toStdString();
+    }
+
+    Job jobSnap;
+    if (!mJobQueue.getJob(jobId, jobSnap)) {
+        sendErrorResponse(reqId, -32602, "Job not found: " + jobId);
+        return;
+    }
+
+    auto* jobObj = new juce::DynamicObject();
+    jobObj->setProperty("job_id", juce::String(jobSnap.jobId));
+    jobObj->setProperty("kind", juce::String(jobSnap.kind));
+    jobObj->setProperty("title", juce::String(jobSnap.title));
+    jobObj->setProperty("status", juce::String(jobStatusToString(jobSnap.status)));
+    jobObj->setProperty("progress", jobSnap.progress);
+    jobObj->setProperty("cost_estimate_sec", jobSnap.costEstimateSec);
+    if (!jobSnap.resultRef.empty()) jobObj->setProperty("result_ref", juce::String(jobSnap.resultRef));
+    if (!jobSnap.error.empty()) jobObj->setProperty("error", juce::String(jobSnap.error));
+
+    injectResponseMeta(jobObj);
+
+    juce::DynamicObject::Ptr contentObj = new juce::DynamicObject();
+    contentObj->setProperty("type", "text");
+    contentObj->setProperty("text", juce::JSON::toString(juce::var(jobObj), false));
+
+    juce::Array<juce::var> contentArray;
+    contentArray.add(juce::var(contentObj));
+
+    juce::DynamicObject::Ptr resObj = new juce::DynamicObject();
+    resObj->setProperty("content", contentArray);
+    resObj->setProperty("isError", false);
+
+    auto* root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", reqId);
+    root->setProperty("result", juce::var(resObj));
+
+    sendResponse(juce::var(root));
+}
+
+void McpServer::executeCancelJob(const juce::var& reqId, const juce::var& params) {
+    std::string jobId;
+    if (auto* obj = params.getDynamicObject()) {
+        jobId = obj->getProperty("job_id").toString().toStdString();
+    }
+
+    bool cancelled = mJobQueue.cancelJob(jobId);
+
+    auto* resultObj = new juce::DynamicObject();
+    resultObj->setProperty("job_id", juce::String(jobId));
+    resultObj->setProperty("cancelled", cancelled);
+    injectResponseMeta(resultObj);
+
+    juce::DynamicObject::Ptr contentObj = new juce::DynamicObject();
+    contentObj->setProperty("type", "text");
+    contentObj->setProperty("text", juce::JSON::toString(juce::var(resultObj), false));
 
     juce::Array<juce::var> contentArray;
     contentArray.add(juce::var(contentObj));

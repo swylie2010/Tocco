@@ -96,6 +96,49 @@ void PianoRollEditor::initEditingDepthToolbar() {
     addAndMakeVisible(mQuantizeGridCombo);
     mQuantizeGridCombo.getProperties().set("isSnap", true);
 
+    const auto& tunings = getAvailableTunings();
+    for (size_t i = 0; i < tunings.size(); ++i) {
+        mTuningCombo.addItem(tunings[i].name, static_cast<int>(i + 1));
+    }
+    mTuningCombo.setSelectedId(1, juce::dontSendNotification);
+    mTuningCombo.onChange = [this]() {
+        int id = mTuningCombo.getSelectedId();
+        const auto& avail = getAvailableTunings();
+        if (id >= 1 && id <= static_cast<int>(avail.size())) {
+            std::string selectedKey = avail[id - 1].key;
+            if (mProject.projectTuning != selectedKey) {
+                mUndoStack.executeCommand(std::make_unique<SetProjectTuningCommand>(selectedKey), mProject);
+            }
+        }
+    };
+    addAndMakeVisible(mTuningCombo);
+
+    mCentsLabel.setFont(juce::Font(10.0f, juce::Font::bold));
+    mCentsLabel.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(mCentsLabel);
+
+    mCentsInspectorSlider.setSliderStyle(juce::Slider::IncDecButtons);
+    mCentsInspectorSlider.setRange(-1200.0, 1200.0, 1.0);
+    mCentsInspectorSlider.setValue(0.0, juce::dontSendNotification);
+    mCentsInspectorSlider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 48, 18);
+    mCentsInspectorSlider.setTextValueSuffix(" ¢");
+    mCentsInspectorSlider.setTooltip("Selected Note Cents Offset (-1200¢ to +1200¢)");
+    mCentsInspectorSlider.onValueChange = [this]() {
+        auto* reg = getActiveRegion(mProject, mTrackId, mRegionId);
+        if (!reg) return;
+        double newCents = mCentsInspectorSlider.getValue();
+        for (const auto& noteId : mSelectedNoteIds) {
+            auto noteIt = std::find_if(reg->midiNotes.begin(), reg->midiNotes.end(),
+                                       [&](const MidiNote& n) { return n.id == noteId; });
+            if (noteIt != reg->midiNotes.end() && std::abs(noteIt->pitchOffsetCents - newCents) > 0.01) {
+                mUndoStack.executeCommand(std::make_unique<UpdateMidiNoteCommand>(
+                    noteIt->id, noteIt->pitch, noteIt->startBeat, noteIt->lengthBeats, noteIt->velocity, newCents), mProject);
+            }
+        }
+        mCanvas.repaint();
+    };
+    addAndMakeVisible(mCentsInspectorSlider);
+
     mQuantizeAmountSlider.setRange(0.0, 1.0, 0.05);
     mQuantizeAmountSlider.setValue(1.0, juce::dontSendNotification);
     mQuantizeAmountSlider.setSliderStyle(juce::Slider::LinearHorizontal);
@@ -139,6 +182,28 @@ void PianoRollEditor::setRegion(const std::string& trackId, const std::string& r
         mCanvas.setSize(static_cast<int>(w), static_cast<int>(h));
         mViewport.setViewPosition(0, static_cast<int>(getNoteY(60) - mViewport.getHeight() / 2));
         mSelectedNoteIds.clear();
+        updateCentsInspectorFromSelection();
+
+        const auto& tunings = getAvailableTunings();
+        for (size_t i = 0; i < tunings.size(); ++i) {
+            if (tunings[i].key == mProject.projectTuning) {
+                mTuningCombo.setSelectedId(static_cast<int>(i + 1), juce::dontSendNotification);
+                break;
+            }
+        }
+    }
+}
+
+void PianoRollEditor::updateCentsInspectorFromSelection() {
+    auto* reg = getActiveRegion(mProject, mTrackId, mRegionId);
+    if (!reg || mSelectedNoteIds.empty()) {
+        mCentsInspectorSlider.setValue(0.0, juce::dontSendNotification);
+        return;
+    }
+    auto noteIt = std::find_if(reg->midiNotes.begin(), reg->midiNotes.end(),
+                               [&](const MidiNote& n) { return n.id == mSelectedNoteIds.back(); });
+    if (noteIt != reg->midiNotes.end()) {
+        mCentsInspectorSlider.setValue(noteIt->pitchOffsetCents, juce::dontSendNotification);
     }
 }
 
@@ -277,6 +342,26 @@ void PianoRollEditor::resized() {
         mQuantizeAmountSlider.setVisible(true);
     } else {
         mQuantizeAmountSlider.setVisible(false);
+    }
+
+    int tuningWidth = 130;
+    if (topBar.getWidth() >= tuningWidth) {
+        mTuningCombo.setBounds(topBar.removeFromRight(tuningWidth).reduced(4));
+        mTuningCombo.setVisible(true);
+    } else {
+        mTuningCombo.setVisible(false);
+    }
+
+    int centsWidth = 70;
+    int centsLabelWidth = 35;
+    if (topBar.getWidth() >= centsWidth + centsLabelWidth) {
+        mCentsInspectorSlider.setBounds(topBar.removeFromRight(centsWidth).reduced(2, 5));
+        mCentsLabel.setBounds(topBar.removeFromRight(centsLabelWidth));
+        mCentsInspectorSlider.setVisible(true);
+        mCentsLabel.setVisible(true);
+    } else {
+        mCentsInspectorSlider.setVisible(false);
+        mCentsLabel.setVisible(false);
     }
 
     auto velocityArea = area.removeFromBottom(80);
@@ -478,6 +563,23 @@ void PianoRollEditor::drawNotes(juce::Graphics& g) {
             g.strokePath(p, juce::PathStrokeType(1.0f));
         }
 
+        // Cents offset visual tint & degree marker (Milestone F15)
+        if (std::abs(note.pitchOffsetCents) > 0.001) {
+            juce::Colour centsTint = (note.pitchOffsetCents > 0.0) 
+                ? juce::Colour(0xfff59e0b).withAlpha(0.35f) // Amber warm shift for positive cents
+                : juce::Colour(0xff06b6d4).withAlpha(0.35f); // Cyan cool shift for negative cents
+            g.setColour(centsTint);
+            g.fillPath(p);
+
+            if (rect.getWidth() > 15.0f) {
+                g.setColour(juce::Colours::white);
+                g.setFont(juce::Font(10.0f, juce::Font::bold));
+                char centsStr[16];
+                std::snprintf(centsStr, sizeof(centsStr), "%+d¢", static_cast<int>(std::round(note.pitchOffsetCents)));
+                g.drawText(centsStr, rect.toNearestInt(), juce::Justification::centred, true);
+            }
+        }
+
         // Selected note right-edge resize handle
         if (isSelected && rect.getWidth() > 8.0f) {
             g.setColour(juce::Colours::white.withAlpha(0.7f));
@@ -654,6 +756,7 @@ void PianoRollEditor::mouseDown(const juce::MouseEvent& event) {
         }
         mSelectedNoteIds.push_back(noteId);
     }
+    updateCentsInspectorFromSelection();
     
     mDrag.notes.clear();
     mDrag.isResizing = isOverNoteRightEdge(event, *noteIt);
@@ -699,6 +802,7 @@ void PianoRollEditor::mouseDrag(const juce::MouseEvent& event) {
             } else {
                 mSelectedNoteIds = boxSelected;
             }
+            updateCentsInspectorFromSelection();
         }
         mCanvas.repaint();
         mVelocityLane.repaint();
@@ -772,10 +876,12 @@ void PianoRollEditor::triggerAddNote(double beat, int pitch) {
     if (mScaleSnapActive) {
         snappedPitch = snapPitchToScale(pitch, mProject.keyRoot, mProject.keyScale);
     }
-    MidiNote note{"", snappedPitch, snappedBeat, 1.0, 0.8f};
+    double centsOffset = getCentsOffsetForPitchAndTuning(snappedPitch, mProject.projectTuning);
+    MidiNote note{"", snappedPitch, snappedBeat, 1.0, 0.8f, centsOffset};
     mUndoStack.executeCommand(std::make_unique<AddMidiNoteCommand>(mRegionId, note), mProject);
     mCanvas.repaint();
     mVelocityLane.repaint();
+    updateCentsInspectorFromSelection();
 }
 
 void PianoRollEditor::triggerUpdateNoteDrag(const juce::MouseEvent& event) {

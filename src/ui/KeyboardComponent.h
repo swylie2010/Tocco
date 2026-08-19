@@ -30,6 +30,7 @@ public:
 
     // Callbacks to trigger note on/off from mouse clicks
     std::function<void(int, float)> onNoteOn;
+    std::function<void(int, double, float)> onNoteOnWithCents;
     std::function<void(int)> onNoteOff;
     std::function<void()> onHide;
     std::function<void(int)> onOctaveChanged;
@@ -39,11 +40,14 @@ public:
     void setOctave(int octave);
     void setVelocity(float val);
     float getVelocity() const { return static_cast<float>(mVelocitySlider.getValue()); }
+    bool isQuarterToneActive() const { return mQuarterToneActive; }
+    void setQuarterToneActive(bool active);
 
     // Test accessors
     const juce::TextButton& getHideButton() const { return mHideButton; }
     const juce::TextButton& getOctaveDownButton() const { return mOctaveDownButton; }
     const juce::TextButton& getOctaveUpButton() const { return mOctaveUpButton; }
+    const juce::TextButton& getQuarterToneButton() const { return mQuarterToneButton; }
     const juce::Slider& getVelocitySlider() const { return mVelocitySlider; }
     const juce::ComboBox& getSoundPicker() const { return mSoundPicker; }
     int getBaseOctave() const { return mBaseOctave; }
@@ -56,6 +60,7 @@ private:
     juce::Label mMidiStatusLabel;
     juce::TextButton mOctaveDownButton{"-"};
     juce::TextButton mOctaveUpButton{"+"};
+    juce::TextButton mQuarterToneButton{"¼ Tone"};
     juce::Label mOctaveValLabel;
     juce::Slider mVelocitySlider;
     juce::Label mVelocityLabel{"Vel", "Vel"};
@@ -67,6 +72,7 @@ private:
 
     int mBaseOctave{4};
     int mCurrentPressedNote{-1};
+    bool mQuarterToneActive{false};
 
     // Helper bounds getters
     juce::Rectangle<int> getKeyWellBounds() const;

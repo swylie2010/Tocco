@@ -223,6 +223,7 @@ AudioEngine::AudioEngine() {
 
 AudioEngine::~AudioEngine() {
     mRecordThread.stopThread(1000);
+    processPluginActions();
     clearPluginsInternal();
     reclaimPlugins();
     
@@ -484,11 +485,12 @@ void AudioEngine::processAudioRecording(const juce::AudioBuffer<float>& inputBuf
             double bpm = getBpm();
             double sr = mSampleRate.load(std::memory_order_relaxed);
             double beatsPerSample = (sr > 0.0 && bpm > 0.0) ? (bpm / (60.0 * sr)) : 0.0;
+            int passIdx = mCurrentRecordPassIndex.load(std::memory_order_relaxed);
             
             for (const auto& recTrack : recState->tracks) {
-                if (recTrack.writer != nullptr) {
+                if (passIdx < static_cast<int>(recTrack.writers.size()) && recTrack.writers[passIdx] != nullptr) {
                     int startSampleIndex = -1;
-                    if (currentPlayhead >= recTrack.startBeat) {
+                    if (currentPlayhead >= recTrack.startBeat || passIdx > 0) {
                         startSampleIndex = 0;
                     } else if (beatsPerSample > 0.0) {
                         double endPlayhead = currentPlayhead + numSamples * beatsPerSample;
@@ -502,7 +504,7 @@ void AudioEngine::processAudioRecording(const juce::AudioBuffer<float>& inputBuf
                         int inputChan = recTrack.inputChannel % inputBuffer.getNumChannels();
                         const float* inputData = inputBuffer.getReadPointer(inputChan) + startSampleIndex;
                         const float* channels[1] = { inputData };
-                        recTrack.writer->write(channels, numSamples - startSampleIndex);
+                        recTrack.writers[passIdx]->write(channels, numSamples - startSampleIndex);
                     }
                 }
             }
@@ -531,10 +533,11 @@ void AudioEngine::updateTrackPeakMeter(const juce::AudioBuffer<float>& trackBuff
         if (chPeak > trackPeak) trackPeak = chPeak;
     }
     float curPeak = mInputPeaks[meterIdx].load(std::memory_order_relaxed);
-    mInputPeaks[meterIdx].store(std::max(trackPeak, curPeak), std::memory_order_relaxed);
+    float newPeak = std::max(trackPeak, curPeak * 0.82f);
+    mInputPeaks[meterIdx].store(newPeak, std::memory_order_relaxed);
 }
 
-void AudioEngine::renderSingleTrack(const ProcessedTrackInfo& track, const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, double startBeat, int numSamples, juce::AudioBuffer<float>& trackBuffer, bool anySoloed) {
+void AudioEngine::renderSingleTrack(const ProcessedTrackInfo& track, const ProcessedTrackListState& tracksState, const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, double startBeat, int numSamples, juce::AudioBuffer<float>& trackBuffer, bool anySoloed) {
     trackBuffer.clear(0, numSamples);
     
     int meterIdx = track.meterIndex;
@@ -546,14 +549,12 @@ void AudioEngine::renderSingleTrack(const ProcessedTrackInfo& track, const juce:
     bool effectiveMuted = track.isMuted;
     bool effectiveSoloed = track.isSoloed;
     if (track.vcaGroup >= 0) {
-        if (const auto* snap = mTrackSnapshotHandler.get()) {
-            for (const auto& vca : snap->vcaGroups) {
-                if (vca.id == track.vcaGroup) {
-                    effectiveVolDb += vca.volumeDb;
-                    if (vca.isMuted) effectiveMuted = true;
-                    if (vca.isSoloed) effectiveSoloed = true;
-                    break;
-                }
+        for (const auto& vca : tracksState.vcaGroups) {
+            if (vca.id == track.vcaGroup) {
+                effectiveVolDb += vca.volumeDb;
+                if (vca.isMuted) effectiveMuted = true;
+                if (vca.isSoloed) effectiveSoloed = true;
+                break;
             }
         }
     }
@@ -710,7 +711,7 @@ void AudioEngine::renderSingleTrack(const ProcessedTrackInfo& track, const juce:
         bool isPlaying = mIsPlaying.load(std::memory_order_relaxed);
         bool isTailSilent = (!isPlaying && mStoppedSamplesCounter > 441000);
         if (!isTailSilent || track.isArmed) {
-            applyTrackDsp(mTrackDsp[track.meterIndex], track, trackBuffer, numSamples, startBeat, mIncomingMidiBuffer);
+            applyTrackDsp(mTrackDsp[track.meterIndex], track, trackBuffer, numSamples, startBeat, mTrackMidiBuffer);
         }
         updateTrackPeakMeter(trackBuffer, track.meterIndex, numSamples);
     }
@@ -757,17 +758,36 @@ void AudioEngine::renderAndMixTracks(const ProcessedTrackListState& tracksState,
         if (track.type == TrackType::Bus) continue;
 
         // Render source track audio into mTrackBuffer
-        renderSingleTrack(track, inputBuffer, outputBuffer, startBeat, numSamples, mTrackBuffer, anySoloed);
+        renderSingleTrack(track, tracksState, inputBuffer, outputBuffer, startBeat, numSamples, mTrackBuffer, anySoloed);
 
-        // Process aux sends for this track
-        for (const auto& send : track.sends) {
-            if (!send.isBypassed) {
-                if (const auto* destTrack = findTrackById(send.targetTrackId)) {
-                    if (destTrack->type == TrackType::Bus && destTrack->meterIndex >= 0 && destTrack->meterIndex < kMaxTracks) {
-                        float sendGain = juce::Decibels::decibelsToGain(send.sendLevelDb);
-                        auto& busBuf = mBusBuffers[destTrack->meterIndex];
-                        for (int c = 0; c < reqChannels; ++c) {
-                            busBuf.addFrom(c, 0, mTrackBuffer, c, 0, numSamples, sendGain);
+        // Calculate effective mute/solo and volume for track
+        bool effectiveSoloed = track.isSoloed;
+        bool effectiveMuted = track.isMuted;
+        float effVol = track.volumeDb;
+        if (track.vcaGroup >= 0) {
+            for (const auto& vca : tracksState.vcaGroups) {
+                if (vca.id == track.vcaGroup) {
+                    if (vca.isMuted) effectiveMuted = true;
+                    if (vca.isSoloed) effectiveSoloed = true;
+                    effVol += vca.volumeDb;
+                    break;
+                }
+            }
+        }
+        bool shouldMix = anySoloed ? (effectiveSoloed && !effectiveMuted) : !effectiveMuted;
+
+        // Process aux sends for this track (honors shouldMix gate)
+        if (shouldMix) {
+            for (const auto& send : track.sends) {
+                if (!send.isBypassed) {
+                    if (const auto* destTrack = findTrackById(send.targetTrackId)) {
+                        if (destTrack->type == TrackType::Bus && destTrack->meterIndex >= 0 && destTrack->meterIndex < kMaxTracks) {
+                            float totalSendDb = send.sendLevelDb + (send.isPreFader ? 0.0f : effVol);
+                            float sendGain = juce::Decibels::decibelsToGain(totalSendDb);
+                            auto& busBuf = mBusBuffers[destTrack->meterIndex];
+                            for (int c = 0; c < reqChannels; ++c) {
+                                busBuf.addFrom(c, 0, mTrackBuffer, c, 0, numSamples, sendGain);
+                            }
                         }
                     }
                 }
@@ -775,16 +795,10 @@ void AudioEngine::renderAndMixTracks(const ProcessedTrackListState& tracksState,
         }
 
         // Output routing (if targeted to a bus track instead of master)
-        if (!track.outputTrackId.empty() && track.outputTrackId != "master") {
+        if (shouldMix && !track.outputTrackId.empty() && track.outputTrackId != "master") {
             if (const auto* destBusTrack = findTrackById(track.outputTrackId)) {
                 if (destBusTrack->type == TrackType::Bus && destBusTrack->meterIndex >= 0 && destBusTrack->meterIndex < kMaxTracks) {
-                    float effVol = track.volumeDb;
-                    if (track.vcaGroup >= 0) {
-                        for (const auto& vca : tracksState.vcaGroups) {
-                            if (vca.id == track.vcaGroup) { effVol += vca.volumeDb; break; }
-                        }
-                    }
-                    float gain = (anySoloed ? (track.isSoloed && !track.isMuted) : !track.isMuted) ? juce::Decibels::decibelsToGain(effVol) : 0.0f;
+                    float gain = juce::Decibels::decibelsToGain(effVol);
                     if (gain > 0.00001f) {
                         auto& destBus = mBusBuffers[destBusTrack->meterIndex];
                         for (int c = 0; c < reqChannels; ++c) {
@@ -946,18 +960,18 @@ void AudioEngine::processBlockInternal(const juce::AudioBuffer<float>& inputBuff
         mStoppedSamplesCounter += numSamples;
     }
 
-    if (tracksState != nullptr) {
-        processLiveMidi(midiMessages, *tracksState);
-        processMidiInputQueue(*tracksState);
-    }
-
     outputBuffer.clear();
 
     if (!isPlaying) {
+        if (tracksState != nullptr) {
+            processLiveMidi(midiMessages, *tracksState);
+            processMidiInputQueue(*tracksState);
+        }
+
         mLastEndBeat = -1.0;
         for (int idx = 0; idx < kMaxTracks; ++idx) {
             float peak = mInputPeaks[idx].load(std::memory_order_relaxed);
-            mInputPeaks[idx].store(peak * 0.95f, std::memory_order_relaxed);
+            mInputPeaks[idx].store(peak * 0.82f, std::memory_order_relaxed);
         }
         
         if (tracksState != nullptr) {
@@ -1055,7 +1069,31 @@ void AudioEngine::processBlockInternal(const juce::AudioBuffer<float>& inputBuff
 
             // Perform transport wrap to cycleStart
             mPlayheadBeats.store(cycleStart, std::memory_order_relaxed);
-            mLastEndBeat = cycleStart;
+            mLastEndBeat = -1.0;
+
+            if (mIsRecording.load(std::memory_order_relaxed)) {
+                int prevPass = mCurrentRecordPassIndex.fetch_add(1, std::memory_order_relaxed);
+                for (int t = 0; t < kMaxTracks; ++t) {
+                    for (int p = 0; p < 128; ++p) {
+                        if (mActiveRecordingNotes[t][p].active) {
+                            double noteStart = mActiveRecordingNotes[t][p].startBeat;
+                            float vel = mActiveRecordingNotes[t][p].velocity;
+                            double len = cycleEnd - noteStart;
+                            if (len > 0.0) {
+                                QueuedRecordedMidiNote qNote;
+                                qNote.trackMeterIndex = t;
+                                qNote.pitch = p;
+                                qNote.startBeat = noteStart;
+                                qNote.lengthBeats = len;
+                                qNote.velocity = vel;
+                                qNote.passIndex = prevPass;
+                                mRecordedMidiNotesQueue.push(qNote);
+                            }
+                            mActiveRecordingNotes[t][p].startBeat = cycleStart;
+                        }
+                    }
+                }
+            }
 
             // Turn off sounding notes across loop point to prevent stuck notes
             clearVoicesInternal();
@@ -1087,6 +1125,11 @@ void AudioEngine::processBlockInternal(const juce::AudioBuffer<float>& inputBuff
             }
             return;
         }
+    }
+
+    if (tracksState != nullptr) {
+        processLiveMidi(midiMessages, *tracksState);
+        processMidiInputQueue(*tracksState);
     }
 
     if (std::abs(startBeat - mLastEndBeat) > 0.0001) {
@@ -1733,47 +1776,64 @@ int AudioEngine::getMeterIndexForTrack(std::string_view trackId) const {
 }
 
 void AudioEngine::startAudioRecording(const std::map<std::string, RecordingFileInfo>& recordingInfo, double startBeat) {
-    // 1. Prepare writers outside the lock
+    mCurrentRecordPassIndex.store(0, std::memory_order_release);
     std::vector<RecordingTrack> tempWriters;
     std::vector<EngineRecordTrackInfo> activeTracks;
     
     double sampleRate = mSampleRate.load(std::memory_order_relaxed);
     if (sampleRate <= 0.0) sampleRate = 44100.0;
     
+    constexpr int kMaxPasses = 16;
     for (const auto& [trackId, info] : recordingInfo) {
-        juce::File file(info.filePath);
-        if (file.existsAsFile()) {
-            file.deleteFile();
-        }
-        
-        auto fileStream = std::make_unique<juce::FileOutputStream>(file);
-        if (fileStream && fileStream->openedOk()) {
-            juce::WavAudioFormat wavFormat;
-            auto writer = wavFormat.createWriterFor(fileStream.release(), sampleRate, 1, 16, {}, 0);
-            if (writer != nullptr) {
-                auto threadedWriter = std::shared_ptr<juce::AudioFormatWriter::ThreadedWriter>(
-                    new juce::AudioFormatWriter::ThreadedWriter(writer, mRecordThread, 32768)
-                );
-                
-                EngineRecordTrackInfo recTrack;
-                recTrack.trackId = trackId;
-                recTrack.inputChannel = info.inputChannel;
-                recTrack.writer = threadedWriter;
-                recTrack.startBeat = startBeat;
-                activeTracks.push_back(recTrack);
-                
-                tempWriters.push_back({
-                    trackId,
-                    info.inputChannel,
-                    threadedWriter,
-                    info.filePath,
-                    startBeat
-                });
+        EngineRecordTrackInfo recTrack;
+        recTrack.trackId = trackId;
+        recTrack.inputChannel = info.inputChannel;
+        recTrack.startBeat = startBeat;
+
+        juce::File baseFile(info.filePath);
+        std::string stem = baseFile.getFileNameWithoutExtension().toStdString();
+        std::string ext = baseFile.getFileExtension().toStdString();
+
+        for (int p = 0; p < kMaxPasses; ++p) {
+            std::string passPath = info.filePath;
+            if (p > 0) {
+                juce::File pf = baseFile.getParentDirectory().getChildFile(stem + "_pass_" + std::to_string(p + 1) + ext);
+                passPath = pf.getFullPathName().toStdString();
             }
+
+            juce::File file(passPath);
+            if (file.existsAsFile()) {
+                file.deleteFile();
+            }
+            
+            auto fileStream = std::make_unique<juce::FileOutputStream>(file);
+            if (fileStream && fileStream->openedOk()) {
+                juce::WavAudioFormat wavFormat;
+                auto writer = wavFormat.createWriterFor(fileStream.release(), sampleRate, 1, 16, {}, 0);
+                if (writer != nullptr) {
+                    auto threadedWriter = std::shared_ptr<juce::AudioFormatWriter::ThreadedWriter>(
+                        new juce::AudioFormatWriter::ThreadedWriter(writer, mRecordThread, 32768)
+                    );
+                    recTrack.writers.push_back(threadedWriter);
+                    recTrack.filePaths.push_back(passPath);
+
+                    if (p == 0) {
+                        tempWriters.push_back({
+                            trackId,
+                            info.inputChannel,
+                            threadedWriter,
+                            passPath,
+                            startBeat
+                        });
+                    }
+                }
+            }
+        }
+        if (!recTrack.writers.empty()) {
+            activeTracks.push_back(recTrack);
         }
     }
     
-    // 2. Publish to the snapshot handler
     mCurrentWriters = std::move(tempWriters);
     EngineRecordState* newState = new EngineRecordState();
     newState->tracks = activeTracks;
@@ -1781,6 +1841,9 @@ void AudioEngine::startAudioRecording(const std::map<std::string, RecordingFileI
 }
 
 void AudioEngine::stopAudioRecording(std::vector<RecordedAudioFile>& recordedFiles) {
+    int totalPasses = mCurrentRecordPassIndex.load(std::memory_order_acquire) + 1;
+    const auto* recState = mRecordSnapshotHandler.getLatest();
+
     mRecordSnapshotHandler.publish(new EngineRecordState());
 
     bool callbackWasActive = false;
@@ -1803,50 +1866,59 @@ void AudioEngine::stopAudioRecording(std::vector<RecordedAudioFile>& recordedFil
     }
 
     if (callbackWasActive) {
-        // Wait for the snapshot references to be fully retired and reclaimed, dropping use_count to 1
         int timeout = 100;
         while (timeout > 0) {
             mRecordSnapshotHandler.reclaim();
             bool stillActive = false;
-            for (const auto& recTrack : mCurrentWriters) {
-                if (recTrack.writer.use_count() > 1) {
-                    stillActive = true;
-                    break;
+            if (recState != nullptr) {
+                for (const auto& recTrack : recState->tracks) {
+                    for (const auto& w : recTrack.writers) {
+                        if (w && w.use_count() > 1) {
+                            stillActive = true;
+                            break;
+                        }
+                    }
+                    if (stillActive) break;
                 }
             }
-            if (!stillActive) {
-                break;
-            }
+            if (!stillActive) break;
             juce::Thread::sleep(1);
             timeout--;
         }
     } else {
-        mRecordSnapshotHandler.updateAndGet();
         mRecordSnapshotHandler.reclaim();
     }
 
-    for (auto& recTrack : mCurrentWriters) {
-        double duration = 0.0;
-        recTrack.writer.reset();
-        
-        juce::File wavFile(recTrack.filePath);
-        if (wavFile.existsAsFile()) {
-            juce::AudioFormatManager fm;
-            fm.registerBasicFormats();
-            std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(wavFile));
-            if (reader != nullptr) {
-                duration = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
+    mCurrentWriters.clear();
+
+    if (recState != nullptr) {
+        double cycleStart = mCycleStartBeat.load(std::memory_order_relaxed);
+        for (const auto& recTrack : recState->tracks) {
+            for (int p = 0; p < totalPasses && p < static_cast<int>(recTrack.writers.size()); ++p) {
+                if (recTrack.writers[p] != nullptr) {
+                    const_cast<std::shared_ptr<juce::AudioFormatWriter::ThreadedWriter>&>(recTrack.writers[p]).reset();
+                    
+                    juce::File wavFile(recTrack.filePaths[p]);
+                    if (wavFile.existsAsFile() && wavFile.getSize() > 44) {
+                        juce::AudioFormatManager fm;
+                        fm.registerBasicFormats();
+                        std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(wavFile));
+                        if (reader != nullptr && reader->lengthInSamples > 0) {
+                            double duration = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
+                            double passStart = (p == 0) ? recTrack.startBeat : cycleStart;
+                            recordedFiles.push_back({
+                                recTrack.trackId,
+                                recTrack.filePaths[p],
+                                passStart,
+                                duration,
+                                p
+                            });
+                        }
+                    }
+                }
             }
         }
-        
-        recordedFiles.push_back({
-            recTrack.trackId,
-            recTrack.filePath,
-            recTrack.startBeat,
-            duration
-        });
     }
-    
     mCurrentWriters.clear();
 }
 
@@ -1901,7 +1973,7 @@ void AudioEngine::stopMidiRecording(std::vector<RecordedMidiNote>& recordedNotes
             }
         }
         if (!trackId.empty()) {
-            recordedNotes.push_back({ trackId, note.pitch, note.startBeat, note.lengthBeats, note.velocity });
+            recordedNotes.push_back({ trackId, note.pitch, note.startBeat, note.lengthBeats, note.velocity, note.passIndex });
         }
     }
 }
@@ -2254,7 +2326,7 @@ void AudioEngine::renderRegionSamples(juce::AudioBuffer<float>& trackBuffer, con
         float frac = static_cast<float>(fileIdx - std::floor(fileIdx));
         
         if (idx >= 0 && idx < fileLen) {
-            float gain = region.gain * calculateFadeGain(region, beat - region.startBeat);
+            float gain = 1.5f * region.gain * calculateFadeGain(region, beat - region.startBeat);
             for (int c = 0; c < trackBuffer.getNumChannels(); ++c) {
                 float srcVal = 0.0f;
                 if (fileNumChans > 0) {
@@ -2604,7 +2676,7 @@ void AudioEngine::applyTrackDsp(TrackDsp& dsp, const ProcessedTrackInfo& track, 
     for (int p = 0; p < dsp.numHostedPlugins; ++p) {
         auto* inst = dsp.hostedPlugins[p].instance;
         if (inst != nullptr) {
-            if (dsp.hostedPlugins[p].isFailed.load()) {
+            if (dsp.hostedPlugins[p].isFailed.load() || dsp.hostedPlugins[p].isBypassed.load()) {
                 continue; // Bypass!
             }
             int numInputChannels = inst->getTotalNumInputChannels();
@@ -2948,18 +3020,26 @@ void AudioEngine::processPluginActions() {
 
 void AudioEngine::reclaimPlugins() {
     juce::AudioPluginInstance* retired = nullptr;
-    std::vector<juce::AudioPluginInstance*> deferred;
     while (mRetireQueue.pop(retired)) {
         if (retired != nullptr) {
             if (mIsEditorOpen && mIsEditorOpen(retired)) {
-                deferred.push_back(retired);
+                mDeferredRetireList.push_back(retired);
             } else {
                 delete retired;
             }
         }
     }
-    for (auto* inst : deferred) {
-        retirePluginInstance(inst);
+    for (auto it = mDeferredRetireList.begin(); it != mDeferredRetireList.end(); ) {
+        if (*it != nullptr) {
+            if (mIsEditorOpen && mIsEditorOpen(*it)) {
+                ++it;
+            } else {
+                delete *it;
+                it = mDeferredRetireList.erase(it);
+            }
+        } else {
+            it = mDeferredRetireList.erase(it);
+        }
     }
 }
 
@@ -2979,6 +3059,9 @@ void AudioEngine::clearPluginsInternal() {
 }
 
 bool AudioEngine::syncHostedPlugins(const std::vector<EngineTrackInfo>& tracks) {
+    if (!isAudioCallbackActive()) {
+        processPluginActions();
+    }
     reclaimPlugins();
     
     // Clean up tracks from mTrackMeterMap that are no longer active
@@ -3155,11 +3238,19 @@ bool AudioEngine::syncHostedPlugins(const std::vector<EngineTrackInfo>& tracks) 
                     quarantinePlugin(desc.fileOrIdentifier.toStdString());
                 }
             } else {
-                auto* instance = mirror.plugins[loadedIdx].instance;
-                if (instance != nullptr) {
+                if (meterIdx >= 0 && meterIdx < kMaxTracks) {
+                    for (int p = 0; p < mTrackDsp[meterIdx].numHostedPlugins; ++p) {
+                        if (std::strcmp(mTrackDsp[meterIdx].hostedPlugins[p].id, fx.id.c_str()) == 0) {
+                            mTrackDsp[meterIdx].hostedPlugins[p].isBypassed.store(fx.isBypassed);
+                            break;
+                        }
+                    }
+                }
+                auto* existingInst = mirror.plugins[loadedIdx].instance;
+                if (existingInst != nullptr) {
                     try {
                         for (const auto& [paramName, paramVal] : fx.parameters) {
-                            for (auto* param : instance->getParameters()) {
+                            for (auto* param : existingInst->getParameters()) {
                                 if (param->getName(100).toStdString() == paramName) {
                                     if (std::abs(param->getValue() - paramVal) > 0.0001f) {
                                         param->setValueNotifyingHost(paramVal);
@@ -3189,6 +3280,10 @@ bool AudioEngine::syncHostedPlugins(const std::vector<EngineTrackInfo>& tracks) 
             }
         }
     }
+    if (!isAudioCallbackActive()) {
+        processPluginActions();
+    }
+    reclaimPlugins();
     return true;
 }
 
@@ -3270,17 +3365,43 @@ static void generatePianoSample(int midiNote, double sampleRate, juce::AudioBuff
     
     double phaseAcc = 0.0;
     double phaseInc = (2.0 * juce::MathConstants<double>::pi * static_cast<double>(f0)) / sampleRate;
-    double decayFactor = std::exp(-1.8 / sampleRate);
-    double currentEnv = 0.7;
+    double decayFactor = std::exp(-1.0 / sampleRate);
+    double currentEnv = 0.95;
 
     for (int s = 0; s < numSamples; ++s) {
-        channelData[s] = static_cast<float>(std::sin(phaseAcc) * currentEnv);
+        channelData[s] = static_cast<float>((std::sin(phaseAcc) + 0.3 * std::sin(2.0 * phaseAcc)) * currentEnv);
         phaseAcc += phaseInc;
         if (phaseAcc >= 2.0 * juce::MathConstants<double>::pi) {
             phaseAcc -= 2.0 * juce::MathConstants<double>::pi;
         }
         currentEnv *= decayFactor;
     }
+}
+
+void AudioEngine::initializeDefaultInstrument() {
+    auto logStep = [](const std::string& step) {
+        writeGlobalAppLog("InitDefaultInst", step);
+    };
+    logStep("Starting synth sample generation...");
+    std::vector<int> notes = {36, 48, 60, 72, 84, 96};
+    std::vector<int> loNotes = {0, 43, 55, 67, 79, 91};
+    std::vector<int> hiNotes = {42, 54, 66, 78, 90, 127};
+    double sr = 44100.0;
+    int samplesToRender = static_cast<int>(sr * 1.5);
+    std::vector<SampledInstrumentSound> newInstrument;
+    for (size_t i = 0; i < notes.size(); ++i) {
+        logStep("Generating note index " + std::to_string(i) + " (" + std::to_string(notes[i]) + ")...");
+        SampledInstrumentSound sound;
+        sound.rootNote = notes[i]; sound.loNote = loNotes[i]; sound.hiNote = hiNotes[i]; sound.sampleRate = sr;
+        sound.buffer = std::make_shared<juce::AudioBuffer<float>>();
+        sound.buffer->setSize(1, samplesToRender);
+        generatePianoSample(notes[i], sr, *sound.buffer);
+        newInstrument.push_back(sound);
+        logStep("Finished note index " + std::to_string(i));
+    }
+    logStep("Swapping default instrument snapshot...");
+    swapInstrumentSnapshot(std::move(newInstrument));
+    logStep("Default instrument initialized.");
 }
 
 void AudioEngine::swapInstrumentSnapshot(std::vector<SampledInstrumentSound> newSounds) {
@@ -3351,11 +3472,12 @@ void AudioEngine::drainUnconsumedMidiInput() {
 
 void AudioEngine::flushActiveMidiNotes() {
     double currentBeat = getPlayheadBeats();
+    int currentPass = mCurrentRecordPassIndex.load(std::memory_order_relaxed);
     for (int trackIdx = 0; trackIdx < kMaxTracks; ++trackIdx) {
         for (int pitch = 0; pitch < 128; ++pitch) {
             auto& activeNote = mActiveRecordingNotes[trackIdx][pitch];
             if (activeNote.active) {
-                QueuedRecordedMidiNote note{ trackIdx, pitch, activeNote.startBeat, std::max(0.05, currentBeat - activeNote.startBeat), activeNote.velocity };
+                QueuedRecordedMidiNote note{ trackIdx, pitch, activeNote.startBeat, std::max(0.05, currentBeat - activeNote.startBeat), activeNote.velocity, currentPass };
                 if (!mRecordedMidiNotesQueue.push(note)) {
                     mRecordedMidiQueueOverflow.store(true, std::memory_order_relaxed);
                 }
@@ -3382,6 +3504,7 @@ void AudioEngine::processMidiInputQueue(const ProcessedTrackListState& tracksSta
 }
 
 void AudioEngine::recordIncomingMidiMessageInternal(const juce::MidiMessage& message, int deviceIndex, double currentBeat, const ProcessedTrackListState& tracksState) {
+    int currentPass = mCurrentRecordPassIndex.load(std::memory_order_relaxed);
     if (message.isNoteOn()) {
         for (const auto& track : tracksState.tracks) {
             if ((track.type == TrackType::Midi || track.type == TrackType::Drummer) && track.isArmed) {
@@ -3403,7 +3526,7 @@ void AudioEngine::recordIncomingMidiMessageInternal(const juce::MidiMessage& mes
                     if (trackIdx >= 0 && trackIdx < kMaxTracks && pitch >= 0 && pitch < 128) {
                         auto& activeNote = mActiveRecordingNotes[trackIdx][pitch];
                         if (activeNote.active) {
-                            QueuedRecordedMidiNote note{ trackIdx, pitch, activeNote.startBeat, std::max(0.05, currentBeat - activeNote.startBeat), activeNote.velocity };
+                            QueuedRecordedMidiNote note{ trackIdx, pitch, activeNote.startBeat, std::max(0.05, currentBeat - activeNote.startBeat), activeNote.velocity, currentPass };
                             if (!mRecordedMidiNotesQueue.push(note)) {
                                 mRecordedMidiQueueOverflow.store(true, std::memory_order_relaxed);
                             }
@@ -3416,31 +3539,7 @@ void AudioEngine::recordIncomingMidiMessageInternal(const juce::MidiMessage& mes
     }
 }
 
-void AudioEngine::initializeDefaultInstrument() {
-    auto logStep = [](const std::string& step) {
-        writeGlobalAppLog("InitDefaultInst", step);
-    };
-    logStep("Starting synth sample generation...");
-    std::vector<int> notes = {36, 48, 60, 72, 84, 96};
-    std::vector<int> loNotes = {0, 43, 55, 67, 79, 91};
-    std::vector<int> hiNotes = {42, 54, 66, 78, 90, 127};
-    double sr = 44100.0;
-    int samplesToRender = static_cast<int>(sr * 0.1);
-    std::vector<SampledInstrumentSound> newInstrument;
-    for (size_t i = 0; i < notes.size(); ++i) {
-        logStep("Generating note index " + std::to_string(i) + " (" + std::to_string(notes[i]) + ")...");
-        SampledInstrumentSound sound;
-        sound.rootNote = notes[i]; sound.loNote = loNotes[i]; sound.hiNote = hiNotes[i]; sound.sampleRate = sr;
-        sound.buffer = std::make_shared<juce::AudioBuffer<float>>();
-        sound.buffer->setSize(1, samplesToRender);
-        generatePianoSample(notes[i], sr, *sound.buffer);
-        newInstrument.push_back(sound);
-        logStep("Finished note index " + std::to_string(i));
-    }
-    logStep("Swapping default instrument snapshot...");
-    swapInstrumentSnapshot(std::move(newInstrument));
-    logStep("Default instrument initialized.");
-}
+
 
 static std::string extractSFZValue(const std::string& line, const std::string& key) {
     size_t pos = 0;

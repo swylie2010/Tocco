@@ -243,6 +243,7 @@ void TrackHeaderComponent::updateMeter(float rawPeak, int64_t nowMs) {
     if (rawPeak >= 0.99f || levelDb >= -0.1f) {
         mClipLatched = true;
     }
+    repaint();
 }
 
 void TrackHeaderComponent::clearClip() {

@@ -51,6 +51,7 @@ juce::PopupMenu AppMenuBarModel::getMenuForIndex(int topLevelMenuIndex, const ju
 juce::PopupMenu AppMenuBarModel::buildFileMenu() const {
     juce::PopupMenu m;
     addMenuItem(m, kFileNew, "New Project", "Ctrl+N");
+    addMenuItem(m, kFileNewFromTemplate, "New from Template...", "Ctrl+Shift+N");
     addMenuItem(m, kFileOpen, "Open Project...", "Ctrl+O");
     addMenuItem(m, kFileSave, "Save Project", "Ctrl+S");
     addMenuItem(m, kFileSaveAs, "Save Project As...", "Ctrl+Shift+S");
@@ -98,6 +99,7 @@ juce::PopupMenu AppMenuBarModel::buildTrackMenu() const {
     m.addItem(kTrackAddMidi, "Add MIDI Track");
     m.addItem(kTrackAddAudio, "Add Audio Track");
     m.addItem(kTrackAddDrummer, "Add Drummer Track");
+    m.addItem(kTrackAddBus, "Add Bus Track");
     return m;
 }
 
@@ -142,6 +144,7 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
     auto invoke = [](const std::function<void()>& fn) { if (fn) fn(); };
     switch (menuItemID) {
         case kFileNew:               invoke(mCallbacks.newProject); break;
+        case kFileNewFromTemplate:   invoke(mCallbacks.newFromTemplate); break;
         case kFileOpen:               invoke(mCallbacks.openProject); break;
         case kFileSave:               invoke(mCallbacks.saveProject); break;
         case kFileSaveAs:             invoke(mCallbacks.saveProjectAs); break;
@@ -163,6 +166,7 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
         case kTrackAddMidi:           invoke(mCallbacks.addMidiTrack); break;
         case kTrackAddAudio:          invoke(mCallbacks.addAudioTrack); break;
         case kTrackAddDrummer:        invoke(mCallbacks.addDrummerTrack); break;
+        case kTrackAddBus:            invoke(mCallbacks.addBusTrack); break;
         case kPlaybackPlay:           invoke(mCallbacks.play); break;
         case kPlaybackStop:           invoke(mCallbacks.stop); break;
         case kPlaybackRecord:         invoke(mCallbacks.record); break;

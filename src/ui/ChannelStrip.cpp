@@ -51,13 +51,110 @@ ChannelStrip::ChannelStrip() {
 
     mInstrumentChip.setClickingTogglesState(false);
     mInstrumentChip.getProperties().set("metalStyle", "chip");
-    mInstrumentChip.onClick = [this] { if (onInstrumentClick) onInstrumentClick(); };
+    mInstrumentChip.onClick = [this] { if (onInstrumentClick && mType != TrackType::Bus) onInstrumentClick(); };
     addAndMakeVisible(mInstrumentChip);
+
+    mOutputSelector.setTooltip("Output routing (Master or Bus)");
+    mOutputSelector.onChange = [this] {
+        int selectedId = mOutputSelector.getSelectedId();
+        std::string targetId = "";
+        if (selectedId > 1 && selectedId - 2 < static_cast<int>(mAvailableBuses.size())) {
+            targetId = mAvailableBuses[static_cast<size_t>(selectedId - 2)].first;
+        }
+        if (targetId != mOutputTrackId && onOutputChanged) {
+            onOutputChanged(targetId);
+        }
+    };
+    addAndMakeVisible(mOutputSelector);
+
+    mSendRotary.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+    mSendRotary.setRange(-60.0, 6.0, 0.1);
+    mSendRotary.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    mSendRotary.setScrollWheelEnabled(true);
+    mSendRotary.setDoubleClickReturnValue(true, 0.0);
+    mSendRotary.setTooltip("Aux send level (dB)");
+    mSendRotary.onValueChange = [this] {
+        if (!mActiveSendBusId.empty() && onSendLevelChanged) {
+            onSendLevelChanged(mActiveSendBusId, static_cast<float>(mSendRotary.getValue()));
+        }
+    };
+    mSendRotary.onDragStart = [this] {
+        if (!mActiveSendBusId.empty() && onSendLevelDragStarted) {
+            onSendLevelDragStarted(mActiveSendBusId, static_cast<float>(mSendRotary.getValue()));
+        }
+    };
+    mSendRotary.onDragEnd = [this] {
+        if (!mActiveSendBusId.empty() && onSendLevelDragEnded) {
+            onSendLevelDragEnded(mActiveSendBusId, static_cast<float>(mSendRotary.getValue()));
+        }
+    };
+    addAndMakeVisible(mSendRotary);
+
+    mSendTargetSelector.setTooltip("Target send bus");
+    mSendTargetSelector.onChange = [this] {
+        int selectedId = mSendTargetSelector.getSelectedId();
+        if (selectedId >= 1 && selectedId - 1 < static_cast<int>(mAvailableBuses.size())) {
+            mActiveSendBusId = mAvailableBuses[static_cast<size_t>(selectedId - 1)].first;
+        } else {
+            mActiveSendBusId = "";
+        }
+    };
+    addAndMakeVisible(mSendTargetSelector);
+}
+
+void ChannelStrip::setAvailableBuses(const std::vector<std::pair<std::string, std::string>>& buses) {
+    mAvailableBuses = buses;
+    updateOutputSelectorItems();
+    updateSendTargetItems();
+    resized();
+    repaint();
+}
+
+void ChannelStrip::updateOutputSelectorItems() {
+    mOutputSelector.clear(juce::dontSendNotification);
+    mOutputSelector.addItem("Master", 1);
+    int id = 2;
+    for (const auto& bus : mAvailableBuses) {
+        if (bus.first != mTrackId) {
+            mOutputSelector.addItem(bus.second, id);
+        }
+        id++;
+    }
+    int selectId = 1;
+    id = 2;
+    for (const auto& bus : mAvailableBuses) {
+        if (bus.first == mOutputTrackId) {
+            selectId = id;
+            break;
+        }
+        id++;
+    }
+    mOutputSelector.setSelectedId(selectId, juce::dontSendNotification);
+}
+
+void ChannelStrip::updateSendTargetItems() {
+    mSendTargetSelector.clear(juce::dontSendNotification);
+    int id = 1;
+    for (const auto& bus : mAvailableBuses) {
+        if (bus.first != mTrackId) {
+            mSendTargetSelector.addItem(bus.second, id);
+        }
+        id++;
+    }
+    if (mSendTargetSelector.getNumItems() > 0) {
+        if (mSendTargetSelector.getSelectedId() == 0) {
+            mSendTargetSelector.setSelectedId(1, juce::dontSendNotification);
+        }
+        int sel = mSendTargetSelector.getSelectedId();
+        if (sel >= 1 && sel - 1 < static_cast<int>(mAvailableBuses.size())) {
+            mActiveSendBusId = mAvailableBuses[static_cast<size_t>(sel - 1)].first;
+        }
+    }
 }
 
 void ChannelStrip::setTrack(const Track& t, const std::string& instrumentName) {
     std::string resolvedName = instrumentName;
-    if (resolvedName.empty() && t.type != TrackType::Audio) {
+    if (resolvedName.empty() && t.type != TrackType::Audio && t.type != TrackType::Bus) {
         bool hasVst = false;
         for (const auto& fx : t.inserts) {
             if (fx.type == EffectType::VstPlugin && fx.isInstrument) {
@@ -86,22 +183,35 @@ void ChannelStrip::setTrack(const Track& t, const std::string& instrumentName) {
 
     if (mTrackId != t.id || mName != juce::String(t.name) || mColorHex != t.colorHex ||
         mMuted != t.isMuted || mSoloed != t.isSoloed || mType != t.type ||
-        mFader.getValue() != t.volumeDb || mPan.getValue() != t.pan || nameChanged) {
+        mFader.getValue() != t.volumeDb || mPan.getValue() != t.pan || mOutputTrackId != t.outputTrackId || nameChanged) {
         
         mTrackId = t.id;
         mName = t.name;
         mType = t.type;
         mColorHex = t.colorHex;
-        // NOTE: Track's actual field names are isMuted/isSoloed (StateModels.h),
-        // not muted/soloed -- matches TrackHeaderComponent::setTrack's usage.
         mMuted = t.isMuted;
         mSoloed = t.isSoloed;
+        mOutputTrackId = t.outputTrackId;
         mFader.setValue(t.volumeDb, juce::dontSendNotification);
         mPan.setValue(t.pan, juce::dontSendNotification);
         mMute.setToggleState(t.isMuted, juce::dontSendNotification);
         mSolo.setToggleState(t.isSoloed, juce::dontSendNotification);
 
-        if (mType == TrackType::Audio) {
+        updateOutputSelectorItems();
+        updateSendTargetItems();
+
+        if (!mActiveSendBusId.empty()) {
+            float sendVal = -60.0f;
+            for (const auto& send : t.sends) {
+                if (send.targetTrackId == mActiveSendBusId) {
+                    sendVal = send.sendLevelDb;
+                    break;
+                }
+            }
+            mSendRotary.setValue(sendVal, juce::dontSendNotification);
+        }
+
+        if (mType == TrackType::Audio || mType == TrackType::Bus) {
             mInstrumentChip.setVisible(false);
         } else {
             mInstrumentChip.setVisible(true);
@@ -147,6 +257,7 @@ void ChannelStrip::updateMeter(float rawPeak, int64_t nowMs) {
     if (rawPeak >= 0.99f || levelDb >= -0.1f) {
         mClipLatched = true;
     }
+    repaint();
 }
 
 void ChannelStrip::clearClip() {
@@ -264,11 +375,27 @@ void ChannelStrip::resized() {
         mNameEditor->setBounds(4, 4, getWidth() - 8, 16);
     }
 
-    if (mType != TrackType::Audio) {
+    if (mType != TrackType::Audio && mType != TrackType::Bus) {
         mInstrumentChip.setBounds(area.removeFromTop(18).reduced(1));
         area.removeFromTop(2);
     } else {
         mInstrumentChip.setBounds(0, 0, 0, 0);
+    }
+
+    mOutputSelector.setBounds(area.removeFromTop(18).reduced(1));
+    area.removeFromTop(2);
+
+    if (mSendTargetSelector.getNumItems() > 0 && mType != TrackType::Bus) {
+        auto sendArea = area.removeFromTop(36);
+        mSendTargetSelector.setBounds(sendArea.removeFromTop(16).reduced(1));
+        mSendRotary.setBounds(sendArea.reduced(1));
+        mSendTargetSelector.setVisible(true);
+        mSendRotary.setVisible(true);
+    } else {
+        mSendTargetSelector.setBounds(0, 0, 0, 0);
+        mSendRotary.setBounds(0, 0, 0, 0);
+        mSendTargetSelector.setVisible(false);
+        mSendRotary.setVisible(false);
     }
 
     auto buttons = area.removeFromBottom(22);

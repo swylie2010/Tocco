@@ -278,7 +278,7 @@ struct SynthVoice {
                 }
                 break;
             }
-            float val = sampleVal * amplitude * (velocity * velocity) * 0.5f;
+            float val = sampleVal * amplitude * (0.4f + 0.6f * velocity) * 1.5f;
             for (int c = 0; c < buffer.getNumChannels(); ++c) buffer.addSample(c, s, val);
             samplePosition += sampleSpeedRatio;
         }
@@ -292,7 +292,7 @@ struct SynthVoice {
             }
             updateEnvelope();
             if (envelopeState == 0) break;
-            float sampleVal = generateWaveform() * amplitude * (velocity * velocity) * 0.15f;
+            float sampleVal = generateWaveform() * amplitude * (0.3f + 0.7f * velocity) * 0.45f;
             for (int c = 0; c < buffer.getNumChannels(); ++c) buffer.addSample(c, s, sampleVal);
             phase += phaseDelta;
             if (phase >= 2.0f * juce::MathConstants<float>::pi) phase -= 2.0f * juce::MathConstants<float>::pi;
@@ -421,6 +421,7 @@ struct HostedPlugin {
     bool isInstrument{false};
     char automationPrefix[128]{0};
     std::atomic<bool> isFailed{false};
+    std::atomic<bool> isBypassed{false};
 
     HostedPlugin() = default;
     HostedPlugin(const HostedPlugin& other) {
@@ -429,6 +430,7 @@ struct HostedPlugin {
         isInstrument = other.isInstrument;
         std::memcpy(automationPrefix, other.automationPrefix, sizeof(automationPrefix));
         isFailed.store(other.isFailed.load());
+        isBypassed.store(other.isBypassed.load());
     }
     HostedPlugin& operator=(const HostedPlugin& other) {
         if (this != &other) {
@@ -437,6 +439,7 @@ struct HostedPlugin {
             isInstrument = other.isInstrument;
             std::memcpy(automationPrefix, other.automationPrefix, sizeof(automationPrefix));
             isFailed.store(other.isFailed.load());
+            isBypassed.store(other.isBypassed.load());
         }
         return *this;
     }
@@ -554,6 +557,9 @@ public:
     void syncProjectGlobalState(const ProjectState& project) {
         setBpm(project.bpm);
         setMasterVolumeDb(project.masterVolumeDb);
+        setMasterMuted(project.masterMuted);
+        setMasterDimmed(project.masterDimmed);
+        setOutputPair(project.masterOutputPair);
         setMetronomeEnabled(project.metronomeEnabled);
         setCountInEnabled(project.countInEnabled);
         setCycleRegion(project.loopStart, project.loopEnd);
@@ -662,6 +668,7 @@ public:
         std::string filePath;
         double startBeat;
         double durationSeconds;
+        int passIndex{0};
     };
 
     void startAudioRecording(const std::map<std::string, RecordingFileInfo>& recordingInfo, double startBeat);
@@ -841,7 +848,7 @@ private:
     void accumulateInputMonitor(juce::AudioBuffer<float>& trackBuffer, const juce::AudioBuffer<float>& inputBuffer, int meterIdx, int numSamples);
     void updateTrackPeakMeter(const juce::AudioBuffer<float>& trackBuffer, int meterIdx, int numSamples);
     void renderAndMixTracks(const ProcessedTrackListState& tracksState, const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, double startBeat, int numSamples);
-    void renderSingleTrack(const ProcessedTrackInfo& track, const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, double startBeat, int numSamples, juce::AudioBuffer<float>& trackBuffer, bool anySoloed);
+    void renderSingleTrack(const ProcessedTrackInfo& track, const ProcessedTrackListState& tracksState, const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, double startBeat, int numSamples, juce::AudioBuffer<float>& trackBuffer, bool anySoloed);
     void renderTrackAudioRegions(juce::AudioBuffer<float>& trackBuffer, std::string_view trackId, double startBeat, int numSamples);
     void renderTrackSynth(juce::AudioBuffer<float>& trackBuffer, int trackMeterIndex, int numSamples);
     void applyTrackDsp(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer, int numSamples, double startBeat, const juce::MidiBuffer& midiMessages);
@@ -950,7 +957,8 @@ private:
     struct EngineRecordTrackInfo {
         std::string trackId;
         int inputChannel;
-        std::shared_ptr<juce::AudioFormatWriter::ThreadedWriter> writer;
+        std::vector<std::shared_ptr<juce::AudioFormatWriter::ThreadedWriter>> writers;
+        std::vector<std::string> filePaths;
         double startBeat{0.0};
     };
     struct EngineRecordState {
@@ -958,6 +966,7 @@ private:
     };
 
     LockFreeSnapshotHandler<EngineRecordState> mRecordSnapshotHandler;
+    std::atomic<int> mCurrentRecordPassIndex{0};
 
     std::atomic<int> mInputLatency{0};
     std::atomic<int> mOutputLatency{0};
@@ -974,7 +983,7 @@ private:
     std::atomic<float> mSustain{0.8f};
     std::atomic<float> mRelease{0.3f};
     std::atomic<int> mWaveShape{0};
-    std::atomic<float> mMasterVolumeDb{0.0f};
+    std::atomic<float> mMasterVolumeDb{6.0f};
     std::atomic<int> mBlockSize{512};
     std::atomic<double> mCpuLoad{0.0};
     std::atomic<bool> mSendAllNotesOff{false};
@@ -1016,6 +1025,7 @@ public:
     
     LockFreeQueue<PluginAction, 256> mPluginActionQueue;
     LockFreeQueue<juce::AudioPluginInstance*, 512> mRetireQueue;
+    std::vector<juce::AudioPluginInstance*> mDeferredRetireList;
     
     juce::MidiBuffer mIncomingMidiBuffer;
 
@@ -1027,6 +1037,7 @@ public:
         double startBeat;
         double lengthBeats;
         float velocity;
+        int passIndex{0};
     };
     struct LiveMidiMessage {
         juce::MidiMessage message;

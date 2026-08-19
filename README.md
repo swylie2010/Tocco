@@ -19,7 +19,7 @@ Tocco is a highly optimized, real-time, AI-native C++ Digital Audio Workstation 
 Tocco hosts third-party VST3 instrument and effect plugins out of the box. The following free, open-source VST3 plugins are highly recommended to expand sound generation and processing:
 
 - **Surge XT** ([surge-synthesizer.github.io](https://surge-synthesizer.github.io/)): A feature-packed open-source hybrid synthesizer with extensive oscillator modes, filters, and modulation options.
-- **Dexed** ([asdfg.valamrah.com/dexed](https://asdfg.valamrah.com/dexed/)): An accurate FM multi-platform synth plugin closely modeled on the Yamaha DX7.
+- **Dexed** ([asb2m10.github.io/dexed](https://asb2m10.github.io/dexed/)): An accurate FM multi-platform synth plugin closely modeled on the Yamaha DX7.
 - **Vital** ([vital.audio](https://vital.audio/)): A high-quality spectral warping wavetable synthesizer with intuitive visual modulation and preset routing.
 
 

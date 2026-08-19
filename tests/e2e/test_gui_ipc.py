@@ -48,7 +48,7 @@ def run_test():
     # Launch with --enable-file-ipc --headless or GUI mode
     cmd = [exe_path, "--project-root", repo_root, "--enable-file-ipc"]
     print(f"[test_gui_ipc] Spawning Tocco from CWD={launch_cwd}...")
-    tocco_proc = subprocess.Popen(cmd, cwd=launch_cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    tocco_proc = subprocess.Popen(cmd, cwd=launch_cwd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True)
 
     try:
         # 2. Wait up to 5s for gui_alive.json sentinel file to appear and reflect visible state
@@ -92,14 +92,21 @@ def run_test():
         bridge_proc = subprocess.Popen(bridge_cmd, cwd=repo_root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
         try:
-            # 4. Initialize via bridge
-            t0 = time.time()
-            init_req = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
-            res = send_json_rpc(bridge_proc, init_req, timeout=10.0)
-            elapsed = time.time() - t0
-            assert elapsed < 5.0, f"Bridge initialize took {elapsed:.2f}s (must be < 5s)"
-            assert res.get("id") == 1 and "result" in res, f"Initialize failed: {res}"
-            print(f"[test_gui_ipc] Bridge initialize succeeded in {elapsed:.2f}s", flush=True)
+            bridge_err = ""
+            try:
+                t0 = time.time()
+                init_req = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+                res = send_json_rpc(bridge_proc, init_req, timeout=10.0)
+                elapsed = time.time() - t0
+                assert elapsed < 5.0, f"Bridge initialize took {elapsed:.2f}s (must be < 5s)"
+                assert res.get("id") == 1 and "result" in res, f"Initialize failed: {res}"
+                print(f"[test_gui_ipc] Bridge initialize succeeded in {elapsed:.2f}s", flush=True)
+            except Exception as e:
+                print(f"[test_gui_ipc] Bridge initialize failed with poll={bridge_proc.poll()}", flush=True)
+                if bridge_proc.stderr:
+                    err_text = bridge_proc.stderr.read() if bridge_proc.poll() is not None else ""
+                    print(f"[test_gui_ipc] Bridge stderr: {err_text}", flush=True)
+                raise e
 
             # 5. Call get_gui_status tool via bridge
             t0 = time.time()
@@ -116,10 +123,38 @@ def run_test():
             gui_status = json.loads(content_text)
             assert gui_status.get("ipc_dir") == ipc_dir, f"ipc_dir desync in get_gui_status: {gui_status.get('ipc_dir')}"
             print(f"[test_gui_ipc] Bridge get_gui_status succeeded in {elapsed:.2f}s: ipc_dir={gui_status.get('ipc_dir')}", flush=True)
+
+            # 5b. Direct file-IPC malformed request proof (A23-19):
+            # Write malformed/unparseable JSON to request.json and verify response.json within 2s
+            print("[test_gui_ipc] Testing malformed file-IPC request handling...", flush=True)
+            req_path = os.path.join(ipc_dir, "request.json")
+            resp_path = os.path.join(ipc_dir, "response.json")
+            if os.path.exists(resp_path):
+                os.remove(resp_path)
+
+            t0_ipc = time.time()
+            with open(req_path, "w", encoding="utf-8") as f:
+                f.write("{malformed json request: true, missing_closing_brace")
+
+            ipc_resp_found = False
+            resp_data = {}
+            while time.time() - t0_ipc < 2.0:
+                if os.path.exists(resp_path):
+                    try:
+                        with open(resp_path, "r", encoding="utf-8") as f:
+                            resp_data = json.load(f)
+                        ipc_resp_found = True
+                        break
+                    except Exception:
+                        pass
+                time.sleep(0.05)
+
+            elapsed_ipc = time.time() - t0_ipc
+            assert ipc_resp_found, f"Malformed request.json did not produce response.json within 2s (elapsed: {elapsed_ipc:.2f}s)"
+            assert "error" in resp_data, f"Response to malformed request must contain 'error': {resp_data}"
+            print(f"[test_gui_ipc] Malformed IPC request produced error response in {elapsed_ipc:.2f}s: {resp_data.get('error')}", flush=True)
         except Exception as e:
-            bridge_err = bridge_proc.stderr.read() if bridge_proc.stderr else ""
-            if bridge_err:
-                print(f"[test_gui_ipc] bridge_proc stderr: {bridge_err}", flush=True)
+            print(f"[test_gui_ipc] Exception caught: {e}", flush=True)
             raise e
 
         finally:

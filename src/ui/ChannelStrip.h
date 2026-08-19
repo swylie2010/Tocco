@@ -25,13 +25,12 @@ class ChannelStrip : public juce::Component {
 public:
     ChannelStrip();
 
-    /** Copies display fields off the snapshot (id/name/colorHex/volumeDb/pan/
-        muted/soloed). Does NOT hold a Track reference. */
     void setTrack(const Track& t, const std::string& instrumentName = "");
     void setPluginFailed(bool failed);
     void setStripWidthMode(StripWidthMode mode);
     StripWidthMode stripWidthMode() const { return mWidthMode; }
     const std::string& trackId() const { return mTrackId; }
+    void setAvailableBuses(const std::vector<std::pair<std::string, std::string>>& buses);
 
     std::function<void(float)> onVolumeChanged; // dB
     std::function<void(float)> onVolumeDragStarted;
@@ -44,6 +43,10 @@ public:
     std::function<void()> onSelect;
     std::function<void()> onInstrumentClick;
     std::function<void(const std::string&)> onNameRenamed;
+    std::function<void(const std::string&)> onOutputChanged;             // targetTrackId ("" for Master)
+    std::function<void(const std::string&, float)> onSendLevelChanged;   // (targetBusId, dB)
+    std::function<void(const std::string&, float)> onSendLevelDragStarted;
+    std::function<void(const std::string&, float)> onSendLevelDragEnded;
 
     static constexpr float kMeterDecayRate = 0.85f;
     static constexpr int kPeakHoldTimeMs = 1500;
@@ -59,6 +62,8 @@ public:
     juce::TextButton& muteForTest() { return mMute; }
     juce::TextButton& soloForTest() { return mSolo; }
     juce::TextButton& instrumentChipForTest() { return mInstrumentChip; }
+    juce::ComboBox& outputSelectorForTest() { return mOutputSelector; }
+    juce::Slider& sendRotaryForTest() { return mSendRotary; }
     juce::String nameForTest() const { return mName; }
 
     void paint(juce::Graphics&) override;
@@ -69,6 +74,8 @@ private:
     juce::Colour stripeColour() const;
     void startInlineRenaming();
     void commitInlineRenaming();
+    void updateOutputSelectorItems();
+    void updateSendTargetItems();
 
     std::string mTrackId;
     juce::String mName{"Track"};
@@ -78,6 +85,9 @@ private:
     bool mSoloed{false};
     bool mPluginFailed{false};
     StripWidthMode mWidthMode{StripWidthMode::Standard};
+    std::vector<std::pair<std::string, std::string>> mAvailableBuses;
+    std::string mOutputTrackId;
+    std::string mActiveSendBusId;
 
     float mCurrentLevelDb{-100.0f};
     float mPeakHoldDb{-100.0f};
@@ -90,6 +100,9 @@ private:
     juce::TextButton mMute{"M"};
     juce::TextButton mSolo{"S"};
     juce::TextButton mInstrumentChip;
+    juce::ComboBox mOutputSelector;
+    juce::Slider mSendRotary;
+    juce::ComboBox mSendTargetSelector;
     juce::Label mNameLabel;
     std::unique_ptr<juce::TextEditor> mNameEditor;
 

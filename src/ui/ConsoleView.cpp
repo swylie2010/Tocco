@@ -30,10 +30,18 @@ bool ConsoleView::listChanged(const std::vector<Track>& tracks) const {
 void ConsoleView::setTracks(const std::vector<Track>& tracks, 
                             const std::function<bool(const std::string&)>& isFailedFn,
                             const std::function<std::string(const std::string&)>& getInstrumentNameFn) {
+    std::vector<std::pair<std::string, std::string>> buses;
+    for (const auto& t : tracks) {
+        if (t.type == TrackType::Bus) {
+            buses.push_back({t.id, t.name});
+        }
+    }
+
     if (listChanged(tracks)) {
         rebuild(tracks, isFailedFn, getInstrumentNameFn);
     } else {
         for (size_t i = 0; i < tracks.size(); ++i) {
+            mStrips[i]->setAvailableBuses(buses);
             mStrips[i]->setPluginFailed(isFailedFn(tracks[i].id));
             mStrips[i]->setTrack(tracks[i], getInstrumentNameFn(tracks[i].id));
         }
@@ -54,9 +62,17 @@ void ConsoleView::rebuild(const std::vector<Track>& tracks,
                           const std::function<bool(const std::string&)>& isFailedFn,
                           const std::function<std::string(const std::string&)>& getInstrumentNameFn) {
     mStrips.clear();
+    std::vector<std::pair<std::string, std::string>> buses;
+    for (const auto& t : tracks) {
+        if (t.type == TrackType::Bus) {
+            buses.push_back({t.id, t.name});
+        }
+    }
+
     for (const auto& t : tracks) {
         auto strip = std::make_unique<ChannelStrip>();
         strip->setStripWidthMode(mWidthMode);
+        strip->setAvailableBuses(buses);
         strip->setPluginFailed(isFailedFn(t.id));
         strip->setTrack(t, getInstrumentNameFn(t.id));
         const std::string id = t.id;
@@ -74,6 +90,18 @@ void ConsoleView::rebuild(const std::vector<Track>& tracks,
         };
         strip->onNameRenamed   = [this, id](const std::string& newName) {
             if (onNameRenamed) onNameRenamed(id, newName);
+        };
+        strip->onOutputChanged = [this, id](const std::string& targetId) {
+            if (onOutputChanged) onOutputChanged(id, targetId);
+        };
+        strip->onSendLevelChanged = [this, id](const std::string& targetBusId, float db) {
+            if (onSendLevelChanged) onSendLevelChanged(id, targetBusId, db);
+        };
+        strip->onSendLevelDragStarted = [this, id](const std::string& targetBusId, float db) {
+            if (onSendLevelDragStarted) onSendLevelDragStarted(id, targetBusId, db);
+        };
+        strip->onSendLevelDragEnded = [this, id](const std::string& targetBusId, float db) {
+            if (onSendLevelDragEnded) onSendLevelDragEnded(id, targetBusId, db);
         };
         mRow.addAndMakeVisible(*strip);
         mStrips.push_back(std::move(strip));

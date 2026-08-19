@@ -21,6 +21,7 @@ struct InsertEffect {
     std::string id;
     EffectType type;
     std::map<std::string, float> parameters;
+    bool isBypassed{false};
     
     // VST3 specific fields
     std::string pluginPath;
@@ -64,6 +65,24 @@ enum class RegionType {
     Midi
 };
 
+enum class TakeSource {
+    Recorded,
+    Generated,
+    Edited
+};
+
+struct Take {
+    std::string takeId;
+    std::string label;
+    TakeSource source{TakeSource::Recorded};
+    int64_t createdAtMs{0};
+    
+    // Payload fields: for Audio, fileReference; for MIDI, midiNotes & controllerEvents
+    std::string fileReference;
+    std::vector<MidiNote> midiNotes;
+    std::vector<MidiControllerEvent> controllerEvents;
+};
+
 struct Region {
     std::string id;
     RegionType type{RegionType::Midi};
@@ -94,6 +113,11 @@ struct Region {
     std::string sourceMidiTrackId;
     std::string sourceMidiRegionId;
     std::string loopBpmPolicy;
+
+    // F14: Take stack and active take ID
+    std::vector<Take> takes;
+    std::string activeTakeId;
+    bool takesExpanded{false};
 };
 
 struct AuxSend {
@@ -179,11 +203,17 @@ struct ProjectState {
     bool countInEnabled{false};
     std::string keyRoot{"C"};
     std::string keyScale{"major"};
+    std::string projectTuning{"equal_temperament"};
     
     // Cycle region transport bounds (Beats, Milestone F7)
     double loopStart{0.0};
     double loopEnd{4.0};
     bool loopActive{false};
+
+    // Punch in/out transport bounds (Beats, Milestone F16)
+    double punchInBeat{0.0};
+    double punchOutBeat{4.0};
+    bool punchEnabled{false};
 
     std::vector<Track> tracks;
     std::vector<VcaGroup> vcaGroups;
@@ -191,7 +221,9 @@ struct ProjectState {
     // Monotonic ID counters
     int nextTrackId{1};
     int nextRegionId{1};
+    int nextTakeId{1};
     int nextNoteId{1};
+    int nextControllerId{1};
     int nextAutomationPointId{1};
     int nextInsertId{1};
 
@@ -208,6 +240,7 @@ struct RecordedMidiNote {
     double startBeat;
     double lengthBeats;
     float velocity;
+    int passIndex{0};
 };
 
 } // namespace MusiqueBox

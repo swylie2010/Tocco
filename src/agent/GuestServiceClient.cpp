@@ -380,18 +380,38 @@ void GuestServiceClient::stopGuest()
     }
 }
 
+bool GuestServiceClient::waitForHandshake(int maxTimeoutMs)
+{
+    if (isGuestAlive() && isHandshakeCompleted()) return true;
+
+    auto startTime = juce::Time::getMillisecondCounter();
+    auto mm = juce::MessageManager::getInstanceWithoutCreating();
+    bool isMsgThread = mm && mm->isThisTheMessageThread();
+
+    while (!isGuestAlive() || !isHandshakeCompleted()) {
+        auto elapsed = juce::Time::getMillisecondCounter() - startTime;
+        if (elapsed >= static_cast<juce::uint32>(maxTimeoutMs)) break;
+
+        if (isMsgThread) {
+#if JUCE_MODAL_LOOPS_PERMITTED
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+#else
+            juce::Thread::sleep(10);
+#endif
+        } else {
+            juce::Thread::sleep(20);
+        }
+    }
+    return isGuestAlive() && isHandshakeCompleted();
+}
+
 std::string GuestServiceClient::submitJob(const std::string& trackId, double startBeat, double lengthBeats, int pitch, const std::string& voice, const std::string& sourceMidiTrackId, const std::string& sourceMidiRegionId)
 {
     if (!isGuestAlive() || !isHandshakeCompleted()) {
         if (!startGuest()) {
             return "";
         }
-        int attempts = 0;
-        while ((!isGuestAlive() || !isHandshakeCompleted()) && attempts < 50) {
-            juce::Thread::sleep(100);
-            attempts++;
-        }
-        if (!isGuestAlive() || !isHandshakeCompleted()) {
+        if (!waitForHandshake(5000)) {
             return "";
         }
     }

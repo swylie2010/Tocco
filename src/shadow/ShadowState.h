@@ -70,6 +70,7 @@ inline juce::var serializeRegion(const Region& region, const std::map<std::strin
     obj->setProperty("fade_out_beats", region.fadeOutBeats);
     obj->setProperty("loop_enabled", region.loopEnabled);
     obj->setProperty("loop_length_beats", region.loopLengthBeats);
+    obj->setProperty("loop_bpm_policy", juce::String(region.loopBpmPolicy));
     
     std::string derivedLyrics;
     if (region.type == RegionType::Midi) {
@@ -126,6 +127,32 @@ inline juce::var serializeRegion(const Region& region, const std::map<std::strin
         }
         obj->setProperty("controller_events", ctrlEvts);
     }
+
+    // F14: Serialize takes array & active_take_id
+    juce::Array<juce::var> takesArr;
+    for (const auto& tk : region.takes) {
+        auto* tkObj = new juce::DynamicObject();
+        tkObj->setProperty("take_id", juce::String(tk.takeId));
+        tkObj->setProperty("label", juce::String(tk.label));
+        std::string srcStr = tk.source == TakeSource::Recorded ? "recorded" :
+                             (tk.source == TakeSource::Generated ? "generated" : "edited");
+        tkObj->setProperty("source", juce::String(srcStr));
+        tkObj->setProperty("created_at_ms", tk.createdAtMs);
+        if (region.type == RegionType::Audio) {
+            tkObj->setProperty("file_reference", juce::String(tk.fileReference));
+        } else {
+            juce::Array<juce::var> tkNotes;
+            for (const auto& n : tk.midiNotes) tkNotes.add(serializeMidiNote(n));
+            tkObj->setProperty("midi_notes", tkNotes);
+            juce::Array<juce::var> tkEvts;
+            for (const auto& e : tk.controllerEvents) tkEvts.add(serializeMidiControllerEvent(e));
+            tkObj->setProperty("controller_events", tkEvts);
+        }
+        takesArr.add(juce::var(tkObj));
+    }
+    obj->setProperty("takes", takesArr);
+    obj->setProperty("active_take_id", juce::String(region.activeTakeId));
+
     return juce::var(obj);
 }
 
@@ -136,6 +163,7 @@ inline juce::var serializeInsertEffect(const InsertEffect& fx) {
                           (fx.type == EffectType::Compressor ? "compressor" :
                            (fx.type == EffectType::Reverb ? "reverb" : "vst_plugin"));
     obj->setProperty("type", juce::String(typeStr));
+    obj->setProperty("is_bypassed", fx.isBypassed);
     
     if (fx.type == EffectType::VstPlugin) {
         obj->setProperty("plugin_path", juce::String(fx.pluginPath));
@@ -152,12 +180,22 @@ inline juce::var serializeInsertEffect(const InsertEffect& fx) {
     return juce::var(obj);
 }
 
+inline juce::var serializeAuxSend(const AuxSend& send) {
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty("target_track_id", juce::String(send.targetTrackId));
+    obj->setProperty("send_level_db", send.sendLevelDb);
+    obj->setProperty("is_pre_fader", send.isPreFader);
+    obj->setProperty("is_bypassed", send.isBypassed);
+    return juce::var(obj);
+}
+
 inline juce::var serializeTrack(const Track& track, const std::map<std::string, std::vector<float>>& geometries, const ProjectState& project) {
     auto* obj = new juce::DynamicObject();
     obj->setProperty("id", juce::String(track.id));
     obj->setProperty("name", juce::String(track.name));
     obj->setProperty("type", track.type == TrackType::Audio ? "audio" : 
-                             (track.type == TrackType::Midi ? "midi" : "drummer"));
+                             (track.type == TrackType::Midi ? "midi" : 
+                              (track.type == TrackType::Bus ? "bus" : "drummer")));
     obj->setProperty("volume_db", track.volumeDb);
     obj->setProperty("pan", track.pan);
     obj->setProperty("is_muted", track.isMuted);
@@ -202,12 +240,31 @@ inline juce::var serializeTrack(const Track& track, const std::map<std::string, 
     obj->setProperty("sfz_path", juce::String(track.sfzPath));
     obj->setProperty("is_timebase_musical", track.isTimebaseMusical);
 
+    // Serialize F5 routing state (A22-26)
+    obj->setProperty("output_track_id", juce::String(track.outputTrackId));
+    obj->setProperty("vca_group", track.vcaGroup);
+    juce::Array<juce::var> sendsArr;
+    for (const auto& s : track.sends) {
+        sendsArr.add(serializeAuxSend(s));
+    }
+    obj->setProperty("sends", sendsArr);
+
     juce::Array<juce::var> autoLanes;
     for (const auto& lane : track.automationLanes) {
         autoLanes.add(serializeAutomationLane(lane));
     }
     obj->setProperty("automation_lanes", autoLanes);
 
+    return juce::var(obj);
+}
+
+inline juce::var serializeVcaGroup(const VcaGroup& vca) {
+    auto* obj = new juce::DynamicObject();
+    obj->setProperty("id", vca.id);
+    obj->setProperty("name", juce::String(vca.name));
+    obj->setProperty("volume_db", vca.volumeDb);
+    obj->setProperty("is_muted", vca.isMuted);
+    obj->setProperty("is_soloed", vca.isSoloed);
     return juce::var(obj);
 }
 
@@ -219,11 +276,17 @@ inline std::string serializeProject(const ProjectState& project, double playhead
     meta->setProperty("time_sig_num", project.timeSignatureNumerator);
     meta->setProperty("time_sig_den", project.timeSignatureDenominator);
     meta->setProperty("master_volume_db", project.masterVolumeDb);
+    meta->setProperty("master_muted", project.masterMuted);
+    meta->setProperty("master_dimmed", project.masterDimmed);
+    meta->setProperty("master_output_pair", project.masterOutputPair);
     meta->setProperty("key_root", juce::String(project.keyRoot));
     meta->setProperty("key_scale", juce::String(project.keyScale));
+    meta->setProperty("project_tuning", juce::String(project.projectTuning));
     meta->setProperty("next_track_id", project.nextTrackId);
     meta->setProperty("next_region_id", project.nextRegionId);
+    meta->setProperty("next_take_id", project.nextTakeId);
     meta->setProperty("next_note_id", project.nextNoteId);
+    meta->setProperty("next_controller_id", project.nextControllerId);
     meta->setProperty("next_automation_point_id", project.nextAutomationPointId);
     meta->setProperty("next_insert_id", project.nextInsertId);
     meta->setProperty("metronome_enabled", project.metronomeEnabled);
@@ -264,6 +327,12 @@ inline std::string serializeProject(const ProjectState& project, double playhead
         tracks.add(serializeTrack(t, geometries, project));
     }
     root->setProperty("tracks", tracks);
+
+    juce::Array<juce::var> vcaArray;
+    for (const auto& vca : project.vcaGroups) {
+        vcaArray.add(serializeVcaGroup(vca));
+    }
+    root->setProperty("vca_groups", vcaArray);
     
     return juce::JSON::toString(juce::var(root)).toStdString();
 }
@@ -342,6 +411,7 @@ inline Region deserializeRegion(const juce::var& var) {
         r.fadeOutBeats = obj->hasProperty("fade_out_beats") ? static_cast<double>(obj->getProperty("fade_out_beats")) : 0.0;
         r.loopEnabled = obj->hasProperty("loop_enabled") ? static_cast<bool>(obj->getProperty("loop_enabled")) : false;
         r.loopLengthBeats = obj->hasProperty("loop_length_beats") ? static_cast<double>(obj->getProperty("loop_length_beats")) : 0.0;
+        r.loopBpmPolicy = obj->hasProperty("loop_bpm_policy") ? obj->getProperty("loop_bpm_policy").toString().toStdString() : "";
         r.lyrics = obj->hasProperty("lyrics") ? obj->getProperty("lyrics").toString().toStdString() : "";
         
         if (r.type == RegionType::Audio) {
@@ -364,6 +434,54 @@ inline Region deserializeRegion(const juce::var& var) {
                 }
             }
         }
+
+        // F14: Deserialize takes array & active_take_id
+        if (auto* takesArray = obj->getProperty("takes").getArray()) {
+            for (int i = 0; i < takesArray->size(); ++i) {
+                if (auto* tkObj = takesArray->getReference(i).getDynamicObject()) {
+                    Take tk;
+                    tk.takeId = tkObj->getProperty("take_id").toString().toStdString();
+                    tk.label = tkObj->getProperty("label").toString().toStdString();
+                    std::string srcStr = tkObj->getProperty("source").toString().toStdString();
+                    tk.source = (srcStr == "generated") ? TakeSource::Generated :
+                                ((srcStr == "edited") ? TakeSource::Edited : TakeSource::Recorded);
+                    tk.createdAtMs = static_cast<int64_t>(tkObj->getProperty("created_at_ms"));
+                    if (r.type == RegionType::Audio) {
+                        tk.fileReference = tkObj->getProperty("file_reference").toString().toStdString();
+                    } else {
+                        if (auto* notesArr = tkObj->getProperty("midi_notes").getArray()) {
+                            for (int n = 0; n < notesArr->size(); ++n) {
+                                tk.midiNotes.push_back(deserializeMidiNote(notesArr->getReference(n)));
+                            }
+                        }
+                        if (auto* ctrlArr = tkObj->getProperty("controller_events").getArray()) {
+                            for (int c = 0; c < ctrlArr->size(); ++c) {
+                                tk.controllerEvents.push_back(deserializeMidiControllerEvent(ctrlArr->getReference(c)));
+                            }
+                        }
+                    }
+                    r.takes.push_back(tk);
+                }
+            }
+        }
+        r.activeTakeId = obj->hasProperty("active_take_id") ? obj->getProperty("active_take_id").toString().toStdString() : "";
+
+        // Migration: If takes vector is empty, convert existing active payload into Take 1 of 1
+        if (r.takes.empty()) {
+            Take initialTake;
+            initialTake.takeId = r.id + "_take_1";
+            initialTake.label = "Take 1";
+            initialTake.source = r.isGenerated ? TakeSource::Generated : TakeSource::Recorded;
+            initialTake.createdAtMs = 0;
+            if (r.type == RegionType::Audio) {
+                initialTake.fileReference = r.fileReference;
+            } else {
+                initialTake.midiNotes = r.midiNotes;
+                initialTake.controllerEvents = r.controllerEvents;
+            }
+            r.takes.push_back(initialTake);
+            r.activeTakeId = initialTake.takeId;
+        }
     }
     return r;
 }
@@ -379,6 +497,7 @@ inline InsertEffect deserializeInsertEffect(const juce::var& var) {
         else if (typeStr == "compressor") fx.type = EffectType::Compressor;
         else if (typeStr == "reverb") fx.type = EffectType::Reverb;
         else fx.type = EffectType::VstPlugin;
+        fx.isBypassed = static_cast<bool>(obj->getProperty("is_bypassed"));
         
         if (fx.type == EffectType::VstPlugin) {
             fx.pluginPath = obj->getProperty("plugin_path").toString().toStdString();
@@ -397,6 +516,29 @@ inline InsertEffect deserializeInsertEffect(const juce::var& var) {
     return fx;
 }
 
+inline VcaGroup deserializeVcaGroup(const juce::var& var) {
+    VcaGroup vca;
+    if (auto* obj = var.getDynamicObject()) {
+        vca.id = static_cast<int>(obj->getProperty("id"));
+        vca.name = obj->getProperty("name").toString().toStdString();
+        vca.volumeDb = static_cast<float>(obj->getProperty("volume_db"));
+        vca.isMuted = static_cast<bool>(obj->getProperty("is_muted"));
+        vca.isSoloed = static_cast<bool>(obj->getProperty("is_soloed"));
+    }
+    return vca;
+}
+
+inline AuxSend deserializeAuxSend(const juce::var& var) {
+    AuxSend send;
+    if (auto* obj = var.getDynamicObject()) {
+        send.targetTrackId = obj->getProperty("target_track_id").toString().toStdString();
+        send.sendLevelDb = static_cast<float>(obj->getProperty("send_level_db"));
+        send.isPreFader = static_cast<bool>(obj->getProperty("is_pre_fader"));
+        send.isBypassed = static_cast<bool>(obj->getProperty("is_bypassed"));
+    }
+    return send;
+}
+
 inline Track deserializeTrack(const juce::var& var) {
     Track t;
     if (auto* obj = var.getDynamicObject()) {
@@ -404,7 +546,8 @@ inline Track deserializeTrack(const juce::var& var) {
         t.name = obj->getProperty("name").toString().toStdString();
         std::string typeStr = obj->getProperty("type").toString().toStdString();
         t.type = (typeStr == "audio") ? TrackType::Audio : 
-                 ((typeStr == "midi") ? TrackType::Midi : TrackType::Drummer);
+                 ((typeStr == "midi") ? TrackType::Midi : 
+                  ((typeStr == "bus") ? TrackType::Bus : TrackType::Drummer));
         t.volumeDb = static_cast<float>(obj->getProperty("volume_db"));
         t.pan = static_cast<float>(obj->getProperty("pan"));
         t.isMuted = static_cast<bool>(obj->getProperty("is_muted"));
@@ -447,6 +590,15 @@ inline Track deserializeTrack(const juce::var& var) {
             juce::Logger::writeToLog("Load Note: Track '" + t.name + "' is non-audio but has linear timebase; clamped to musical.");
         }
 
+        // Deserialize F5 routing state (A22-26)
+        t.outputTrackId = obj->hasProperty("output_track_id") ? obj->getProperty("output_track_id").toString().toStdString() : "";
+        t.vcaGroup = obj->hasProperty("vca_group") ? static_cast<int>(obj->getProperty("vca_group")) : -1;
+        if (auto* sendsArray = obj->getProperty("sends").getArray()) {
+            for (int i = 0; i < sendsArray->size(); ++i) {
+                t.sends.push_back(deserializeAuxSend(sendsArray->getReference(i)));
+            }
+        }
+
         if (auto* autoLanesArray = obj->getProperty("automation_lanes").getArray()) {
             for (int i = 0; i < autoLanesArray->size(); ++i) {
                 t.automationLanes.push_back(deserializeAutomationLane(autoLanesArray->getReference(i)));
@@ -477,9 +629,14 @@ inline bool deserializeProject(const std::string& jsonString, ProjectState& proj
     project.timeSignatureNumerator = static_cast<int>(meta->getProperty("time_sig_num"));
     project.timeSignatureDenominator = static_cast<int>(meta->getProperty("time_sig_den"));
     project.masterVolumeDb = meta->hasProperty("master_volume_db") ? static_cast<float>(meta->getProperty("master_volume_db")) : 0.0f;
+    project.masterMuted = meta->hasProperty("master_muted") ? static_cast<bool>(meta->getProperty("master_muted")) : false;
+    project.masterDimmed = meta->hasProperty("master_dimmed") ? static_cast<bool>(meta->getProperty("master_dimmed")) : false;
+    project.masterOutputPair = meta->hasProperty("master_output_pair") ? static_cast<int>(meta->getProperty("master_output_pair")) : 0;
     project.nextTrackId = meta->hasProperty("next_track_id") ? static_cast<int>(meta->getProperty("next_track_id")) : 1;
     project.nextRegionId = meta->hasProperty("next_region_id") ? static_cast<int>(meta->getProperty("next_region_id")) : 1;
+    project.nextTakeId = meta->hasProperty("next_take_id") ? static_cast<int>(meta->getProperty("next_take_id")) : 1;
     project.nextNoteId = meta->hasProperty("next_note_id") ? static_cast<int>(meta->getProperty("next_note_id")) : 1;
+    project.nextControllerId = meta->hasProperty("next_controller_id") ? static_cast<int>(meta->getProperty("next_controller_id")) : 1;
     project.nextAutomationPointId = meta->hasProperty("next_automation_point_id") ? static_cast<int>(meta->getProperty("next_automation_point_id")) : 1;
     project.nextInsertId = meta->hasProperty("next_insert_id") ? static_cast<int>(meta->getProperty("next_insert_id")) : 1;
     project.metronomeEnabled = meta->hasProperty("metronome_enabled") ? static_cast<bool>(meta->getProperty("metronome_enabled")) : false;
@@ -489,6 +646,7 @@ inline bool deserializeProject(const std::string& jsonString, ProjectState& proj
     project.loopActive = meta->hasProperty("loop_active") ? static_cast<bool>(meta->getProperty("loop_active")) : false;
     project.keyRoot = meta->hasProperty("key_root") ? meta->getProperty("key_root").toString().toStdString() : "C";
     project.keyScale = meta->hasProperty("key_scale") ? meta->getProperty("key_scale").toString().toStdString() : "major";
+    project.projectTuning = meta->hasProperty("project_tuning") ? meta->getProperty("project_tuning").toString().toStdString() : "equal_temperament";
 
     auto* tracksArray = root->getProperty("tracks").getArray();
     if (!tracksArray) return false;
@@ -496,6 +654,13 @@ inline bool deserializeProject(const std::string& jsonString, ProjectState& proj
     project.tracks.clear();
     for (int i = 0; i < tracksArray->size(); ++i) {
         project.tracks.push_back(deserializeTrack(tracksArray->getReference(i)));
+    }
+
+    project.vcaGroups.clear();
+    if (auto* vcaArray = root->getProperty("vca_groups").getArray()) {
+        for (int i = 0; i < vcaArray->size(); ++i) {
+            project.vcaGroups.push_back(deserializeVcaGroup(vcaArray->getReference(i)));
+        }
     }
     return true;
 }

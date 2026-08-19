@@ -86,7 +86,7 @@ public:
         _set_se_translator(sehTranslator);
 #endif
         juce::LookAndFeel::setDefaultLookAndFeel(&mGlobalLnf);
-        std::cout << "[ToccoApp] ToccoApplication::initialise entered. CLI: " << commandLine << std::endl;
+        std::cerr << "[ToccoApp] ToccoApplication::initialise entered. CLI: " << commandLine << std::endl;
         
         auto args = getCommandLineParameterArray();
         bool headless = false;
@@ -149,13 +149,13 @@ public:
         }
 
         if (headless) {
-            std::cout << "Tocco Version 0.1.0-mvp\nRunning in HEADLESS MCP Agent mode.\n";
+            std::cerr << "Tocco Version 0.1.0-mvp - Running in HEADLESS MCP Agent mode.\n";
             logMessage("Starting Headless MCP Server...");
             mMcpServer = std::make_unique<MusiqueBox::McpServer>(*mProject, *mEngine, *mUndoStack, *mShadowBuffer, true, enableFileIpc);
             mEngine->prepareToPlay(44100.0, 512);
             mMcpServer->startServer();
         } else {
-            std::cout << "Tocco Version 0.1.0-mvp\nLaunching GUI window...\n";
+            std::cerr << "Tocco Version 0.1.0-mvp - Launching GUI window...\n";
             logMessage("Initializing GUI McpServer and AudioEngine...");
             
             try {

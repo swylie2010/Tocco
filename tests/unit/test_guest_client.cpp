@@ -22,11 +22,11 @@ inline bool joinWithTimeout(std::thread& targetThread, int timeoutMs = 5000) {
 using namespace MusiqueBox;
 
 static void runMessageLoop() {
+    juce::Thread::sleep(20);
     juce::MessageManager::getInstance()->callAsync([]() {
         juce::MessageManager::getInstance()->stopDispatchLoop();
     });
     juce::MessageManager::getInstance()->runDispatchLoop();
-    juce::MessageManager::deleteInstance();
 }
 
 class MockGuestListener : public GuestServiceClientListener {
@@ -71,6 +71,7 @@ public:
 };
 
 TEST_CASE("GuestServiceClient Handshake Version Check", "[guest_client]") {
+    juce::ScopedJuceInitialiser_GUI guiInit;
     ProjectState project;
     GuestServiceClient client(project);
     MockGuestListener listener;
@@ -96,6 +97,7 @@ TEST_CASE("GuestServiceClient Handshake Version Check", "[guest_client]") {
 }
 
 TEST_CASE("GuestServiceClient Job Progress Tracking", "[guest_client]") {
+    juce::ScopedJuceInitialiser_GUI guiInit;
     ProjectState project;
     juce::File currentDir = juce::File::getCurrentWorkingDirectory();
     project.sandboxProjectRoot = currentDir.getFullPathName().toStdString();
@@ -135,6 +137,7 @@ TEST_CASE("GuestServiceClient Job Progress Tracking", "[guest_client]") {
 }
 
 TEST_CASE("GuestServiceClient Sandbox Path Safety Enforcement", "[guest_client]") {
+    juce::ScopedJuceInitialiser_GUI guiInit;
     ProjectState project;
     juce::File currentDir = juce::File::getCurrentWorkingDirectory();
     project.projectFilePath = currentDir.getChildFile("project.mbx").getFullPathName().toStdString();

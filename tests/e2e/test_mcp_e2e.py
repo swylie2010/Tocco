@@ -8,6 +8,7 @@ import os
 import sys
 import threading
 import queue
+import time
 
 # Import from shared E2E harness
 sys.path.append(os.path.dirname(__file__))
@@ -1267,12 +1268,21 @@ def run_e2e_test():
     process.stdout_queue = StreamQueue(process.stdout)
     process.stderr_queue = StreamQueue(process.stderr)
     try:
-        line1 = process.stderr_queue.readline(timeout=10.0)
-        line2 = process.stderr_queue.readline(timeout=10.0)
-        assert line1 is not None and line2 is not None
-        line1 = line1.strip()
-        line2 = line2.strip()
-        assert "Tocco" in line1 and "HEADLESS" in line2
+        found_tocco = False
+        found_headless = False
+        start_time = time.time()
+        while time.time() - start_time < 10.0:
+            line = process.stderr_queue.readline(timeout=1.0)
+            if not line:
+                continue
+            line_str = line.strip()
+            if "Tocco" in line_str or "tocco" in line_str.lower():
+                found_tocco = True
+            if "HEADLESS" in line_str or "headless" in line_str.lower():
+                found_headless = True
+            if found_tocco and found_headless:
+                break
+        assert found_tocco and found_headless, "Expected Tocco and HEADLESS in startup stderr"
         verify_initialization(process)
         test_track_addition(process)
         test_audio_import(process)

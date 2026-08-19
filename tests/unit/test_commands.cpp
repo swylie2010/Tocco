@@ -843,10 +843,21 @@ TEST_CASE("ToggleRecordingCommand audio disk recording integration", "[commands]
     // Add an audio track and arm it
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_audio_rec", "Vocals", TrackType::Audio), project));
     REQUIRE(stack.executeCommand(std::make_unique<ArmTrackCommand>("t_audio_rec", true), project));
+    syncEngineTracks(project, engine);
     
     // Toggle recording ON
     REQUIRE(stack.executeDirect(std::make_unique<ToggleRecordingCommand>(engine), project));
     REQUIRE(engine.isRecording());
+    
+    // Set engine playing and process audio block to generate recorded samples on disk
+    engine.setPlaying(true);
+    juce::AudioBuffer<float> inBuf(2, 512);
+    juce::AudioBuffer<float> outBuf(2, 512);
+    inBuf.clear();
+    outBuf.clear();
+    juce::MidiBuffer testMidi;
+    engine.processBlock(inBuf, outBuf, testMidi);
+    engine.setPlaying(false);
     
     // Toggle recording OFF
     REQUIRE(stack.executeDirect(std::make_unique<ToggleRecordingCommand>(engine), project));
@@ -2213,7 +2224,10 @@ TEST_CASE("M6 Correctness: CommitRecordingCommand and ImportFileCompositeCommand
     REQUIRE(project.tracks[0].regions.size() == 1);
     
     // 2. Validate B2 - CommitRecordingCommand undo/redo bounds restoration
-    // Setup a pre-existing region
+    // Setup a pre-existing region with loop active
+    project.loopActive = true;
+    project.loopStart = 4.0;
+    project.loopEnd = 8.0;
     project.tracks[0].regions[0].startBeat = 4.0;
     project.tracks[0].regions[0].lengthBeats = 4.0; // [4.0, 8.0]
     

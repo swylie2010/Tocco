@@ -115,6 +115,7 @@ enable_testing()
 # the shipped binary just as clean for one small object file instead.
 set(TOCCO_CORE_SOURCES
     src/engine/AudioEngine.cpp
+    src/engine/JobQueue.cpp
     src/state/UndoStack.cpp
     src/state/StalenessEvaluator.cpp
     src/state/PathUtils.cpp
@@ -173,6 +174,9 @@ function(tocco_add_core_library target_name)
         verovio
     )
     target_compile_definitions(${target_name} PUBLIC JUCE_PLUGINHOST_VST3=1)
+    if (MSVC)
+        target_compile_options(${target_name} PUBLIC /FS)
+    endif()
 endfunction()
 
 tocco_add_core_library(musique_core)
@@ -232,6 +236,7 @@ add_dependencies(Tocco_testing Tocco)
 
 # 5. unit_tests: Standalone test runner target
 add_executable(unit_tests
+    tests/unit/JobQueueTest.cpp
     tests/unit/test_trivial.cpp
     tests/unit/test_version.cpp
     tests/unit/test_guest_client.cpp
@@ -257,8 +262,10 @@ add_executable(unit_tests
     tests/unit/test_f6_plugin_window.cpp
     tests/unit/test_f7_cycle_and_repeat.cpp
     tests/unit/test_f8_empty_project.cpp
+    tests/unit/test_r12_s3_crash_grade.cpp
+    tests/unit/test_takes_and_comping.cpp
+    tests/unit/test_f15_cents_door.cpp
     ${TOCCO_MOCKS_TESTING}
-
 )
 target_link_libraries(unit_tests PRIVATE Catch2::Catch2 musique_core)
 
@@ -274,3 +281,73 @@ add_test(NAME unit_tests COMMAND unit_tests)
 # unit_tests shares the output directory with Tocco, so it inherits the assets
 # copied above rather than racing to copy its own.
 add_dependencies(unit_tests Tocco)
+
+# ------------------------------------------------------------------------------
+# 6. CPack and Installation Targets (Milestone F12)
+# ------------------------------------------------------------------------------
+include(GNUInstallDirs)
+
+# Install executable
+install(TARGETS Tocco
+    RUNTIME DESTINATION .
+)
+
+# Install required shared libraries (e.g. verovio.dll)
+install(FILES $<TARGET_FILE:verovio>
+    DESTINATION .
+)
+
+# Install runtime asset directories
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets"
+    DESTINATION .
+    PATTERN "*.rc" EXCLUDE
+    PATTERN "mock_*.json" EXCLUDE
+)
+
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/verovio/data"
+    DESTINATION .
+)
+
+install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/guest"
+    DESTINATION .
+)
+
+# Install root documentation and notices
+install(FILES
+    "${CMAKE_CURRENT_SOURCE_DIR}/README.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/THIRD-PARTY-NOTICES.txt"
+    DESTINATION .
+)
+
+# Configure CPack
+set(CPACK_PACKAGE_NAME "Tocco")
+set(CPACK_PACKAGE_VENDOR "Sowily")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "AI-Native Digital Audio Workstation")
+set(CPACK_PACKAGE_VERSION_MAJOR 0)
+set(CPACK_PACKAGE_VERSION_MINOR 1)
+set(CPACK_PACKAGE_VERSION_PATCH 0)
+set(CPACK_PACKAGE_VERSION "0.1.0-mvp")
+set(CPACK_PACKAGE_FILE_NAME "Tocco-0.1.0-mvp-win64")
+
+# Generates ZIP (and NSIS installer if NSIS is installed on the host machine)
+set(CPACK_GENERATOR "ZIP")
+find_program(NSIS_PATH makensis)
+if (NSIS_PATH)
+    list(APPEND CPACK_GENERATOR "NSIS")
+endif()
+
+# NSIS specific settings (Install per-user to %LOCALAPPDATA%\Tocco to avoid admin prompt)
+set(CPACK_NSIS_INSTALL_ROOT "$LOCALAPPDATA")
+set(CPACK_NSIS_DISPLAY_NAME "Tocco DAW")
+set(CPACK_NSIS_PACKAGE_NAME "Tocco DAW")
+set(CPACK_NSIS_CONTACT "Sowily")
+set(CPACK_NSIS_CREATE_ICONS_EXTRA
+    "CreateShortCut '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\Tocco.lnk' '$INSTDIR\\\\Tocco.exe'"
+)
+set(CPACK_NSIS_DELETE_ICONS_EXTRA
+    "Delete '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\Tocco.lnk'"
+)
+set(CPACK_NSIS_MODIFY_PATH OFF)
+
+include(CPack)
+

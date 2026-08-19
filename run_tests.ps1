@@ -110,6 +110,13 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+Write-Host "Running E2E GUI IPC tests..."
+& $PythonExe tests/e2e/test_gui_ipc.py
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "E2E GUI IPC tests failed!"
+    exit $LASTEXITCODE
+}
+
 # --- RELEASE BUILDING & TESTING ---
 Write-Host "Building project targets in Release..."
 & $CMakePath --build build --config Release -- /p:CL_AdditionalOptions="/FS"

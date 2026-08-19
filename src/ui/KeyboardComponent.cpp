@@ -38,6 +38,13 @@ KeyboardComponent::KeyboardComponent(juce::MidiKeyboardState& state)
         setOctave(4);
         logK("Octave buttons & labels done");
 
+        mQuarterToneButton.getProperties().set("metalStyle", "chip");
+        mQuarterToneButton.setClickingTogglesState(true);
+        mQuarterToneButton.onClick = [this] {
+            mQuarterToneActive = mQuarterToneButton.getToggleState();
+        };
+        addAndMakeVisible(mQuarterToneButton);
+
         // Velocity Slider
         mVelocitySlider.setSliderStyle(juce::Slider::LinearHorizontal);
         mVelocitySlider.setRange(0.0, 1.0, 0.01);
@@ -111,6 +118,13 @@ void KeyboardComponent::setOctave(int octave)
 {
     mBaseOctave = juce::jlimit(1, 9, octave);
     mOctaveValLabel.setText("Oct: " + juce::String(mBaseOctave), juce::dontSendNotification);
+    repaint();
+}
+
+void KeyboardComponent::setQuarterToneActive(bool active)
+{
+    mQuarterToneActive = active;
+    mQuarterToneButton.setToggleState(active, juce::dontSendNotification);
     repaint();
 }
 
@@ -301,10 +315,12 @@ void KeyboardComponent::resized()
 
     auto octRow = left.removeFromTop(22);
     mOctaveDownButton.setBounds(octRow.removeFromLeft(20));
-    octRow.removeFromLeft(4);
-    mOctaveValLabel.setBounds(octRow.removeFromLeft(50));
-    octRow.removeFromLeft(4);
+    octRow.removeFromLeft(2);
+    mOctaveValLabel.setBounds(octRow.removeFromLeft(42));
+    octRow.removeFromLeft(2);
     mOctaveUpButton.setBounds(octRow.removeFromLeft(20));
+    octRow.removeFromLeft(4);
+    mQuarterToneButton.setBounds(octRow);
 
     left.removeFromTop(4);
     auto velRow = left.removeFromTop(16);
@@ -325,7 +341,9 @@ void KeyboardComponent::mouseDown(const juce::MouseEvent& event)
     {
         mCurrentPressedNote = note;
         float velocity = static_cast<float>(mVelocitySlider.getValue());
-        if (onNoteOn) onNoteOn(note, velocity);
+        double cents = mQuarterToneActive ? 50.0 : 0.0;
+        if (onNoteOnWithCents) onNoteOnWithCents(note, cents, velocity);
+        else if (onNoteOn) onNoteOn(note, velocity);
     }
 }
 
@@ -342,7 +360,9 @@ void KeyboardComponent::mouseDrag(const juce::MouseEvent& event)
         if (note != -1)
         {
             float velocity = static_cast<float>(mVelocitySlider.getValue());
-            if (onNoteOn) onNoteOn(note, velocity);
+            double cents = mQuarterToneActive ? 50.0 : 0.0;
+            if (onNoteOnWithCents) onNoteOnWithCents(note, cents, velocity);
+            else if (onNoteOn) onNoteOn(note, velocity);
         }
     }
 }

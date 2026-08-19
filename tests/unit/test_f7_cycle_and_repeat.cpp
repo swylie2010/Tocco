@@ -173,7 +173,7 @@ TEST_CASE("F7 Cycle And Repeat - Milestone R11 Sitting 2 Rule 25 Requirement Tes
         REQUIRE(cmdDegenerate.getErrorMessage().find("at least 0.25 beats") != std::string::npos);
 
         // Engine guard check: direct setting of degenerate cycle does not overflow or hang
-        engine.prepareToPlay(512, 44100.0);
+        engine.prepareToPlay(44100.0, 512);
         engine.setCycleRegion(1.0, 1.000001);
         engine.setCycleEnabled(true);
         engine.setPlaying(true);

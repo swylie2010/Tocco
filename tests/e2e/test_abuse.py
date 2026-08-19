@@ -4,6 +4,7 @@ import os
 import sys
 import threading
 import queue
+import time
 
 # Import from shared E2E harness
 sys.path.append(os.path.dirname(__file__))
@@ -28,10 +29,21 @@ def run_abuse_test():
     
     try:
         # Read intro banner from stderr
-        line1 = process.stderr_queue.readline(timeout=10.0)
-        line2 = process.stderr_queue.readline(timeout=10.0)
-        assert line1 is not None and line2 is not None
-        assert "Tocco" in line1.strip() and "HEADLESS" in line2.strip()
+        found_tocco = False
+        found_headless = False
+        start_time = time.time()
+        while time.time() - start_time < 10.0:
+            line = process.stderr_queue.readline(timeout=1.0)
+            if not line:
+                continue
+            line_str = line.strip()
+            if "Tocco" in line_str or "tocco" in line_str.lower():
+                found_tocco = True
+            if "HEADLESS" in line_str or "headless" in line_str.lower():
+                found_headless = True
+            if found_tocco and found_headless:
+                break
+        assert found_tocco and found_headless, "Expected Tocco and HEADLESS in startup stderr"
 
         # 1. Initialize
         init_req = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}

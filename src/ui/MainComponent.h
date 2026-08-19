@@ -22,6 +22,7 @@
 #include <ui/MetalLookAndFeel.h>
 #include <ui/LcdDisplay.h>
 #include <ui/MetalStatusBar.h>
+#include <ui/JobTrayPanel.h>
 #include <ui/AppMenuBarModel.h>
 #include <ui/KeyboardComponent.h>
 #include <ui/ScoreView.h>
@@ -173,6 +174,7 @@ public:
      juce::Slider& getManualLatencySlider() { return mManualLatencySlider; }
      juce::Slider& getTempoSlider() { return mTempoSlider; }
      juce::Slider& getVolumeSlider() { return mVolumeSlider; }
+     juce::AudioDeviceManager* getDeviceManagerPtr() { return mDeviceManager.get(); }
      juce::AudioDeviceManager& getDeviceManager() { return *mDeviceManager; }
      juce::TextButton& getAutomationButton() { return mAutomationButton; }
      juce::ComboBox& getAutomationParamCombo() { return mAutomationParamCombo; }
@@ -343,6 +345,7 @@ private:
     void triggerAddTrackCommand();
     void triggerAddAudioTrackCommand();
     void triggerAddDrummerTrackCommand();
+    void triggerAddBusTrackCommand();
     void triggerImportFileDialog();
     void triggerExportCommand();
     void triggerExportMidiCommand();
@@ -506,6 +509,9 @@ private:
     juce::TextButton mMasterDimButton{"Dim"};
     juce::ComboBox mMasterOutputCombo;
     MetalStatusBar mStatusBar;
+    JobQueue mJobQueue;
+    JobQueue& getJobQueue() { return mJobQueue; }
+    std::unique_ptr<JobTrayPanel> mJobTrayPanel;
 
     juce::TextButton mMixerToggleButton{"Mixer"};
     // Task 6: mMixerVisible no longer means "bottom strip shown" -- it now means
@@ -618,6 +624,7 @@ private:
     void showTemplatePickerDialog(std::function<void(const std::string&)> onTemplateChosen);
     void performAutosave();
     void checkForCrashRecovery();
+    void showCopyableErrorAlert(const juce::String& title, const juce::String& message);
 
     juce::ComboBox mDrummerStyleCombo;
     juce::Slider mDrummerIntensitySlider;

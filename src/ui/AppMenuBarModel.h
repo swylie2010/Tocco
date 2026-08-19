@@ -29,10 +29,10 @@ public:
         PopupMenu is an async, native popup with no way to fabricate a click
         on a specific row, so this is the only headless entry point. */
     enum MenuItemId : int {
-        kFileNew = 1, kFileOpen, kFileSave, kFileSaveAs, kFileImport, kFileExport, kFileExportMidi, kFileExportMusicXml, kFilePrint, kFileSetKey,
+        kFileNew = 1, kFileNewFromTemplate, kFileOpen, kFileSave, kFileSaveAs, kFileImport, kFileExport, kFileExportMidi, kFileExportMusicXml, kFilePrint, kFileSetKey,
         kEditUndo, kEditRedo, kEditCut, kEditCopy, kEditPaste,
         kViewToggleLoops, kViewToggleMixer, kViewToggleAutomation, kViewToggleScore,
-        kTrackAddMidi, kTrackAddAudio, kTrackAddDrummer,
+        kTrackAddMidi, kTrackAddAudio, kTrackAddDrummer, kTrackAddBus,
         kPlaybackPlay, kPlaybackStop, kPlaybackRecord,
         kOptionsFinish, kOptionsAudioSettings, kOptionsScanPlugins, kOptionsShowFinishButton,
         kHelpShow, kHelpAbout,
@@ -44,6 +44,7 @@ public:
     struct Callbacks {
         // --- File ---
         std::function<void()> newProject;
+        std::function<void()> newFromTemplate;
         std::function<void()> openProject;
         std::function<void()> saveProject;
         std::function<void()> saveProjectAs;
@@ -73,6 +74,7 @@ public:
         std::function<void()> addMidiTrack;
         std::function<void()> addAudioTrack;
         std::function<void()> addDrummerTrack;
+        std::function<void()> addBusTrack;
 
         // --- Playback ---
         std::function<void()> play;

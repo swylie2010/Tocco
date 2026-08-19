@@ -13,6 +13,8 @@
 #include <cmath>
 #include <state/StateModels.h>
 
+#include <theory/EuclideanRhythm.h>
+
 namespace MusiqueBox {
 
 class DrummerPatternEngine {
@@ -106,6 +108,26 @@ public:
         }
     }
 
+    static void generateEuclideanBar(std::vector<MidiNote>& notes, double start, float intensity, float complexity, float velVar, int& nextNoteId) {
+        int kKick = intensity > 0.6f ? 5 : (intensity > 0.3f ? 3 : 2);
+        auto kickPattern = generateEuclideanRhythm(kKick, 8, 0);
+        auto hatPattern = generateEuclideanRhythm(5, 8, 0);
+        auto snarePattern = generateEuclideanRhythm(2, 8, 2);
+
+        for (int i = 0; i < 8; ++i) {
+            double beat = start + i * 0.5;
+            if (kickPattern[i]) {
+                addNote(notes, 36, beat, 0.25, 0.9f + velVar, nextNoteId);
+            }
+            if (snarePattern[i]) {
+                addNote(notes, 38, beat, 0.25, 0.85f + velVar, nextNoteId);
+            }
+            if (hatPattern[i]) {
+                addNote(notes, 42, beat, 0.2, 0.7f, nextNoteId);
+            }
+        }
+    }
+
     struct DrummerStyleInfo {
         std::string id;
         std::string displayName;
@@ -116,7 +138,8 @@ public:
             { "rock", "Rock" },
             { "pop", "Pop" },
             { "electronic", "Electronic" },
-            { "jazz", "Jazz" }
+            { "jazz", "Jazz" },
+            { "euclidean", "Euclidean" }
         };
     }
 
@@ -132,6 +155,8 @@ public:
                 generateElectronicBar(notes, startBeat, intensity, complexity, velVar, nextNoteId);
             } else if (style == "jazz") {
                 generateJazzBar(notes, startBeat, intensity, complexity, velVar, nextNoteId);
+            } else if (style == "euclidean") {
+                generateEuclideanBar(notes, startBeat, intensity, complexity, velVar, nextNoteId);
             } else {
                 generateRockBar(notes, startBeat, intensity, complexity, velVar, barIdx, nextNoteId);
             }

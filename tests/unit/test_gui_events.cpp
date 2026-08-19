@@ -57,7 +57,7 @@ TEST_CASE("GUI Widget event simulation and engine integration", "[gui]") {
 }
 
 TEST_CASE("QWERTY Keyboard Musical Typing Simulation", "[keyboard]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -84,7 +84,7 @@ TEST_CASE("QWERTY Keyboard Musical Typing Simulation", "[keyboard]") {
 }
 
 TEST_CASE("Keyboard Transport Play/Stop and Record Simulation", "[keyboard][transport]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -108,7 +108,7 @@ TEST_CASE("Keyboard Transport Play/Stop and Record Simulation", "[keyboard][tran
 }
 
 TEST_CASE("Keyboard Seek Simulation", "[keyboard][seek]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -124,7 +124,7 @@ TEST_CASE("Keyboard Seek Simulation", "[keyboard][seek]") {
 }
 
 TEST_CASE("Keyboard Shortcut Help Overlay Toggle", "[keyboard][help]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -149,7 +149,7 @@ TEST_CASE("Keyboard Shortcut Help Overlay Toggle", "[keyboard][help]") {
 }
 
 TEST_CASE("Keyboard Undo/Redo Simulation", "[keyboard][undo]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -171,7 +171,7 @@ TEST_CASE("Keyboard Undo/Redo Simulation", "[keyboard][undo]") {
 }
 
 TEST_CASE("GUI Latency Calibration Simulation", "[gui][latency]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -181,7 +181,9 @@ TEST_CASE("GUI Latency Calibration Simulation", "[gui][latency]") {
         engine.setDeviceLatency(100, 100);
         
         MainComponent mainComp(project, engine, undoStack);
-        mainComp.getDeviceManager().removeAudioCallback(&mainComp);
+        if (auto* devMgr = mainComp.getDeviceManagerPtr()) {
+            devMgr->removeAudioCallback(&mainComp);
+        }
         
         REQUIRE_FALSE(engine.isCalibrating());
         REQUIRE(engine.getManualLatencyOffsetMs() == 0.0);
@@ -220,7 +222,7 @@ TEST_CASE("GUI Latency Calibration Simulation", "[gui][latency]") {
 }
 
 TEST_CASE("GUI Project File Operations and Dirty Flags", "[gui][file]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -313,7 +315,7 @@ static void simulateClick(juce::Component& target) {
 }
 
 TEST_CASE("GUI Timeline Transform, Ruler, and Import", "[gui][timeline][import]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -369,7 +371,7 @@ TEST_CASE("GUI Timeline Transform, Ruler, and Import", "[gui][timeline][import]"
 }
 
 TEST_CASE("GUI Region Gestures and Snap Grid Simulation", "[gui][gestures]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -422,7 +424,7 @@ TEST_CASE("GUI Region Gestures and Snap Grid Simulation", "[gui][gestures]") {
 }
 
 TEST_CASE("GUI Audio Region Editing Depth Handles (gain, fade, loop)", "[gui][gestures][editing]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -497,7 +499,7 @@ TEST_CASE("GUI Audio Region Editing Depth Handles (gain, fade, loop)", "[gui][ge
 }
 
 TEST_CASE("GUI Track Row Height Resize Handle", "[gui][gestures][editing]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -538,7 +540,7 @@ TEST_CASE("GUI Track Row Height Resize Handle", "[gui][gestures][editing]") {
 }
 
 TEST_CASE("GUI Piano Roll Editor note edits, selection, velocity, delete", "[gui][pianoroll]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -608,7 +610,7 @@ TEST_CASE("GUI Piano Roll Editor note edits, selection, velocity, delete", "[gui
 }
 
 TEST_CASE("GUI Piano Roll Quantize and Transpose Region controls", "[gui][pianoroll][editing]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -663,7 +665,7 @@ TEST_CASE("GUI Piano Roll Quantize and Transpose Region controls", "[gui][pianor
 }
 
 TEST_CASE("GUI Track Input Channel Picker", "[gui][mixer][editing]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -692,7 +694,7 @@ TEST_CASE("GUI Track Input Channel Picker", "[gui][mixer][editing]") {
 }
 
 TEST_CASE("GUI Metronome and Count-in controls", "[gui][metronome]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -744,7 +746,7 @@ TEST_CASE("GUI Metronome and Count-in controls", "[gui][metronome]") {
 }
 
 TEST_CASE("GUI Timeline Automation Lane and Point Interactions", "[gui][automation]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -815,7 +817,7 @@ TEST_CASE("GUI Timeline Automation Lane and Point Interactions", "[gui][automati
 }
 
 TEST_CASE("GUI Loop Browser panel interactions and drag-drop", "[gui][loop][browser]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -923,7 +925,7 @@ TEST_CASE("GUI Loop Browser panel interactions and drag-drop", "[gui][loop][brow
 }
 
 TEST_CASE("Responsive toolbar layout single-row height and drawer toggling", "[gui][layout]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -944,7 +946,7 @@ TEST_CASE("Responsive toolbar layout single-row height and drawer toggling", "[g
 }
 
 TEST_CASE("Independent Audio Tracks on empty space drop", "[drag-drop][audio]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -990,7 +992,7 @@ TEST_CASE("Independent Audio Tracks on empty space drop", "[drag-drop][audio]") 
 }
 
 TEST_CASE("Loop Browser Preview Auditioning controls and transport sync", "[gui][loop][preview]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -1041,7 +1043,7 @@ TEST_CASE("Loop Browser Preview Auditioning controls and transport sync", "[gui]
 // MainComponent::layoutMixerPanelPerTrack). This asserts the combo is
 // reachable in its new home rather than at the old absolute x=170/y=102.
 TEST_CASE("MIDI Input Routing Combo Box on Track Header", "[gui][routing][midi]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -1097,7 +1099,7 @@ TEST_CASE("MIDI Input Routing Combo Box on Track Header", "[gui][routing][midi]"
 // drive the SAME SetVolumeCommand path the track tile uses (rule S3) -- not a
 // mixer-local source of truth. Two tracks so we prove the RIGHT track changes.
 TEST_CASE("Console strip volume drives SetVolumeCommand for its track", "[gui][mixer]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -1121,7 +1123,7 @@ TEST_CASE("Console strip volume drives SetVolumeCommand for its track", "[gui][m
 }
 
 TEST_CASE("On-screen Keyboard Component note triggers and lights up keys", "[gui][keyboard]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -1155,7 +1157,7 @@ TEST_CASE("On-screen Keyboard Component note triggers and lights up keys", "[gui
 }
 
 TEST_CASE("Piano Roll Editor tool toggle and mouse interaction", "[gui][pianoroll]") {
-    // juce::initialiseJuce_GUI();
+    juce::ScopedJuceInitialiser_GUI guiInit;
     {
         ProjectState project;
         AudioEngine engine;
@@ -1192,19 +1194,20 @@ TEST_CASE("Piano Roll Editor tool toggle and mouse interaction", "[gui][pianorol
 }
 
 TEST_CASE("MIDI Device Hot-plug during recording stress test (F2)", "[gui][concurrency]") {
+    juce::ScopedJuceInitialiser_GUI guiInit;
     ProjectState project;
     AudioEngine engine;
     UndoStack undoStack(10);
     engine.prepareToPlay(44100.0, 512);
+
+    MainComponent mainComp(project, engine, undoStack);
+    mainComp.setSize(800, 600);
 
     std::vector<MusiqueBox::AudioEngine::EngineTrackInfo> tracks;
     tracks.push_back({"trk_1", MusiqueBox::TrackType::Midi, true, false, false, 0.0f, 0.0f, 0, {}});
     engine.updateTracks(tracks);
 
     engine.setRecording(true);
-
-    MainComponent mainComp(project, engine, undoStack);
-    mainComp.setSize(800, 600);
 
     std::atomic<bool> stopThreads{false};
     std::atomic<int> midiMessagesSent{0};

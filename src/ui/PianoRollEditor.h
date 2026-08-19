@@ -23,9 +23,13 @@ public:
     void setRegion(const std::string& trackId, const std::string& regionId);
     void setSnapFunction(std::function<double(double)> snapFunction) { mSnapFunction = snapFunction; }
     void setOnDistributeLyrics(std::function<void(const std::string& regionId)> cb) { mOnDistributeLyrics = cb; }
+    void updateCentsInspectorFromSelection();
 
     // --- Public Getters for Testing ---
     juce::ComboBox& getQuantizeGridCombo() { return mQuantizeGridCombo; }
+    juce::ComboBox& getTuningCombo() { return mTuningCombo; }
+    juce::Slider& getCentsInspectorSlider() { return mCentsInspectorSlider; }
+    std::vector<std::string>& getSelectedNoteIds() { return mSelectedNoteIds; }
     juce::TextButton& getQuantizeButton() { return mQuantizeButton; }
     juce::TextButton& getTransposeUpButton() { return mTransposeUpButton; }
     juce::TextButton& getTransposeDownButton() { return mTransposeDownButton; }
@@ -120,6 +124,9 @@ private:
     // Both dispatch exactly one Command per click; there is no live-drag
     // preview because there is no drag gesture, just a discrete action.
     juce::ComboBox mQuantizeGridCombo;
+    juce::ComboBox mTuningCombo;
+    juce::Label mCentsLabel{"Cents:", "Cents:"};
+    juce::Slider mCentsInspectorSlider;
     juce::Slider mQuantizeAmountSlider;
     juce::ComboBox mLaneSelector;
     juce::TextButton mQuantizeButton{"Quantize"};
