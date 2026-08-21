@@ -62,13 +62,15 @@ public:
     std::string submitRegenerateJob(const std::string& regenerateRegionId, const std::string& trackId, double startBeat, double lengthBeats, const std::string& voice, const std::string& payloadJson);
     bool cancelJob(const std::string& jobId);
     
-    juce::var createSingingPayload(const ProjectState& project, const std::string& trackId, const std::string& regionId, double startBeat, double lengthBeats, const juce::File& audioFile, int sampleRate = 44100);
+    static juce::var createSingingPayload(const ProjectState& project, const std::string& trackId, const std::string& regionId, double startBeat, double lengthBeats, const juce::File& audioFile, int sampleRate = 44100);
     static std::pair<int, int> countTruncatedNotes(const Region& midiRegion, double startBeat, double lengthBeats);
     
     std::vector<GuestJob> getJobs() const;
     bool hasActiveJob() const;
     std::string getActiveJobId() const;
     std::vector<std::string> getAvailableVoices() const;
+    std::vector<GuestVoice> getVoicesWithMetadata() const;
+    void setVoicesWithMetadata(const std::vector<GuestVoice>& voices);
     std::string getModelVersion() const;
 
     void run() override; // Thread run loops stdout reading
@@ -117,6 +119,7 @@ private:
     std::map<int, std::pair<std::string, std::string>> mPendingRpcRequests;
 
     std::vector<std::string> mAvailableVoices;
+    std::vector<GuestVoice> mVoicesWithMetadata;
     std::string mModelVersion;
 
     juce::ListenerList<GuestServiceClientListener> mListeners;

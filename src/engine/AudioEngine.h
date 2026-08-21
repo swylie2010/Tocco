@@ -538,6 +538,8 @@ public:
     void setBpm(double bpm);
     double getBpm() const { return mPendingBpm.load(std::memory_order_relaxed); }
 
+    float getInterpolatedAutomationValue(const std::vector<AutomationLane>& lanes, std::string_view parameterId, double beat, float defaultValue) const;
+
 
     void setPlayheadBeats(double beats);
     double getPlayheadBeats() const { return mPlayheadBeats.load(std::memory_order_relaxed); }
@@ -801,6 +803,7 @@ public:
     // class definitions in one program -- an ODR violation. They add no behaviour
     // and expose no test scaffolding, so they are simply always present.
     TrackDsp& getTrackDspForTest(int meterIdx) { return mTrackDsp[meterIdx]; }
+    const juce::AudioBuffer<float>& getBusBuffer(int meterIdx) const { return mBusBuffers[meterIdx]; }
     LockFreeSnapshotHandler<EngineMidiState>& getMidiSnapshotHandlerForTest() { return mMidiSnapshotHandler; }
     void applyTrackDspForTest(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer, int numSamples, double startBeat) {
         juce::MidiBuffer dummyMidi;

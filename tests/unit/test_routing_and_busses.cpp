@@ -79,6 +79,57 @@ TEST_CASE("Routing and Busses - Submix Busses, Aux Sends, VCA Groups", "[routing
         REQUIRE(gtrTrack->sends.empty());
     }
 
+    SECTION("Muted Source Track Send Contributes Silence (Pre and Post Fader)") {
+        MusiqueBox::AddTrackCommand addAudioCmd("", "Source", MusiqueBox::TrackType::Audio);
+        addAudioCmd.execute(project);
+        std::string srcId = addAudioCmd.getCreatedId();
+
+        MusiqueBox::AddBusTrackCommand addBusCmd(engine, "Fx Bus");
+        addBusCmd.execute(project);
+        std::string busId = addBusCmd.getCreatedTrackId();
+
+        auto* srcTrack = MusiqueBox::findTrack(project, srcId);
+        REQUIRE(srcTrack != nullptr);
+        srcTrack->isArmed = true;
+        srcTrack->inputChannel = 0;
+        srcTrack->isMuted = true;
+
+        // Test post-fader send while muted
+        MusiqueBox::SetAuxSendCommand sendCmdPost(engine, srcId, busId, 0.0f, false);
+        sendCmdPost.execute(project);
+
+        MusiqueBox::syncEngineTracks(project, engine);
+        engine.processBlock(inputBuffer, outputBuffer, midiBuffer);
+
+        int busMeterIdx = engine.getOrCreateMeterIndex(busId);
+        REQUIRE(busMeterIdx >= 0);
+
+        float maxBusSample = 0.0f;
+        const auto& busBuf = engine.getBusBuffer(busMeterIdx);
+        for (int ch = 0; ch < busBuf.getNumChannels(); ++ch) {
+            for (int s = 0; s < busBuf.getNumSamples(); ++s) {
+                maxBusSample = std::max(maxBusSample, std::abs(busBuf.getSample(ch, s)));
+            }
+        }
+        REQUIRE(maxBusSample == 0.0f);
+
+        // Test pre-fader send while muted
+        MusiqueBox::SetAuxSendCommand sendCmdPre(engine, srcId, busId, 0.0f, true);
+        sendCmdPre.execute(project);
+
+        MusiqueBox::syncEngineTracks(project, engine);
+        engine.processBlock(inputBuffer, outputBuffer, midiBuffer);
+
+        maxBusSample = 0.0f;
+        const auto& busBufPre = engine.getBusBuffer(busMeterIdx);
+        for (int ch = 0; ch < busBufPre.getNumChannels(); ++ch) {
+            for (int s = 0; s < busBufPre.getNumSamples(); ++s) {
+                maxBusSample = std::max(maxBusSample, std::abs(busBufPre.getSample(ch, s)));
+            }
+        }
+        REQUIRE(maxBusSample == 0.0f);
+    }
+
     SECTION("VCA Group Volume Offsets") {
         MusiqueBox::AddTrackCommand addAudioCmd("", "Bass", MusiqueBox::TrackType::Audio);
         addAudioCmd.execute(project);

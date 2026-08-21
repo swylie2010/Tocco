@@ -560,11 +560,33 @@ void MainComponent::initWidgets() {
     mMixerPanel->console().onSendLevelDragStarted = [this](const std::string& id, const std::string& targetBusId, float db) {
         mActiveHeaderConsoleDragTrackId = id;
         mActiveHeaderConsoleDragStartValue = db;
+        mActiveHeaderConsoleDragExisted = false;
         mIsDraggingHeaderConsoleFader = true;
+        if (auto* t = findTrack(mProject, id)) {
+            auto it = std::find_if(t->sends.begin(), t->sends.end(),
+                                   [&targetBusId](const AuxSend& s) { return s.targetTrackId == targetBusId; });
+            if (it != t->sends.end()) {
+                mActiveHeaderConsoleDragExisted = true;
+                mActiveHeaderConsoleDragStartValue = it->sendLevelDb;
+            }
+        }
     };
     mMixerPanel->console().onSendLevelDragEnded = [this](const std::string& id, const std::string& targetBusId, float db) {
         if (mIsDraggingHeaderConsoleFader && mActiveHeaderConsoleDragTrackId == id) {
             mIsDraggingHeaderConsoleFader = false;
+            if (auto* t = findTrack(mProject, id)) {
+                if (mActiveHeaderConsoleDragExisted) {
+                    auto it = std::find_if(t->sends.begin(), t->sends.end(),
+                                           [&targetBusId](const AuxSend& s) { return s.targetTrackId == targetBusId; });
+                    if (it != t->sends.end()) {
+                        it->sendLevelDb = mActiveHeaderConsoleDragStartValue;
+                    }
+                } else {
+                    t->sends.erase(std::remove_if(t->sends.begin(), t->sends.end(),
+                                                  [&targetBusId](const AuxSend& s) { return s.targetTrackId == targetBusId; }),
+                                   t->sends.end());
+                }
+            }
             mUndoStack.executeCommand(std::make_unique<SetAuxSendCommand>(mEngine, id, targetBusId, db), mProject);
         }
     };
@@ -7760,17 +7782,12 @@ void MainComponent::startSvsGenerationExplicit(const std::string& trackId, doubl
         return;
     }
 
-    if (!client->isGuestAlive()) {
+    if (!client->isGuestAlive() || !client->isHandshakeCompleted()) {
         if (!client->startGuest()) {
             juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon, "SVS Error", "Failed to start SVS guest helper process.", "OK");
             return;
         }
-        int attempts = 0;
-        while (!client->isGuestAlive() && attempts < 30) {
-            juce::Thread::sleep(100);
-            attempts++;
-        }
-        if (!client->isGuestAlive()) {
+        if (!client->waitForHandshake(3000)) {
             juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon, "SVS Error", "Guest process started but handshake did not complete in time.", "OK");
             return;
         }

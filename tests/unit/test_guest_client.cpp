@@ -434,7 +434,7 @@ TEST_CASE("GuestServiceClient Milestone T5 double submit and thread safety check
     GuestServiceClient client(project);
 
     // Handshake
-    client.handleIncomingLine("{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {\"protocol_version\": \"1.0\", \"capabilities\": [\"sine_test\"], \"model_name\": \"test_stub\", \"voices\": [\"voice_a\"]}}");
+    client.handleIncomingLine("{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {\"protocol_version\": \"1.0\", \"capabilities\": [\"sine_test\"], \"model_name\": \"test_stub\", \"voices\": [{\"id\": \"voice_a\", \"displayName\": \"voice_a\", \"licenseName\": \"MIT\", \"provenance\": \"Test\"}]}}");
     runMessageLoop();
 
     project.tracks.push_back(Track{"trk_1", "Synth Track", TrackType::Audio});

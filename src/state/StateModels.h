@@ -60,6 +60,30 @@ struct AutomationLane {
     std::vector<AutomationPoint> points;
 };
 
+enum class TrackAutomationMode {
+    Read,
+    Touch,
+    Latch,
+    Write
+};
+
+inline std::string trackAutomationModeToString(TrackAutomationMode mode) {
+    switch (mode) {
+        case TrackAutomationMode::Touch: return "Touch";
+        case TrackAutomationMode::Latch: return "Latch";
+        case TrackAutomationMode::Write: return "Write";
+        case TrackAutomationMode::Read:
+        default: return "Read";
+    }
+}
+
+inline TrackAutomationMode stringToTrackAutomationMode(const std::string& str) {
+    if (str == "Touch" || str == "touch") return TrackAutomationMode::Touch;
+    if (str == "Latch" || str == "latch") return TrackAutomationMode::Latch;
+    if (str == "Write" || str == "write") return TrackAutomationMode::Write;
+    return TrackAutomationMode::Read;
+}
+
 enum class RegionType {
     Audio,
     Midi
@@ -81,6 +105,9 @@ struct Take {
     std::string fileReference;
     std::vector<MidiNote> midiNotes;
     std::vector<MidiControllerEvent> controllerEvents;
+
+    // F18: Pitch profile for vocal pitch detection & correction
+    std::string pitchProfileJson;
 };
 
 struct Region {
@@ -181,6 +208,22 @@ struct Track {
     std::string outputTrackId{""}; // Empty or "master" -> Master Output; otherwise target Bus track ID
     std::vector<AuxSend> sends;
     int vcaGroup{-1}; // -1 = no VCA group, 0..7 = VCA group 1..8
+
+    // Milestone F10: Per-track singing voice override (empty -> use project defaultVoiceId)
+    std::string voiceId;
+
+    // Milestone F19: Per-track automation mode (Read, Touch, Latch, Write)
+    TrackAutomationMode automationMode{TrackAutomationMode::Read};
+};
+
+struct GuestVoice {
+    std::string id;
+    std::string displayName;
+    std::vector<std::string> tags;
+    std::string licenseName;
+    std::string provenance;
+    bool isVerified{false};
+    std::string rejectionReason;
 };
 
 struct VcaGroup {
@@ -205,6 +248,9 @@ struct ProjectState {
     std::string keyScale{"major"};
     std::string projectTuning{"equal_temperament"};
     
+    // Milestone F10: Project default singing voice ID
+    std::string defaultVoiceId{"fable-soprano-v1"};
+
     // Cycle region transport bounds (Beats, Milestone F7)
     double loopStart{0.0};
     double loopEnd{4.0};

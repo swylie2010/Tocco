@@ -12,6 +12,9 @@
 #include <state/LyricMapper.h>
 #include <state/EffectMetadata.h>
 #include <engine/AudioEngine.h>
+#include <engine/PitchAnalyzer.h>
+#include <engine/JobQueue.h>
+#include <agent/GuestServiceClient.h>
 #include <shadow/ShadowState.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_devices/juce_audio_devices.h>
@@ -672,6 +675,112 @@ public:
 private:
     std::string mTuningKey;
     std::string mOldTuningKey;
+};
+
+class SetTrackVoiceCommand : public DescriptiveCommand {
+public:
+    SetTrackVoiceCommand(const std::string& trackId, const std::string& voiceId)
+        : mTrackId(trackId), mVoiceId(voiceId) {}
+
+    bool execute(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track not found: " + mTrackId;
+            return false;
+        }
+        if (!mVoiceId.empty()) {
+            if (auto* client = GuestServiceClient::getActiveInstance()) {
+                auto voices = client->getVoicesWithMetadata();
+                bool found = false;
+                for (const auto& v : voices) {
+                    if (v.id == mVoiceId) {
+                        found = true;
+                        if (!v.isVerified) {
+                            mErrorMsg = "Voice '" + mVoiceId + "' is refused: " + (v.rejectionReason.empty() ? "unverifiable license/provenance" : v.rejectionReason);
+                            return false;
+                        }
+                        break;
+                    }
+                }
+                if (!found) {
+                    if (voices.empty()) {
+                        mErrorMsg = "Voice '" + mVoiceId + "' is refused: guest not started; cannot verify voice";
+                    } else {
+                        mErrorMsg = "Voice '" + mVoiceId + "' is refused: unknown voice ID or missing verification";
+                    }
+                    return false;
+                }
+            }
+        }
+        mOldVoiceId = track->voiceId;
+        track->voiceId = mVoiceId;
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        Track* track = findTrack(project, mTrackId);
+        if (!track) return false;
+        track->voiceId = mOldVoiceId;
+        return true;
+    }
+
+    std::string getName() const override { return "Set Track Voice"; }
+    bool affectsMidiNotes() const override { return false; }
+    bool affectsTracks() const override { return true; }
+
+private:
+    std::string mTrackId;
+    std::string mVoiceId;
+    std::string mOldVoiceId;
+};
+
+class SetProjectDefaultVoiceCommand : public DescriptiveCommand {
+public:
+    explicit SetProjectDefaultVoiceCommand(const std::string& voiceId)
+        : mVoiceId(voiceId) {}
+
+    bool execute(ProjectState& project) override {
+        if (!mVoiceId.empty()) {
+            if (auto* client = GuestServiceClient::getActiveInstance()) {
+                auto voices = client->getVoicesWithMetadata();
+                bool found = false;
+                for (const auto& v : voices) {
+                    if (v.id == mVoiceId) {
+                        found = true;
+                        if (!v.isVerified) {
+                            mErrorMsg = "Voice '" + mVoiceId + "' is refused: " + (v.rejectionReason.empty() ? "unverifiable license/provenance" : v.rejectionReason);
+                            return false;
+                        }
+                        break;
+                    }
+                }
+                if (!found) {
+                    if (voices.empty()) {
+                        mErrorMsg = "Voice '" + mVoiceId + "' is refused: guest not started; cannot verify voice";
+                    } else {
+                        mErrorMsg = "Voice '" + mVoiceId + "' is refused: unknown voice ID or missing verification";
+                    }
+                    return false;
+                }
+            }
+        }
+        mOldVoiceId = project.defaultVoiceId;
+        project.defaultVoiceId = mVoiceId;
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        project.defaultVoiceId = mOldVoiceId;
+        return true;
+    }
+
+    std::string getName() const override { return "Set Project Default Voice"; }
+    bool affectsMidiNotes() const override { return false; }
+    bool affectsTracks() const override { return false; }
+
+private:
+    std::string mVoiceId;
+    std::string mOldVoiceId;
 };
 
 class SetMetronomeCommand : public Command {
@@ -2491,7 +2600,9 @@ public:
                     if (activeTake != nullptr) {
                         activeTake->midiNotes.push_back(note);
                     }
-                    targetRegion->midiNotes.push_back(note);
+                    if (passIdx == 0) {
+                        targetRegion->midiNotes.push_back(note);
+                    }
                     mAddedMidiNotes.push_back({ track->id, targetRegion->id, noteId, note });
                 }
 
@@ -2841,6 +2952,11 @@ public:
         auto it1 = std::find_if(track->regions.begin(), track->regions.end(), [&](const Region& r){ return r.id == mRegionId1; });
         auto it2 = std::find_if(track->regions.begin(), track->regions.end(), [&](const Region& r){ return r.id == mRegionId2; });
         if (it1 == track->regions.end() || it2 == track->regions.end()) return false;
+
+        if (it1->type == RegionType::Audio || it2->type == RegionType::Audio) {
+            mErrorMsg = "Audio region join is not supported yet; cannot join audio regions";
+            return false;
+        }
 
         mSavedRegion1 = *it1;
         mSavedRegion2 = *it2;
@@ -5893,6 +6009,158 @@ private:
     float mOldValue{0.0f};
 };
 
+// F19: Set Track Automation Mode
+class SetTrackAutomationModeCommand : public DescriptiveCommand {
+public:
+    SetTrackAutomationModeCommand(std::string trackId, TrackAutomationMode mode)
+        : mTrackId(trackId), mNewMode(mode) {}
+
+    SetTrackAutomationModeCommand(std::string trackId, std::string modeStr)
+        : mTrackId(trackId), mNewMode(stringToTrackAutomationMode(modeStr)) {}
+
+    bool execute(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist.";
+            return false;
+        }
+
+        mPreviousMode = track->automationMode;
+        track->automationMode = mNewMode;
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) return false;
+
+        track->automationMode = mPreviousMode;
+        return true;
+    }
+
+    std::string getName() const override { return "Set Track Automation Mode"; }
+
+private:
+    std::string mTrackId;
+    TrackAutomationMode mNewMode{TrackAutomationMode::Read};
+    TrackAutomationMode mPreviousMode{TrackAutomationMode::Read};
+};
+
+inline std::vector<AutomationPoint> thinAutomationPoints(const std::vector<AutomationPoint>& rawPoints, float epsilon = 0.001f) {
+    if (rawPoints.size() <= 2) return rawPoints;
+
+    std::vector<AutomationPoint> result;
+    result.push_back(rawPoints.front());
+
+    for (size_t i = 1; i < rawPoints.size() - 1; ++i) {
+        const auto& prev = result.back();
+        const auto& curr = rawPoints[i];
+        const auto& next = rawPoints[i + 1];
+
+        double dtTotal = next.beat - prev.beat;
+        if (std::abs(dtTotal) < 1e-9) continue;
+
+        double tRatio = (curr.beat - prev.beat) / dtTotal;
+        float interpolatedValue = prev.value + static_cast<float>(tRatio * (next.value - prev.value));
+
+        if (std::abs(curr.value - interpolatedValue) > epsilon) {
+            result.push_back(curr);
+        }
+    }
+
+    result.push_back(rawPoints.back());
+    return result;
+}
+
+// F19: Write Automation Gesture (committed on release/stop as one undoable command)
+class WriteAutomationGestureCommand : public DescriptiveCommand {
+public:
+    WriteAutomationGestureCommand(std::string trackId, std::string parameterId, std::vector<AutomationPoint> points, float epsilon = 0.001f)
+        : mTrackId(trackId), mParameterId(parameterId), mNewPoints(thinAutomationPoints(points, epsilon)) {}
+
+    bool execute(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) {
+            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist.";
+            return false;
+        }
+
+        if (mNewPoints.empty()) {
+            mErrorMsg = "Cannot write empty automation gesture.";
+            return false;
+        }
+
+        AutomationLane* targetLane = nullptr;
+        for (auto& lane : track->automationLanes) {
+            if (lane.parameterId == mParameterId) {
+                targetLane = &lane;
+                break;
+            }
+        }
+        if (!targetLane) {
+            track->automationLanes.push_back({mParameterId, {}});
+            targetLane = &track->automationLanes.back();
+            mCreatedLane = true;
+        } else {
+            mCreatedLane = false;
+        }
+
+        mPreviousPoints = targetLane->points;
+
+        for (auto& pt : mNewPoints) {
+            if (pt.id.empty()) {
+                pt.id = "ap_" + std::to_string(project.nextAutomationPointId++);
+            } else {
+                updateNextAutomationPointIdFromId(project, pt.id);
+            }
+        }
+
+        double startBeat = mNewPoints.front().beat;
+        double endBeat = mNewPoints.back().beat;
+
+        std::vector<AutomationPoint> updatedLanePoints;
+        for (const auto& pt : targetLane->points) {
+            if (pt.beat < startBeat - 1e-6 || pt.beat > endBeat + 1e-6) {
+                updatedLanePoints.push_back(pt);
+            }
+        }
+
+        updatedLanePoints.insert(updatedLanePoints.end(), mNewPoints.begin(), mNewPoints.end());
+        std::sort(updatedLanePoints.begin(), updatedLanePoints.end(), [](const AutomationPoint& a, const AutomationPoint& b) {
+            return a.beat < b.beat;
+        });
+
+        targetLane->points = updatedLanePoints;
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto* track = findTrack(project, mTrackId);
+        if (!track) return false;
+
+        for (auto it = track->automationLanes.begin(); it != track->automationLanes.end(); ++it) {
+            if (it->parameterId == mParameterId) {
+                if (mCreatedLane && mPreviousPoints.empty()) {
+                    track->automationLanes.erase(it);
+                } else {
+                    it->points = mPreviousPoints;
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    std::string getName() const override { return "Write Automation Gesture"; }
+
+private:
+    std::string mTrackId;
+    std::string mParameterId;
+    std::vector<AutomationPoint> mNewPoints;
+    std::vector<AutomationPoint> mPreviousPoints;
+    bool mCreatedLane{false};
+};
+
 class SetDrummerTrackParamsCommand : public DescriptiveCommand {
 public:
     SetDrummerTrackParamsCommand(AudioEngine* engine, std::string trackId, std::string style, float intensity, float complexity)
@@ -6828,8 +7096,10 @@ public:
                     preSub.fileReference = tkIt->fileReference;
                 } else {
                     preSub.midiNotes.clear();
+                    double preStartRel = 0.0;
+                    double preEndRel = preSub.lengthBeats;
                     for (const auto& n : tkIt->midiNotes) {
-                        if (n.startBeat >= origStart && n.startBeat < (origStart + preSub.lengthBeats)) {
+                        if (n.startBeat >= preStartRel && n.startBeat < preEndRel) {
                             preSub.midiNotes.push_back(n);
                         }
                     }
@@ -6866,9 +7136,13 @@ public:
                     sub.fileReference = tkIt->fileReference;
                 } else {
                     sub.midiNotes.clear();
+                    double subStartRel = mSplices[i].splitBeat;
+                    double subEndRel = subStartRel + subLen;
                     for (const auto& n : tkIt->midiNotes) {
-                        if (n.startBeat >= subStart && n.startBeat < nextSplit) {
-                            sub.midiNotes.push_back(n);
+                        if (n.startBeat >= subStartRel && n.startBeat < subEndRel) {
+                            MidiNote rebased = n;
+                            rebased.startBeat -= subStartRel;
+                            sub.midiNotes.push_back(rebased);
                         }
                     }
                 }
@@ -6941,6 +7215,186 @@ private:
     Region mOriginalRegion;
     std::string mTargetTrackId;
     std::vector<Region> mCreatedSubRegions;
+};
+
+class TuneTakeCommand : public DescriptiveCommand {
+public:
+    TuneTakeCommand(std::string regionId, std::string takeId = "", float strengthPct = 80.0f)
+        : mRegionId(regionId), mTakeId(takeId), mStrengthPct(strengthPct) {}
+
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region || !track) {
+            mErrorMsg = "Region with ID '" + mRegionId + "' does not exist.";
+            return false;
+        }
+
+        std::string targetTakeId = mTakeId.empty() ? region->activeTakeId : mTakeId;
+        auto takeIt = std::find_if(region->takes.begin(), region->takes.end(),
+            [&](const Take& t) { return t.takeId == targetTakeId; });
+        if (takeIt == region->takes.end()) {
+            mErrorMsg = "Take with ID '" + targetTakeId + "' not found in region '" + mRegionId + "'.";
+            return false;
+        }
+
+        mOriginalTakeId = targetTakeId;
+        mPreviousActiveTakeId = region->activeTakeId;
+
+        if (region->type == RegionType::Audio) {
+            juce::File audioFile(takeIt->fileReference);
+            if (!audioFile.existsAsFile()) {
+                audioFile = resolveAssetPath(takeIt->fileReference, project);
+            }
+
+            juce::File audioDir = resolveAudioDir(project);
+            if (!audioDir.isDirectory()) audioDir.createDirectory();
+
+            mCreatedTakeId = "take_" + std::to_string(project.nextTakeId++);
+            std::string fileRefStr = audioFile.getFullPathName().toStdString();
+            std::string projTuningStr = project.projectTuning;
+            std::string pitchProfileJsonStore = takeIt->pitchProfileJson;
+            std::string targetLabel = takeIt->label;
+
+            std::string jobId = JobQueue::getSharedJobQueue().enqueue(
+                "pitch_tune",
+                "True Pitch: " + region->name,
+                2,
+                [fileRefStr, projTuningStr, mRegionId = mRegionId, targetTakeId, mStrengthPct = mStrengthPct, audioDir, mCreatedTakeId = mCreatedTakeId, pitchProfileJsonStore](
+                    std::function<bool()> isCancelled,
+                    std::function<void(float)> updateProgress,
+                    std::string& outError,
+                    std::string& outResultRef) -> bool
+                {
+                    updateProgress(0.1f);
+                    juce::File audioFile(fileRefStr);
+                    juce::AudioFormatManager formatManager;
+                    formatManager.registerBasicFormats();
+                    std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(audioFile));
+
+                    if (!reader) {
+                        outError = "Failed to open audio file for take '" + targetTakeId + "': " + fileRefStr;
+                        return false;
+                    }
+
+                    juce::AudioBuffer<float> sourceBuf(reader->numChannels, static_cast<int>(reader->lengthInSamples));
+                    reader->read(&sourceBuf, 0, static_cast<int>(reader->lengthInSamples), 0, true, true);
+
+                    if (isCancelled()) { outError = "Cancelled"; return false; }
+                    updateProgress(0.3f);
+
+                    PitchProfile profile;
+                    if (!pitchProfileJsonStore.empty()) {
+                        profile = PitchProfile::fromJsonString(pitchProfileJsonStore);
+                    } else {
+                        profile = PitchAnalyzer::analyzeBuffer(sourceBuf, reader->sampleRate, mRegionId, targetTakeId, projTuningStr);
+                    }
+
+                    if (isCancelled()) { outError = "Cancelled"; return false; }
+                    updateProgress(0.7f);
+
+                    auto tunedBuf = PitchAnalyzer::tuneAudioBuffer(sourceBuf, reader->sampleRate, profile, mStrengthPct, projTuningStr);
+
+                    juce::File tunedFile = audioDir.getChildFile("tuned_" + mRegionId + "_" + mCreatedTakeId + ".wav");
+
+                    juce::WavAudioFormat wavFormat;
+                    std::unique_ptr<juce::AudioFormatWriter> writer(wavFormat.createWriterFor(
+                        new juce::FileOutputStream(tunedFile),
+                        reader->sampleRate,
+                        tunedBuf->getNumChannels(),
+                        16, {}, 0));
+
+                    if (!writer) {
+                        outError = "Failed to write tuned audio file to " + tunedFile.getFullPathName().toStdString();
+                        return false;
+                    }
+
+                    writer->writeFromAudioSampleBuffer(*tunedBuf, 0, tunedBuf->getNumSamples());
+                    writer.reset();
+
+                    updateProgress(1.0f);
+                    outResultRef = tunedFile.getFullPathName().toStdString();
+                    return true;
+                },
+                [mRegionId = mRegionId, mCreatedTakeId = mCreatedTakeId, targetLabel, targetTakeId, mStrengthPct = mStrengthPct, &project](const Job& jobSnap) {
+                    if (jobSnap.status == JobStatus::Done) {
+                        auto [track, region] = findRegion(project, mRegionId);
+                        if (region) {
+                            Take newTake;
+                            newTake.takeId = mCreatedTakeId;
+                            newTake.label = targetLabel.empty() ? "Take " + targetTakeId : targetLabel;
+                            newTake.label += " (Tuned " + std::to_string(static_cast<int>(mStrengthPct)) + "%)";
+                            newTake.source = TakeSource::Edited;
+                            newTake.createdAtMs = juce::Time::currentTimeMillis();
+                            newTake.fileReference = jobSnap.resultRef;
+
+                            region->takes.push_back(newTake);
+                            region->activeTakeId = mCreatedTakeId;
+                            region->fileReference = newTake.fileReference;
+                        }
+                    }
+                }
+            );
+            mCreatedJobId = jobId;
+        } else {
+            Take newTake = *takeIt;
+            mCreatedTakeId = "take_" + std::to_string(project.nextTakeId++);
+            newTake.takeId = mCreatedTakeId;
+            newTake.label += " (Tuned " + std::to_string(static_cast<int>(mStrengthPct)) + "%)";
+            newTake.source = TakeSource::Edited;
+
+            float alpha = std::clamp(mStrengthPct / 100.0f, 0.0f, 1.0f);
+            for (auto& note : newTake.midiNotes) {
+                double edoOffset = getCentsOffsetForPitchAndTuning(note.pitch, project.projectTuning);
+                note.pitchOffsetCents = (1.0f - alpha) * note.pitchOffsetCents + alpha * edoOffset;
+            }
+
+            region->takes.push_back(newTake);
+            region->activeTakeId = mCreatedTakeId;
+            region->midiNotes = newTake.midiNotes;
+            region->controllerEvents = newTake.controllerEvents;
+        }
+
+        writeGlobalAppLog("ACCEPTANCE_METRIC", "TuneTakeCommand region=" + mRegionId + " sourceTake=" + targetTakeId + " createdTake=" + mCreatedTakeId + " strength=" + std::to_string(mStrengthPct));
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region) return false;
+
+        region->activeTakeId = mPreviousActiveTakeId;
+
+        auto it = std::find_if(region->takes.begin(), region->takes.end(),
+            [&](const Take& t) { return t.takeId == mCreatedTakeId; });
+        if (it != region->takes.end()) {
+            region->takes.erase(it);
+        }
+
+        auto activeIt = std::find_if(region->takes.begin(), region->takes.end(),
+            [&](const Take& t) { return t.takeId == region->activeTakeId; });
+        if (activeIt != region->takes.end()) {
+            if (region->type == RegionType::Audio) {
+                region->fileReference = activeIt->fileReference;
+            } else {
+                region->midiNotes = activeIt->midiNotes;
+                region->controllerEvents = activeIt->controllerEvents;
+            }
+        }
+        return true;
+    }
+
+    std::string getName() const override { return "Tune Take"; }
+    std::string getCreatedTakeId() const { return mCreatedTakeId; }
+    std::string getCreatedJobId() const { return mCreatedJobId; }
+
+private:
+    std::string mRegionId;
+    std::string mTakeId;
+    float mStrengthPct{80.0f};
+    std::string mCreatedTakeId;
+    std::string mCreatedJobId;
+    std::string mOriginalTakeId;
+    std::string mPreviousActiveTakeId;
 };
 
 } // namespace MusiqueBox

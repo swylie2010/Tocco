@@ -148,6 +148,7 @@ inline juce::var serializeRegion(const Region& region, const std::map<std::strin
             for (const auto& e : tk.controllerEvents) tkEvts.add(serializeMidiControllerEvent(e));
             tkObj->setProperty("controller_events", tkEvts);
         }
+        tkObj->setProperty("pitch_profile_json", juce::String(tk.pitchProfileJson));
         takesArr.add(juce::var(tkObj));
     }
     obj->setProperty("takes", takesArr);
@@ -239,6 +240,7 @@ inline juce::var serializeTrack(const Track& track, const std::map<std::string, 
     obj->setProperty("color_hex", juce::String(track.colorHex));
     obj->setProperty("sfz_path", juce::String(track.sfzPath));
     obj->setProperty("is_timebase_musical", track.isTimebaseMusical);
+    obj->setProperty("voice_id", juce::String(track.voiceId));
 
     // Serialize F5 routing state (A22-26)
     obj->setProperty("output_track_id", juce::String(track.outputTrackId));
@@ -254,6 +256,7 @@ inline juce::var serializeTrack(const Track& track, const std::map<std::string, 
         autoLanes.add(serializeAutomationLane(lane));
     }
     obj->setProperty("automation_lanes", autoLanes);
+    obj->setProperty("automation_mode", juce::String(trackAutomationModeToString(track.automationMode)));
 
     return juce::var(obj);
 }
@@ -282,6 +285,7 @@ inline std::string serializeProject(const ProjectState& project, double playhead
     meta->setProperty("key_root", juce::String(project.keyRoot));
     meta->setProperty("key_scale", juce::String(project.keyScale));
     meta->setProperty("project_tuning", juce::String(project.projectTuning));
+    meta->setProperty("default_voice_id", juce::String(project.defaultVoiceId));
     meta->setProperty("next_track_id", project.nextTrackId);
     meta->setProperty("next_region_id", project.nextRegionId);
     meta->setProperty("next_take_id", project.nextTakeId);
@@ -294,6 +298,9 @@ inline std::string serializeProject(const ProjectState& project, double playhead
     meta->setProperty("loop_start", project.loopStart);
     meta->setProperty("loop_end", project.loopEnd);
     meta->setProperty("loop_active", project.loopActive);
+    meta->setProperty("punch_in_beat", project.punchInBeat);
+    meta->setProperty("punch_out_beat", project.punchOutBeat);
+    meta->setProperty("punch_enabled", project.punchEnabled);
     meta->setProperty("playhead_beats", playheadBeats);
     meta->setProperty("is_playing", isPlaying);
     meta->setProperty("is_recording", isRecording);
@@ -460,6 +467,7 @@ inline Region deserializeRegion(const juce::var& var) {
                             }
                         }
                     }
+                    tk.pitchProfileJson = tkObj->hasProperty("pitch_profile_json") ? tkObj->getProperty("pitch_profile_json").toString().toStdString() : "";
                     r.takes.push_back(tk);
                 }
             }
@@ -585,6 +593,7 @@ inline Track deserializeTrack(const juce::var& var) {
         t.colorHex = obj->hasProperty("color_hex") ? obj->getProperty("color_hex").toString().toStdString() : "";
         t.sfzPath = obj->hasProperty("sfz_path") ? obj->getProperty("sfz_path").toString().toStdString() : "";
         t.isTimebaseMusical = obj->hasProperty("is_timebase_musical") ? static_cast<bool>(obj->getProperty("is_timebase_musical")) : true;
+        t.voiceId = obj->hasProperty("voice_id") ? obj->getProperty("voice_id").toString().toStdString() : "";
         if (t.type != TrackType::Audio && !t.isTimebaseMusical) {
             t.isTimebaseMusical = true;
             juce::Logger::writeToLog("Load Note: Track '" + t.name + "' is non-audio but has linear timebase; clamped to musical.");
@@ -604,6 +613,7 @@ inline Track deserializeTrack(const juce::var& var) {
                 t.automationLanes.push_back(deserializeAutomationLane(autoLanesArray->getReference(i)));
             }
         }
+        t.automationMode = obj->hasProperty("automation_mode") ? stringToTrackAutomationMode(obj->getProperty("automation_mode").toString().toStdString()) : TrackAutomationMode::Read;
     }
     return t;
 }
@@ -644,9 +654,13 @@ inline bool deserializeProject(const std::string& jsonString, ProjectState& proj
     project.loopStart = meta->hasProperty("loop_start") ? static_cast<double>(meta->getProperty("loop_start")) : 0.0;
     project.loopEnd = meta->hasProperty("loop_end") ? static_cast<double>(meta->getProperty("loop_end")) : 4.0;
     project.loopActive = meta->hasProperty("loop_active") ? static_cast<bool>(meta->getProperty("loop_active")) : false;
+    project.punchInBeat = meta->hasProperty("punch_in_beat") ? static_cast<double>(meta->getProperty("punch_in_beat")) : 0.0;
+    project.punchOutBeat = meta->hasProperty("punch_out_beat") ? static_cast<double>(meta->getProperty("punch_out_beat")) : 4.0;
+    project.punchEnabled = meta->hasProperty("punch_enabled") ? static_cast<bool>(meta->getProperty("punch_enabled")) : false;
     project.keyRoot = meta->hasProperty("key_root") ? meta->getProperty("key_root").toString().toStdString() : "C";
     project.keyScale = meta->hasProperty("key_scale") ? meta->getProperty("key_scale").toString().toStdString() : "major";
     project.projectTuning = meta->hasProperty("project_tuning") ? meta->getProperty("project_tuning").toString().toStdString() : "equal_temperament";
+    project.defaultVoiceId = meta->hasProperty("default_voice_id") ? meta->getProperty("default_voice_id").toString().toStdString() : "fable-soprano-v1";
 
     auto* tracksArray = root->getProperty("tracks").getArray();
     if (!tracksArray) return false;

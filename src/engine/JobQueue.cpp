@@ -2,10 +2,16 @@
  * JobQueue.cpp — Async non-blocking Job Queue implementation (F17: The Patient Machine)
  */
 #include "JobQueue.h"
+#include <juce_events/juce_events.h>
 #include <algorithm>
 #include <iostream>
 
 namespace MusiqueBox {
+
+JobQueue& JobQueue::getSharedJobQueue() {
+    static JobQueue sharedQueue;
+    return sharedQueue;
+}
 
 JobQueue::JobQueue() {
     mWorkerThread = std::thread(&JobQueue::workerLoop, this);
@@ -222,10 +228,17 @@ void JobQueue::workerLoop() {
         }
 
         if (copyForCallback.onComplete) {
-            try {
-                copyForCallback.onComplete(copyForCallback);
-            } catch (...) {
-                // Ignore callback errors in worker thread
+            auto cb = copyForCallback.onComplete;
+            if (auto* mm = juce::MessageManager::getInstanceWithoutCreating()) {
+                mm->callAsync([cb, copyForCallback]() {
+                    try {
+                        cb(copyForCallback);
+                    } catch (...) {}
+                });
+            } else {
+                try {
+                    cb(copyForCallback);
+                } catch (...) {}
             }
         }
     }

@@ -37,8 +37,7 @@ public:
 
     void startServer() { startThread(); }
     void stopServer();
-    void processLine(const std::string& line);
-    std::atomic<bool> mLastIpcRequestWasFile{false};
+    void processLine(const std::string& line, bool isFileIpc = false);
 
     /**
      * Bounded message thread wait (Rule 23). Computes a wall-clock deadline

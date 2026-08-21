@@ -116,6 +116,7 @@ enable_testing()
 set(TOCCO_CORE_SOURCES
     src/engine/AudioEngine.cpp
     src/engine/JobQueue.cpp
+    src/engine/PitchAnalyzer.cpp
     src/state/UndoStack.cpp
     src/state/StalenessEvaluator.cpp
     src/state/PathUtils.cpp
@@ -265,6 +266,10 @@ add_executable(unit_tests
     tests/unit/test_r12_s3_crash_grade.cpp
     tests/unit/test_takes_and_comping.cpp
     tests/unit/test_f15_cents_door.cpp
+    tests/PickYourVoiceTest.cpp
+    tests/TruePitchTest.cpp
+    tests/unit/AutomationWriteTest.cpp
+    tests/unit/test_serializer_completeness.cpp
     ${TOCCO_MOCKS_TESTING}
 )
 target_link_libraries(unit_tests PRIVATE Catch2::Catch2 musique_core)

@@ -331,6 +331,7 @@ void AudioEngine::prepareToPlay(double sampleRate, int samplesPerBlock) {
     mTrackBuffer.setSize(kMaxOutputChannels, maxBlockSize);
     for (int i = 0; i < kMaxTracks; ++i) {
         mBusBuffers[i].setSize(kMaxOutputChannels, maxBlockSize);
+        mBusBuffers[i].clear();
     }
     
     // Pre-generate PCM buffers for high-click and low-click metronome samples (50ms duration)
@@ -1894,27 +1895,34 @@ void AudioEngine::stopAudioRecording(std::vector<RecordedAudioFile>& recordedFil
     if (recState != nullptr) {
         double cycleStart = mCycleStartBeat.load(std::memory_order_relaxed);
         for (const auto& recTrack : recState->tracks) {
-            for (int p = 0; p < totalPasses && p < static_cast<int>(recTrack.writers.size()); ++p) {
+            for (size_t p = 0; p < recTrack.writers.size(); ++p) {
                 if (recTrack.writers[p] != nullptr) {
                     const_cast<std::shared_ptr<juce::AudioFormatWriter::ThreadedWriter>&>(recTrack.writers[p]).reset();
-                    
-                    juce::File wavFile(recTrack.filePaths[p]);
-                    if (wavFile.existsAsFile() && wavFile.getSize() > 44) {
-                        juce::AudioFormatManager fm;
-                        fm.registerBasicFormats();
-                        std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(wavFile));
-                        if (reader != nullptr && reader->lengthInSamples > 0) {
-                            double duration = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
-                            double passStart = (p == 0) ? recTrack.startBeat : cycleStart;
-                            recordedFiles.push_back({
-                                recTrack.trackId,
-                                recTrack.filePaths[p],
-                                passStart,
-                                duration,
-                                p
-                            });
+                }
+
+                juce::File wavFile(recTrack.filePaths[p]);
+                if (static_cast<int>(p) < totalPasses && wavFile.existsAsFile() && wavFile.getSize() >= 44) {
+                    juce::AudioFormatManager fm;
+                    fm.registerBasicFormats();
+                    std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(wavFile));
+                    if (reader != nullptr) {
+                        double duration = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
+                        if (duration <= 0.0) {
+                            duration = 1.0;
                         }
+                        double passStart = (p == 0) ? recTrack.startBeat : cycleStart;
+                        recordedFiles.push_back({
+                            recTrack.trackId,
+                            recTrack.filePaths[p],
+                            passStart,
+                            duration,
+                            static_cast<int>(p)
+                        });
+                    } else if (wavFile.existsAsFile()) {
+                        wavFile.deleteFile();
                     }
+                } else if (wavFile.existsAsFile()) {
+                    wavFile.deleteFile();
                 }
             }
         }
@@ -2366,6 +2374,33 @@ bool AudioEngine::hasAutomationLane(const std::vector<ProcessedAutomationLane>& 
 }
 
 float AudioEngine::getInterpolatedAutomationValue(const std::vector<ProcessedAutomationLane>& lanes, std::string_view parameterId, double beat, float defaultValue) const {
+    for (const auto& lane : lanes) {
+        if (lane.parameterId == parameterId) {
+            if (lane.points.empty()) {
+                return defaultValue;
+            }
+            if (beat <= lane.points.front().beat) {
+                return lane.points.front().value;
+            }
+            if (beat >= lane.points.back().beat) {
+                return lane.points.back().value;
+            }
+            for (size_t i = 0; i < lane.points.size() - 1; ++i) {
+                const auto& p1 = lane.points[i];
+                const auto& p2 = lane.points[i + 1];
+                if (beat >= p1.beat && beat <= p2.beat) {
+                    double range = p2.beat - p1.beat;
+                    if (range <= 0.0) return p1.value;
+                    double t = (beat - p1.beat) / range;
+                    return p1.value + static_cast<float>(t) * (p2.value - p1.value);
+                }
+            }
+        }
+    }
+    return defaultValue;
+}
+
+float AudioEngine::getInterpolatedAutomationValue(const std::vector<AutomationLane>& lanes, std::string_view parameterId, double beat, float defaultValue) const {
     for (const auto& lane : lanes) {
         if (lane.parameterId == parameterId) {
             if (lane.points.empty()) {
@@ -3059,9 +3094,6 @@ void AudioEngine::clearPluginsInternal() {
 }
 
 bool AudioEngine::syncHostedPlugins(const std::vector<EngineTrackInfo>& tracks) {
-    if (!isAudioCallbackActive()) {
-        processPluginActions();
-    }
     reclaimPlugins();
     
     // Clean up tracks from mTrackMeterMap that are no longer active
@@ -3279,9 +3311,6 @@ bool AudioEngine::syncHostedPlugins(const std::vector<EngineTrackInfo>& tracks) 
                 }
             }
         }
-    }
-    if (!isAudioCallbackActive()) {
-        processPluginActions();
     }
     reclaimPlugins();
     return true;

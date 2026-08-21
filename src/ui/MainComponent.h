@@ -782,6 +782,7 @@ private:
     std::string mLastWrittenPlayheadState;
     std::string mActiveHeaderConsoleDragTrackId;
     float mActiveHeaderConsoleDragStartValue{0.0f};
+    bool mActiveHeaderConsoleDragExisted{false};
     bool mIsDraggingHeaderConsoleFader{false};
 
     struct StalenessCacheEntry {

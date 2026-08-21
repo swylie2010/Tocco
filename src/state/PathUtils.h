@@ -21,4 +21,32 @@ bool isPathSafe(const std::string& pathString, const ProjectState& project, juce
  */
 bool isPathSafe(const std::string& pathString, const ProjectState& project);
 
+/**
+ * Resolves the mcp_ipc working directory for project IPC files.
+ */
+juce::File resolveIpcDir(const ProjectState& project);
+
+/**
+ * Resolves the recorded_audio directory for project audio files.
+ */
+inline juce::File resolveAudioDir(const ProjectState& project) {
+    juce::File recordedDir;
+    if (!project.projectFilePath.empty()) {
+        recordedDir = juce::File(project.projectFilePath).getParentDirectory().getChildFile("recorded_audio");
+    } else if (!project.sandboxProjectRoot.empty()) {
+        recordedDir = juce::File(project.sandboxProjectRoot).getChildFile("recorded_audio");
+    } else {
+        recordedDir = juce::File::getCurrentWorkingDirectory().getChildFile("recorded_audio");
+    }
+    if (!recordedDir.exists()) {
+        recordedDir.createDirectory();
+    }
+    return recordedDir;
+}
+
+/**
+ * Resolves a relative or absolute asset path against project sandbox / working directory.
+ */
+juce::File resolveAssetPath(const std::string& relOrAbsPath, const ProjectState& project);
+
 } // namespace MusiqueBox

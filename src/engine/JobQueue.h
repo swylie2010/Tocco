@@ -65,6 +65,9 @@ public:
     JobQueue(const JobQueue&) = delete;
     JobQueue& operator=(const JobQueue&) = delete;
 
+    // Shared global JobQueue instance for application-wide background jobs
+    static JobQueue& getSharedJobQueue();
+
     // Enqueue a new job, returns assigned jobId
     std::string enqueue(const std::string& kind,
                         const std::string& title,

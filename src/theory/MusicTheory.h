@@ -51,7 +51,11 @@ inline const std::vector<TuningDefinition>& getAvailableTunings() {
                         }
                     }
                 }
+            } else {
+                writeGlobalAppLog("MusicTheory", "ERROR: Mandatory assets/theory/tunings.json unreadable or invalid format!");
             }
+        } else {
+            writeGlobalAppLog("MusicTheory", "ERROR: Mandatory assets/theory/tunings.json missing or unreadable!");
         }
     }
     return sTuningsCache;
@@ -62,6 +66,7 @@ inline TuningDefinition getTuningByKey(const std::string& key) {
     for (const auto& t : tunings) {
         if (t.key == key) return t;
     }
+    writeGlobalAppLog("MusicTheory", "WARNING: Tuning key '" + key + "' not found in tunings.json; falling back to Equal Temperament");
     TuningDefinition def;
     def.name = "Equal Temperament";
     def.key = "equal_temperament";

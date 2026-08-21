@@ -1,4 +1,5 @@
 #include "GuestServiceClient.h"
+// F10 Pick Your Voice implementation
 #include <state/PathUtils.h>
 #include <juce_events/juce_events.h>
 #include <iostream>
@@ -168,7 +169,7 @@ bool GuestServiceClient::startGuest()
         } else if (!mProject.sandboxProjectRoot.empty()) {
             rootDir = juce::File(mProject.sandboxProjectRoot);
         } else {
-            rootDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Tocco");
+            rootDir = juce::File::getCurrentWorkingDirectory();
         }
 
         juce::File scriptFile = rootDir.getChildFile("guest").getChildFile("stub_guest.py");
@@ -288,14 +289,16 @@ void GuestServiceClient::stopGuest()
 {
     auto aliveToken = mAliveToken;
     int currentGen = mGuestGeneration.load();
-    if (juce::MessageManager::getInstance()->isThisTheMessageThread()) {
-        mHeartbeatChecker->stopTimer();
-    } else {
-        juce::MessageManager::getInstance()->callAsync([this, aliveToken, currentGen]() {
-            if (aliveToken && aliveToken->load() && mGuestGeneration.load() == currentGen) {
-                mHeartbeatChecker->stopTimer();
-            }
-        });
+    if (auto* mm = juce::MessageManager::getInstanceWithoutCreating()) {
+        if (mm->isThisTheMessageThread()) {
+            mHeartbeatChecker->stopTimer();
+        } else {
+            mm->callAsync([this, aliveToken, currentGen]() {
+                if (aliveToken && aliveToken->load() && mGuestGeneration.load() == currentGen) {
+                    mHeartbeatChecker->stopTimer();
+                }
+            });
+        }
     }
 
     signalThreadShouldExit();
@@ -394,9 +397,9 @@ bool GuestServiceClient::waitForHandshake(int maxTimeoutMs)
 
         if (isMsgThread) {
 #if JUCE_MODAL_LOOPS_PERMITTED
-            juce::MessageManager::getInstance()->runDispatchLoopUntil(20);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(250);
 #else
-            juce::Thread::sleep(10);
+            juce::Thread::sleep(50);
 #endif
         } else {
             juce::Thread::sleep(20);
@@ -416,7 +419,7 @@ std::string GuestServiceClient::submitJob(const std::string& trackId, double sta
         }
     }
 
-    std::string jobId = "job_" + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()).toStdString();
+    std::string jobId = "gjob_" + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()).toStdString();
 
     // INVARIANT: At most one job claim can be active across threads. Clear mActiveJobId on any subsequent error.
     {
@@ -452,7 +455,7 @@ std::string GuestServiceClient::submitJob(const std::string& trackId, double sta
     } else if (!mProject.sandboxProjectRoot.empty()) {
         rootDir = juce::File(mProject.sandboxProjectRoot);
     } else {
-        rootDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Tocco");
+        rootDir = juce::File::getCurrentWorkingDirectory();
     }
 
     juce::File genDir = rootDir.getChildFile(".generated");
@@ -535,7 +538,7 @@ std::string GuestServiceClient::submitRegenerateJob(const std::string& regenerat
 {
     if (!isGuestAlive()) return "";
 
-    std::string jobId = "job_" + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()).toStdString();
+    std::string jobId = "gjob_" + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()).toStdString();
 
     // INVARIANT: At most one job claim can be active across threads. Clear mActiveJobId on any subsequent error.
     {
@@ -571,7 +574,7 @@ std::string GuestServiceClient::submitRegenerateJob(const std::string& regenerat
     } else if (!mProject.sandboxProjectRoot.empty()) {
         rootDir = juce::File(mProject.sandboxProjectRoot);
     } else {
-        rootDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Tocco");
+        rootDir = juce::File::getCurrentWorkingDirectory();
     }
 
     juce::File genDir = rootDir.getChildFile(".generated");
@@ -866,9 +869,45 @@ void GuestServiceClient::handleIncomingLine(const std::string& line)
                     const juce::ScopedLock sl(mJobMutex);
                     if (resObj->hasProperty("voices")) {
                         mAvailableVoices.clear();
+                        mVoicesWithMetadata.clear();
                         if (auto* arr = resObj->getProperty("voices").getArray()) {
                             for (int i = 0; i < arr->size(); ++i) {
-                                mAvailableVoices.push_back(arr->getReference(i).toString().toStdString());
+                                auto item = arr->getReference(i);
+                                GuestVoice v;
+                                if (item.isObject()) {
+                                    auto* vObj = item.getDynamicObject();
+                                    if (vObj) {
+                                        v.id = vObj->getProperty("id").toString().toStdString();
+                                        v.displayName = vObj->hasProperty("displayName") ? vObj->getProperty("displayName").toString().toStdString() : v.id;
+                                        if (vObj->hasProperty("tags") && vObj->getProperty("tags").isArray()) {
+                                            if (auto* tagArr = vObj->getProperty("tags").getArray()) {
+                                                for (int t = 0; t < tagArr->size(); ++t) {
+                                                    v.tags.push_back(tagArr->getReference(t).toString().toStdString());
+                                                }
+                                            }
+                                        }
+                                        v.licenseName = vObj->hasProperty("license") ? vObj->getProperty("license").toString().toStdString() : (vObj->hasProperty("licenseName") ? vObj->getProperty("licenseName").toString().toStdString() : "");
+                                        v.provenance = vObj->hasProperty("provenance") ? vObj->getProperty("provenance").toString().toStdString() : "";
+                                        if (!v.licenseName.empty() && !v.provenance.empty()) {
+                                            v.isVerified = true;
+                                        } else {
+                                            v.isVerified = false;
+                                            v.rejectionReason = "Unverifiable: missing required license or provenance fields";
+                                        }
+                                    }
+                                } else {
+                                    std::string nameStr = item.toString().toStdString();
+                                    v.id = nameStr;
+                                    v.displayName = nameStr;
+                                    v.licenseName = "";
+                                    v.provenance = "";
+                                    v.isVerified = false;
+                                    v.rejectionReason = "guest did not supply license metadata";
+                                }
+                                mVoicesWithMetadata.push_back(v);
+                                if (v.isVerified) {
+                                    mAvailableVoices.push_back(v.id);
+                                }
                             }
                         }
                     }
@@ -1017,7 +1056,7 @@ void GuestServiceClient::notifyFinished(const std::string& jobId, const std::str
         } else if (!mProject.sandboxProjectRoot.empty()) {
             rootDir = juce::File(mProject.sandboxProjectRoot);
         } else {
-            rootDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Tocco");
+            rootDir = juce::File::getCurrentWorkingDirectory();
         }
 
         if (rootDir.exists()) {
@@ -1224,6 +1263,24 @@ std::vector<std::string> GuestServiceClient::getAvailableVoices() const
 {
     const juce::ScopedLock sl(mJobMutex);
     return mAvailableVoices;
+}
+
+std::vector<GuestVoice> GuestServiceClient::getVoicesWithMetadata() const
+{
+    const juce::ScopedLock sl(mJobMutex);
+    return mVoicesWithMetadata;
+}
+
+void GuestServiceClient::setVoicesWithMetadata(const std::vector<GuestVoice>& voices)
+{
+    const juce::ScopedLock sl(mJobMutex);
+    mVoicesWithMetadata = voices;
+    mAvailableVoices.clear();
+    for (const auto& v : mVoicesWithMetadata) {
+        if (v.isVerified) {
+            mAvailableVoices.push_back(v.id);
+        }
+    }
 }
 
 std::string GuestServiceClient::getModelVersion() const

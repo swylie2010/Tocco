@@ -363,7 +363,7 @@ def main():
         while time.monotonic() < deadline:
             l = proc.stderr_queue.readline(timeout=0.05)
             if not l:
-                break
+                continue
             print(f"HOST LOG: {l.strip()}")
             if "Sending cancel_job request" in l:
                 cancel_sent_logged = True

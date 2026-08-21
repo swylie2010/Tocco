@@ -82,10 +82,8 @@ StalenessResult evaluateStaleness(const ProjectState& project, const Region& gen
         }
     }
 
-    ProjectState projCopy = project;
-    GuestServiceClient dummyClient(projCopy);
     juce::File dummyFile("");
-    juce::var newPayloadVar = dummyClient.createSingingPayload(
+    juce::var newPayloadVar = GuestServiceClient::createSingingPayload(
         project,
         generatedRegion.sourceMidiTrackId,
         generatedRegion.sourceMidiRegionId,

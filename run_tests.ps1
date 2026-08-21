@@ -68,7 +68,9 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "Running Debug unit tests..."
+$env:TOCCO_NO_STDOUT_REDIRECT = "1"
 & build/Debug/unit_tests.exe -w NoAssertions
+$env:TOCCO_NO_STDOUT_REDIRECT = $null
 
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Debug unit tests failed!"

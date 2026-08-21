@@ -23,7 +23,7 @@ bool isPathSafe(const std::string& pathString, const ProjectState& project, juce
         if (!project.sandboxProjectRoot.empty()) {
             rootDir = juce::File(project.sandboxProjectRoot);
         } else {
-            rootDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Tocco");
+            rootDir = juce::File::getCurrentWorkingDirectory();
         }
     }
 
@@ -73,6 +73,44 @@ bool isPathSafe(const std::string& pathString, const ProjectState& project, juce
 bool isPathSafe(const std::string& pathString, const ProjectState& project) {
     juce::File resolved;
     return isPathSafe(pathString, project, resolved, false);
+}
+
+juce::File resolveIpcDir(const ProjectState& project) {
+    if (!project.sandboxProjectRoot.empty()) {
+        juce::File sandbox(project.sandboxProjectRoot);
+        if (sandbox.exists()) {
+            return sandbox.getChildFile("mcp_ipc");
+        }
+    }
+    if (!project.projectFilePath.empty()) {
+        return juce::File(project.projectFilePath).getParentDirectory().getChildFile("mcp_ipc");
+    }
+    juce::File exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    juce::File curr = exeDir;
+    while (curr.getParentDirectory() != curr) {
+        if (curr.getChildFile("mcp_ipc").isDirectory() || curr.getChildFile("CMakeLists.txt").exists()) {
+            return curr.getChildFile("mcp_ipc");
+        }
+        curr = curr.getParentDirectory();
+    }
+    return exeDir.getChildFile("mcp_ipc");
+}
+
+juce::File resolveAssetPath(const std::string& relOrAbsPath, const ProjectState& project) {
+    juce::File f(relOrAbsPath);
+    if (f.existsAsFile()) return f;
+    if (!project.sandboxProjectRoot.empty()) {
+        juce::File sb = juce::File(project.sandboxProjectRoot).getChildFile(relOrAbsPath);
+        if (sb.existsAsFile()) return sb;
+    }
+    if (!project.projectFilePath.empty()) {
+        juce::File pf = juce::File(project.projectFilePath).getParentDirectory().getChildFile(relOrAbsPath);
+        if (pf.existsAsFile()) return pf;
+    }
+    juce::File exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    juce::File assetF = exeDir.getChildFile(relOrAbsPath);
+    if (assetF.existsAsFile()) return assetF;
+    return f;
 }
 
 } // namespace MusiqueBox
