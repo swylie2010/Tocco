@@ -1,0 +1,35 @@
+{
+  "name": "Vocal — bright",
+  "faderDb": 0.0,
+  "pan": 0.0,
+  "inserts": [
+    {
+      "type": "EQ",
+      "eqHighGain": 3.5,
+      "eqLowGain": -2.0,
+      "isBypassed": false
+    },
+    {
+      "type": "Compressor",
+      "compThresholdDb": -18.0,
+      "compRatio": 3.0,
+      "compAttackMs": 10.0,
+      "compReleaseMs": 100.0,
+      "isBypassed": false
+    },
+    {
+      "type": "Delay",
+      "delayMs": 120.0,
+      "delayFeedback": 0.2,
+      "delayMix": 0.15,
+      "isBypassed": false
+    },
+    {
+      "type": "Reverb",
+      "reverbRoomSize": 0.35,
+      "reverbDamping": 0.5,
+      "reverbMix": 0.12,
+      "isBypassed": false
+    }
+  ]
+}

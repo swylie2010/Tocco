@@ -1,0 +1,14 @@
+{
+  "id": "marcus_metal",
+  "displayName": "Marcus (Double Bass Metal)",
+  "genre": "metal",
+  "kit": "metal_power_kit",
+  "swingAmount": 0.0,
+  "pushPull": 0.02,
+  "kickDensity": 1.0,
+  "snareDensity": 0.9,
+  "hihatDensity": 1.0,
+  "ghostNoteProb": 0.05,
+  "accentBoost": 0.25,
+  "velocityVar": 0.05
+}

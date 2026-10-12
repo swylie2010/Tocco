@@ -1,0 +1,27 @@
+{
+  "name": "Acoustic guitar",
+  "faderDb": -1.0,
+  "pan": 0.1,
+  "inserts": [
+    {
+      "type": "EQ",
+      "eqHighGain": 2.0,
+      "eqLowGain": -3.0,
+      "isBypassed": false
+    },
+    {
+      "type": "Chorus",
+      "chorusRate": 0.8,
+      "chorusDepth": 0.35,
+      "chorusMix": 0.25,
+      "isBypassed": false
+    },
+    {
+      "type": "Reverb",
+      "reverbRoomSize": 0.45,
+      "reverbDamping": 0.4,
+      "reverbMix": 0.18,
+      "isBypassed": false
+    }
+  ]
+}

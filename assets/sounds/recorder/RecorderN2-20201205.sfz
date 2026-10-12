@@ -1,0 +1,82 @@
+//+ Category: Wind
+<global>
+ //+ Instrument: Recorder N2
+ //+ Program: 3
+ ampeg_release=0.4
+ loop_mode=loop_continuous
+
+<region>
+ lokey=69 hikey=72
+ pitch_keycenter=72
+ loop_start=54102 loop_end=150418
+ sample=samples/C5_02.flac
+<region>
+ lokey=73 hikey=74
+ pitch_keycenter=74
+ loop_start=19686 loop_end=114579
+ sample=samples/D5_02.flac
+<region>
+ lokey=75 hikey=76
+ pitch_keycenter=76
+ volume=-8
+ loop_start=43949 loop_end=118283
+ sample=samples/E5_02.flac
+<region>
+ key=77
+ loop_start=45294 loop_end=204390
+ sample=samples/F5_02.flac
+<region>
+ key=78
+ loop_start=14908 loop_end=129205
+ sample=samples/F#5_02.flac
+<region>
+ key=79
+ loop_start=12353 loop_end=116181
+ sample=samples/G5_02.flac
+<region>
+ key=80
+ loop_start=16732 loop_end=161431
+ sample=samples/G#5_02.flac
+<region>
+ key=81
+ loop_start=14709 loop_end=133940
+ sample=samples/A5_02.flac
+<region>
+ key=82
+ loop_start=12016 loop_end=152578
+ sample=samples/A#5_02.flac
+<region>
+ key=83
+ loop_start=13989 loop_end=107092
+ sample=samples/B5_02.flac
+<region>
+ key=84
+ loop_start=11332 loop_end=106876
+ sample=samples/C6_02.flac
+<region>
+ key=85
+ loop_start=9185 loop_end=138018
+ sample=samples/C#6_02.flac
+<region>
+ key=86
+ loop_start=14083 loop_end=101249
+ sample=samples/D6_02.flac
+<region>
+ lokey=87 hikey=88
+ pitch_keycenter=88
+ loop_start=32388 loop_end=121293
+ sample=samples/E6_02.flac
+<region>
+ key=89
+ loop_start=15355 loop_end=130158
+ sample=samples/F6_02.flac
+<region>
+ lokey=90 hikey=91
+ pitch_keycenter=91
+ loop_start=37028 loop_end=138748
+ sample=samples/G6_02.flac
+<region>
+ lokey=92 hikey=100
+ pitch_keycenter=93
+ loop_start=9157 loop_end=130433
+ sample=samples/A6_02.flac

@@ -1,0 +1,61 @@
+{
+  "_comment": "F31c sitting 1. THE single declared source of every number the loop-content detector compares against. Read by tools/loop_analysis.py and by src/engine/LoopContentDetector.cpp; neither of them holds a copy. The defect this file exists to prevent is check_assets.py disagreeing with ITSELF at 0.01 in production and 0.05 in its self-test, same units, same file. Every threshold below is DERIVED from the measured separation between the two populations of tests/fixtures/loop_corpus, and the derivation table -- nearest synthesised value, nearest recorded value, where the line was put and with what margin -- is in docs/superpowers/specs/notes/2026-09-02-f31c-sitting1-notes.md.",
+  "version": "F31c-1",
+
+  "verdict_axes": ["harmonic_prominence_db", "inharmonicity_cents"],
+  "verdict_rule": "played requires EVERY axis to pass; any one failing makes it synthesised",
+
+  "_verdict_axes_comment": "Only axes with a MEASURED gap between the recorded and the synthesised population get a vote. Four more quantities are measured and reported on every file -- spectral_flatness, noise_fraction, attack_ms, high_band_rolloff_db -- but their populations overlap on the corpus, so they carry no threshold and no vote. A threshold placed inside an overlap is a coin toss wearing a number, and this project has shipped three of those. Giving one of them a vote is a decision for a session that can show the gap.",
+
+  "maximums": {
+    "harmonic_prominence_db": 60.0
+  },
+
+  "minimums": {
+    "inharmonicity_cents": 8.0
+  },
+
+  "name_check": {
+    "_comment": "F31c sitting 3. Is the name on the loop true? Read by tools/check_loop_names.py. Derived and written down BEFORE the pack was measured; the derivation, and what the tolerance cannot do, are in docs/superpowers/specs/notes/2026-09-02-f31c-sitting3-notes.md SS0.",
+    "tempo_tolerance_fraction": 0.04,
+    "_tempo_tolerance_reason": "F42's estimate_tempo picks an INTEGER autocorrelation lag on a 10 ms hop, so the measurement sits on a grid ~3.3 BPM wide at 140 BPM. A tolerance narrower than one grid step fails correctly-named files for being correctly named. 0.04 is above the grid everywhere in this pack and is the number AssetInspector::kTempoTolerance already declares for the neighbouring question. It CANNOT separate two declared tempos closer than 4% apart, and this pack contains such a pair: 128 and 130 BPM are 1.6% apart.",
+    "tempo_factors": [1.0, 2.0, 0.5],
+    "_tempo_factors_reason": "The octave rule. Envelope autocorrelation reports a factor of two routinely -- F42's survey reads 181.8 BPM for a file declared at 90 -- and a comparison that ignores it either rejects every correct file or, loosened enough to accept them, accepts genuinely wrong ones.",
+    "allow_relative_key": true,
+    "_allow_relative_key_reason": "A Krumhansl-Schmuckler chromagram tells a key from its relative major/minor only by the weighting of twelve pitch classes that are otherwise identical, so a loop that never plays its leading tone gives it nothing to separate them with. The same class of ambiguity as the tempo octave, handled the same way: explicitly, with both values printed."
+  },
+
+  "reported_only": ["spectral_flatness", "noise_fraction", "attack_ms", "high_band_rolloff_db"],
+
+  "analysis": {
+    "_comment": "How the signal is measured. These are method parameters, not verdict thresholds; changing one changes what the numbers MEAN and invalidates every derivation above.",
+    "frame_size": 16384,
+    "hop_size": 8192,
+    "band_low_hz": 20.0,
+    "band_high_hz": 16000.0,
+    "power_floor": 1e-20,
+    "frame_silence_peak": 1e-05,
+    "peak_floor_db": -60.0,
+    "partial_floor_db": -35.0,
+    "peak_band_bins": 3,
+    "min_partials": 3,
+    "max_partials": 12,
+    "max_harmonic_number": 32,
+    "fundamental_search_divisors": 8,
+    "prominence_partials": 8,
+    "skirt_half_width_hz": 250.0,
+    "skirt_guard_bins": 6,
+    "skirt_min_bins": 10,
+    "rolloff_reference_low_hz": 2000.0,
+    "rolloff_reference_high_hz": 4000.0,
+    "rolloff_top_low_hz": 8000.0,
+    "rolloff_top_high_hz": 16000.0,
+    "envelope_hop_ms": 1.0,
+    "min_envelope_frames": 32,
+    "onset_rise_fraction": 0.25,
+    "onset_min_spacing_ms": 40.0,
+    "attack_window_frames": 120,
+    "min_seconds": 0.5,
+    "silence_peak": 0.0001
+  }
+}

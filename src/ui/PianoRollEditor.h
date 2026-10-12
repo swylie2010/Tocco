@@ -38,6 +38,9 @@ public:
     juce::TextButton& getDrawToolButton() { return mDrawToolButton; }
     juce::TextButton& getSelectToolButton() { return mSelectToolButton; }
     bool isDrawToolActive() const { return mDrawToolActive; }
+    juce::Component& getNoteCanvas() { return mCanvas; }
+    juce::Component& getControllerLane() { return mVelocityLane; }
+    juce::ComboBox& getLaneSelector() { return mLaneSelector; }
 
     // --- Component overrides ---
     void paint(juce::Graphics& g) override;
@@ -45,6 +48,7 @@ public:
     void buttonClicked(juce::Button* button) override;
     void scrollBarMoved (juce::ScrollBar* scrollBarOrSlider, double newScrollPosition) override;
     bool keyPressed(const juce::KeyPress& key) override;
+    void visibilityChanged() override;
 
     void updatePlayheadPosition();
 
@@ -63,6 +67,7 @@ private:
 
     struct DragState {
         std::vector<DraggedNote> notes;
+        std::vector<MidiNote> preview;
         bool isResizing{false};
         double dragStartBeat{0.0};
         int dragStartPitch{60};
@@ -92,6 +97,12 @@ private:
     void triggerDeleteNote(const std::string& noteId);
     void triggerQuantizeRegion();
     void triggerTransposeRegion(int semitones);
+    /** Local clipboard UI delegates the actual paste to the shared batch command. */
+    bool handleNoteClipboard(const juce::KeyPress& key);
+    void pasteSelectedNotes();
+    void nudgeSelectedNotes(double beats, int semitones);
+    void auditionSelection();
+    void stopNoteAudition();
     double gridBeatsForComboId(int id) const;
 
     // --- Lyric Editing Helpers ---
@@ -134,9 +145,14 @@ private:
     juce::TextButton mTransposeDownButton{"-1"};
     juce::TextButton mTransposeUpButton{"+1"};
     juce::TextButton mTransposeOctaveUpButton{"+12"};
-    juce::TextButton mDrawToolButton{"✏ Draw"};
-    juce::TextButton mSelectToolButton{"▭ Select"};
+    juce::TextButton mDrawToolButton{juce::String::fromUTF8("✏ Draw")};
+    juce::TextButton mSelectToolButton{juce::String::fromUTF8("▭ Select")};
     juce::TextButton mScaleSnapButton{"Scale Snap"};
+    juce::ToggleButton mQuantizeLengths{"Ends too"};
+    juce::ToggleButton mAuditionOnEdit{"Hear edits"};
+    std::shared_ptr<bool> mAuditionAlive = std::make_shared<bool>(true);
+    std::string mAuditionJob;
+    std::string mAuditionLabel = "Piano roll " + juce::Uuid().toString().toStdString();
     bool mDrawToolActive{true};
     bool mScaleSnapActive{false};
     
@@ -160,12 +176,14 @@ private:
         void mouseDown(const juce::MouseEvent& event) override;
         void mouseDrag(const juce::MouseEvent& event) override;
         void mouseUp(const juce::MouseEvent& event) override;
+        /** Discard an unfinished lane gesture when the editor closes or switches. */
+        void cancelGesture() { mActiveVelocityNoteId.clear(); mActiveControllerEventId.clear(); }
     private:
         std::string mActiveVelocityNoteId;
-        float mOriginalVelocity{0.8f};
+        float mPreviewVelocity{0.8f};
         std::string mActiveControllerEventId;
-        float mOriginalControllerValue{0.0f};
-        double mOriginalControllerBeat{0.0};
+        float mPreviewControllerValue{0.0f};
+        double mPreviewControllerBeat{0.0};
         PianoRollEditor& mParent;
     } mVelocityLane;
 

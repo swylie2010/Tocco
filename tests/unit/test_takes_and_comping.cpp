@@ -102,7 +102,7 @@ TEST_CASE("F14 - Take Stack Data Model & Commands", "[takes]") {
         Track* trk = findTrack(project, "trk_1");
         REQUIRE(trk != nullptr);
         REQUIRE(trk->regions.size() == 2);
-        REQUIRE(trk->regions[0].lengthBeats == 2.0);
+        REQUIRE(trk->regions[0].lengthBeats == 2.05);
         REQUIRE(trk->regions[0].activeTakeId == "rgn_1_take_1");
         REQUIRE(trk->regions[1].lengthBeats == 2.0);
         REQUIRE(trk->regions[1].activeTakeId == "rgn_1_take_2");
@@ -173,7 +173,7 @@ TEST_CASE("F14 - Take Stack Data Model & Commands", "[takes]") {
         REQUIRE(targetTrack != nullptr);
         REQUIRE(targetTrack->regions.size() == 2);
         REQUIRE(targetTrack->regions[0].startBeat == 0.0);
-        REQUIRE(targetTrack->regions[0].lengthBeats == 8.0);
+        REQUIRE(targetTrack->regions[0].lengthBeats == 8.05);
         REQUIRE(targetTrack->regions[0].clipStartBeat == 0.0);
         REQUIRE(targetTrack->regions[1].startBeat == 8.0);
         REQUIRE(targetTrack->regions[1].lengthBeats == 8.0);
@@ -241,6 +241,7 @@ TEST_CASE("F14 - Take Stack Data Model & Commands", "[takes]") {
 
     SECTION("F14c Sitting 1 Proof (Rule 25) - MIDI Cycle recording splits passes into take stack") {
         ProjectState p;
+        p.midiOverdub = false; // F58: this exercise records separate performances.
         p.loopActive = true;
         p.loopStart = 0.0;
         p.loopEnd = 8.0;
@@ -378,7 +379,7 @@ TEST_CASE("F14 - Take Stack Data Model & Commands", "[takes]") {
         REQUIRE(targetTrack->regions.size() == 2);
         // Verse segment uses human Take 3
         REQUIRE(targetTrack->regions[0].fileReference == "human_pass3.wav");
-        REQUIRE(targetTrack->regions[0].lengthBeats == 4.0);
+        REQUIRE(targetTrack->regions[0].lengthBeats == 4.05); // outgoing source includes the 0.05-beat overlap
         // Ending segment uses AI Take 5
         REQUIRE(targetTrack->regions[1].fileReference == "ai_variation_2.wav");
         REQUIRE(targetTrack->regions[1].startBeat == 4.0);

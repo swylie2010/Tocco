@@ -33,15 +33,19 @@ public:
     std::function<void(const std::string&)> onMuteToggled;
     std::function<void(const std::string&)> onSoloToggled;
     std::function<void(const std::string&)> onSelect;
+    std::function<void(const std::string&, TrackAutomationMode)> onAutomationModeChanged;
     std::function<void(const std::string&, juce::Component*)> onInstrumentClick;
     std::function<void(const std::string&, const std::string&)> onNameRenamed;
     std::function<void(const std::string&, const std::string&)> onOutputChanged;           // (trackId, targetOutputTrackId)
     std::function<void(const std::string&, const std::string&, float)> onSendLevelChanged; // (trackId, targetBusId, levelDb)
     std::function<void(const std::string&, const std::string&, float)> onSendLevelDragStarted;
     std::function<void(const std::string&, const std::string&, float)> onSendLevelDragEnded;
+    std::function<void(const std::string&, const std::string&)> onApplyChannelStripPreset; // (trackId, presetNameOrPath)
 
     void setStripWidthMode(StripWidthMode mode);
     StripWidthMode stripWidthMode() const { return mWidthMode; }
+    void setVolumeQuietly(const std::string& trackId, float db);
+    void setPanQuietly(const std::string& trackId, float pan);
 
     int numStrips() const { return static_cast<int>(mStrips.size()); }
     ChannelStrip* stripAt(int i) {

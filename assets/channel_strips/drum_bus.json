@@ -1,0 +1,27 @@
+{
+  "name": "Drum bus",
+  "faderDb": 0.0,
+  "pan": 0.0,
+  "inserts": [
+    {
+      "type": "EQ",
+      "eqHighGain": 1.5,
+      "eqLowGain": 2.5,
+      "isBypassed": false
+    },
+    {
+      "type": "Compressor",
+      "compThresholdDb": -12.0,
+      "compRatio": 4.0,
+      "compAttackMs": 30.0,
+      "compReleaseMs": 80.0,
+      "isBypassed": false
+    },
+    {
+      "type": "Limiter",
+      "limiterCeiling": -0.5,
+      "limiterRelease": 50.0,
+      "isBypassed": false
+    }
+  ]
+}

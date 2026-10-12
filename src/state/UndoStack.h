@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 #include <atomic>
+#include <map>
 #include <state/Command.h>
 
 namespace MusiqueBox {
@@ -14,6 +15,8 @@ class UndoStack {
 public:
     explicit UndoStack(size_t maxDepth = 100);
     ~UndoStack() = default;
+    /** Completion callbacks test this token on the message thread before using this owner. */
+    std::weak_ptr<int> lifetimeToken() const { return mLifetime; }
 
     // --- Execution ---
     bool executeCommand(std::unique_ptr<Command> cmd, ProjectState& project, std::string* outCreatedId = nullptr);
@@ -26,7 +29,24 @@ public:
     // --- Cycle actions ---
     bool undo(ProjectState& project);
     bool redo(ProjectState& project);
-    void clear();
+    /**
+     * Drops the whole history. Pass the project when you have it: R22 s3 rule 5
+     * requires each file the dropped entries were holding to be named in the log
+     * at the moment it is released, and resolving a reference needs the project.
+     */
+    void clear(const ProjectState* project = nullptr);
+
+    void collectReferencedFiles(std::vector<std::string>& outFiles, const ProjectState& project) const;
+    void collectReferencedAssets(std::vector<std::pair<std::string, std::string>>& outAssets,
+                                 const ProjectState& project) const;
+
+    // --- Persistence (F40 Sitting 2) ---
+    bool saveToFile(const std::string& filePath, const ProjectState& currentProject,
+                    const std::string& projectId = {}, const std::string& contentHash = {},
+                    const std::map<std::string, std::string>* referenceRewrites = nullptr) const;
+    bool loadFromFile(const std::string& filePath, ProjectState& currentProject, std::string& outError,
+                      const std::string& expectedProjectId = {}, const std::string& expectedContentHash = {},
+                      bool allowLegacyImport = false);
 
     // --- Status queries ---
     bool canUndo() const { return !mUndoHistory.empty(); }
@@ -67,6 +87,10 @@ public:
     }
 
 private:
+    bool refuseProtectedChange(const std::string& jsonBefore, const std::string& jsonAfter,
+                               const std::string& action, ProjectState& exactBefore, ProjectState& project);
+    bool wouldBreakProtection(Command& entry, const ProjectState& project, bool isUndo);
+    std::shared_ptr<int> mLifetime{std::make_shared<int>(0)};
     size_t mMaxDepth;
     std::vector<std::unique_ptr<Command>> mUndoHistory;
     std::vector<std::unique_ptr<Command>> mRedoHistory;

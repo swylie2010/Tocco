@@ -1,0 +1,9 @@
+//+ Name: Church Organ
+//+ Category: Organ
+<global>
+ ampeg_release=0.2
+<group>
+<region>
+ lokey=0 hikey=127
+ pitch_keycenter=60
+ sample=samples/C4.wav

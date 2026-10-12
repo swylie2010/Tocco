@@ -21,6 +21,56 @@ struct TuningDefinition {
     std::string description;
 };
 
+struct ArrangementCorpusProfile {
+    std::string genre;
+    double tempoMean{0.0};
+    std::map<std::string, int> drummerCharacterCounts;
+};
+
+/** Loads the exact data format emitted by tools/library_survey/aggregate.py,
+    plus its optional drummer-character distribution. Missing evidence is an
+    error: arrangement proposals may not silently fall back to a model's idea
+    of a genre. */
+inline bool loadArrangementCorpus(const juce::File& requestedFile,
+                                  std::vector<ArrangementCorpusProfile>& out,
+                                  std::string& error) {
+    juce::File file = requestedFile;
+    if (file.getFullPathName().isEmpty()) {
+        auto exe = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+        file = exe.getChildFile("assets/theory/genres.json");
+        if (!file.existsAsFile())
+            file = juce::File::getCurrentWorkingDirectory().getChildFile("assets/theory/genres.json");
+    }
+    if (!file.existsAsFile()) {
+        error = "The Library Survey corpus file is missing: " + file.getFullPathName().toStdString();
+        return false;
+    }
+    auto parsed = juce::JSON::parse(file);
+    auto* genres = parsed.isObject() ? parsed.getProperty("genres", {}).getDynamicObject() : nullptr;
+    if (genres == nullptr) {
+        error = "The Library Survey corpus has no readable genres object: " + file.getFileName().toStdString();
+        return false;
+    }
+    for (const auto& property : genres->getProperties()) {
+        auto* profileObject = property.value.getDynamicObject();
+        auto* tempo = profileObject ? profileObject->getProperty("tempo").getDynamicObject() : nullptr;
+        auto* drummers = profileObject ? profileObject->getProperty("drummer_characters").getDynamicObject() : nullptr;
+        if (tempo == nullptr || drummers == nullptr) {
+            error = "Corpus genre '" + property.name.toString().toStdString() +
+                    "' lacks tempo or drummer-character measurements";
+            return false;
+        }
+        ArrangementCorpusProfile profile;
+        profile.genre = property.name.toString().toStdString();
+        profile.tempoMean = static_cast<double>(tempo->getProperty("mean"));
+        for (const auto& drummer : drummers->getProperties())
+            profile.drummerCharacterCounts[drummer.name.toString().toStdString()] = static_cast<int>(drummer.value);
+        out.push_back(profile);
+    }
+    if (out.empty()) error = "The Library Survey corpus contains no sufficiently sampled genres";
+    return !out.empty();
+}
+
 inline const std::vector<TuningDefinition>& getAvailableTunings() {
     static std::vector<TuningDefinition> sTuningsCache;
     static bool sLoaded = false;
@@ -115,6 +165,35 @@ inline int noteNameToPitchClass(const std::string& name) {
     return 0;
 }
 
+inline int frequencyToMidiNote(float frequencyHz) {
+    if (frequencyHz <= 0.0f) return 0;
+    return static_cast<int>(std::round(69.0 + 12.0 * std::log2(frequencyHz / 440.0)));
+}
+
+inline double midiToFreq(double midiNote) {
+    return 440.0 * std::pow(2.0, (midiNote - 69.0) / 12.0);
+}
+
+inline double freqToMidi(double frequencyHz) {
+    if (frequencyHz <= 0.0) return 0.0;
+    return 69.0 + 12.0 * std::log2(frequencyHz / 440.0);
+}
+
+inline std::string midiNoteToName(int midiNote) {
+    if (midiNote <= 0) return "Unpitched";
+    static const char* noteNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    int octave = (midiNote / 12) - 1;
+    int noteIdx = midiNote % 12;
+    if (noteIdx < 0) noteIdx += 12;
+    return std::string(noteNames[noteIdx]) + std::to_string(octave);
+}
+
+inline std::string pitchClassToName(int pitchClass) {
+    static const char* noteNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    int noteIdx = (pitchClass % 12 + 12) % 12;
+    return std::string(noteNames[noteIdx]);
+}
+
 struct ScaleDefinition {
     std::string key;
     std::string name;
@@ -192,6 +271,53 @@ inline std::vector<int> getScaleIntervals(const std::string& scaleName) {
     return {};
 }
 
+inline std::vector<int> getScalePitches(const std::string& keyRoot, const std::string& scaleName) {
+    int rootPC = noteNameToPitchClass(keyRoot);
+    std::vector<int> intervals = getScaleIntervals(scaleName);
+    std::vector<int> pitches;
+    for (int iv : intervals) {
+        pitches.push_back((rootPC + iv) % 12);
+    }
+    return pitches;
+}
+
+inline int getDiatonicHarmonyPitch(int leadPitch, const std::string& keyRoot, const std::string& scaleName, int degreeOffset) {
+    std::vector<int> scalePitches = getScalePitches(keyRoot, scaleName);
+    if (scalePitches.empty()) {
+        return leadPitch + degreeOffset;
+    }
+    int pc = (leadPitch % 12 + 12) % 12;
+    int octave = leadPitch / 12;
+    if (leadPitch < 0 && (leadPitch % 12 != 0)) {
+        octave -= 1;
+    }
+    
+    int bestIdx = 0;
+    int minDiff = 12;
+    for (int i = 0; i < static_cast<int>(scalePitches.size()); ++i) {
+        int diff = std::abs(scalePitches[i] - pc);
+        if (diff < minDiff) {
+            minDiff = diff;
+            bestIdx = i;
+        }
+    }
+    
+    int numDegrees = static_cast<int>(scalePitches.size());
+    int targetIdx = bestIdx + degreeOffset;
+    int octShift = 0;
+    while (targetIdx >= numDegrees) {
+        targetIdx -= numDegrees;
+        octShift += 1;
+    }
+    while (targetIdx < 0) {
+        targetIdx += numDegrees;
+        octShift -= 1;
+    }
+    
+    int targetPC = scalePitches[targetIdx];
+    return (octave + octShift) * 12 + targetPC;
+}
+
 inline std::vector<double> getScaleCents(const std::string& scaleName) {
     std::string s = scaleName;
     for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -207,38 +333,75 @@ inline std::vector<double> getScaleCents(const std::string& scaleName) {
     return {};
 }
 
-inline bool isPitchInScale(int pitch, const std::string& keyRoot, const std::string& scaleName) {
+struct SnappedPitchResult {
+    int pitch{60};
+    double cents{0.0};
+};
+
+inline bool isPitchInScale(int pitch, double pitchOffsetCents, const std::string& keyRoot, const std::string& scaleName) {
     int rootPC = noteNameToPitchClass(keyRoot);
-    std::vector<int> intervals = getScaleIntervals(scaleName);
-    int pitchPC = (pitch - rootPC) % 12;
-    if (pitchPC < 0) pitchPC += 12;
-    return std::find(intervals.begin(), intervals.end(), pitchPC) != intervals.end();
+    std::vector<double> cents = getScaleCents(scaleName);
+    if (cents.empty()) {
+        std::vector<int> intervals = getScaleIntervals(scaleName);
+        if (intervals.empty()) return true;
+        for (int iv : intervals) cents.push_back(iv * 100.0);
+    }
+    if (cents.empty()) return true;
+
+    double totalNoteCents = (pitch - rootPC) * 100.0 + pitchOffsetCents;
+    double noteCentsInOctave = std::fmod(totalNoteCents, 1200.0);
+    if (noteCentsInOctave < 0.0) noteCentsInOctave += 1200.0;
+
+    for (double c : cents) {
+        double diff = std::abs(noteCentsInOctave - c);
+        if (diff > 600.0) diff = 1200.0 - diff;
+        if (diff < 1.0) return true;
+    }
+    return false;
 }
 
-inline int snapPitchToScale(int pitch, const std::string& keyRoot, const std::string& scaleName) {
+inline bool isPitchInScale(int pitch, const std::string& keyRoot, const std::string& scaleName) {
+    return isPitchInScale(pitch, 0.0, keyRoot, scaleName);
+}
+
+inline SnappedPitchResult snapPitchToScale(int pitch, double pitchOffsetCents, const std::string& keyRoot, const std::string& scaleName) {
     int rootPC = noteNameToPitchClass(keyRoot);
-    std::vector<int> intervals = getScaleIntervals(scaleName);
-    if (intervals.empty()) return pitch;
-    
-    int octave = (pitch - rootPC) / 12;
-    if (pitch - rootPC < 0 && (pitch - rootPC) % 12 != 0) {
-        octave -= 1;
+    std::vector<double> scaleCents = getScaleCents(scaleName);
+    if (scaleCents.empty()) {
+        std::vector<int> intervals = getScaleIntervals(scaleName);
+        if (intervals.empty()) return { pitch, pitchOffsetCents };
+        for (int iv : intervals) scaleCents.push_back(iv * 100.0);
     }
-    
-    int bestPitch = pitch;
-    int minDiff = 1000;
-    
-    for (int oct : {octave - 1, octave, octave + 1}) {
-        for (int iv : intervals) {
-            int candidate = rootPC + oct * 12 + iv;
-            int diff = std::abs(pitch - candidate);
+    if (scaleCents.empty()) return { pitch, pitchOffsetCents };
+
+    double inputTotalCents = pitch * 100.0 + pitchOffsetCents;
+    double rootTotalCents = rootPC * 100.0;
+    double relCents = inputTotalCents - rootTotalCents;
+    int baseOctave = static_cast<int>(std::floor(relCents / 1200.0));
+
+    double bestTargetTotalCents = inputTotalCents;
+    double minDiff = 1e9;
+
+    for (int oct : {baseOctave - 1, baseOctave, baseOctave + 1}) {
+        for (double sc : scaleCents) {
+            double targetTotalCents = rootTotalCents + oct * 1200.0 + sc;
+            double diff = std::abs(inputTotalCents - targetTotalCents);
             if (diff < minDiff) {
                 minDiff = diff;
-                bestPitch = candidate;
+                bestTargetTotalCents = targetTotalCents;
             }
         }
     }
-    return std::clamp(bestPitch, 0, 127);
+
+    int snappedPitch = static_cast<int>(std::round(bestTargetTotalCents / 100.0));
+    snappedPitch = std::clamp(snappedPitch, 0, 127);
+    double snappedCents = bestTargetTotalCents - (snappedPitch * 100.0);
+
+    return { snappedPitch, snappedCents };
+}
+
+inline int snapPitchToScale(int pitch, const std::string& keyRoot, const std::string& scaleName) {
+    return snapPitchToScale(pitch, 0.0, keyRoot, scaleName).pitch;
 }
 
 inline std::string pitchClassToNoteName(int pc) {

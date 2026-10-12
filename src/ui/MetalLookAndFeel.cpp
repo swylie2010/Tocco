@@ -120,6 +120,12 @@ void MetalLookAndFeel::paintCachedPanel(juce::Graphics& g, juce::Rectangle<int> 
                        finish, horizontalGrain, cornerRadius);
         it = mPanelCache.emplace(key, std::move(img)).first;
     }
+    // Why full opacity: JUCE pastes an image at the opacity of the last colour
+    // the caller set. The arrange paint sets faint grid colours just before the
+    // ruler, so the ruler's metal came out at 18% — nearly black in light
+    // Finishes (F51 s1 notes §2.2). A panel is solid metal whatever came before.
+    juce::Graphics::ScopedSaveState keepCallerColour(g);
+    g.setOpacity(1.0f);
     g.drawImageAt(it->second, r.getX(), r.getY());
 }
 
@@ -273,6 +279,32 @@ void MetalLookAndFeel::drawButtonText(juce::Graphics& g, juce::TextButton& b,
         auto r = b.getLocalBounds().toFloat().reduced(4.0f, 2.0f);
         
         bool iconOnly = b.getButtonText().isEmpty() || (bool)b.getProperties()["iconOnly"] || b.getProperties()["iconOnly"].toString() == "1";
+
+        // F34c s2b: a setting an icon cannot say.
+        //
+        // The toolbar is icon-only in BOTH of its layouts -- `setToolbarLabeled`
+        // is never called with true anywhere in the program -- so a button's
+        // caption is always empty, and any code that writes a value into that
+        // caption has never run. The Count-In button knows how many bars of
+        // click are coming and had nowhere to say it except a tooltip you have
+        // to hover and wait for. Sowily set it to 2, heard clicks, and could not
+        // tell whether he had got 2 bars or 1.
+        //
+        // So: `iconBadge` is a short string drawn BESIDE the icon, at the same
+        // 12px the rest of the toolbar uses and in the same ink as the glyph.
+        // Not a corner badge -- a corner badge on a 28px chip is 8px type, and
+        // small type is the thing this project keeps having to undo.
+        juce::String badge = b.getProperties()["iconBadge"].toString();
+        if (iconOnly && badge.isNotEmpty()) {
+            auto iconArea = r.removeFromLeft(16.0f);
+            Icons::drawIcon(g, icon, iconArea, textColour, !b.getToggleState());
+            r.removeFromLeft(2.0f);
+            g.setColour(textColour);
+            g.setFont(getTextButtonFont(b, b.getHeight()));
+            g.drawText(badge, r, juce::Justification::centredLeft, false);
+            return;
+        }
+
         if (iconOnly) {
             // Draw only the icon centered
             bool mirror = b.getProperties()["mirrorIcon"].toString() == "1" || (bool)b.getProperties()["mirrorIcon"];
@@ -319,7 +351,12 @@ void MetalLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bo
     g.drawRoundedRectangle(r, 5.0f, 1.0f);
 
     auto rArea = r.reduced(4.0f, 2.0f);
-    if ((bool)box.getProperties()["isSnap"] || box.getProperties()["isSnap"].toString() == "1") {
+    const bool isSnap = (bool)box.getProperties()["isSnap"]
+                     || box.getProperties()["isSnap"].toString() == "1";
+    // The toolbar gives this selector 80-100 px in its supported layouts.
+    // Painting a 16 px icon underneath JUCE's label changed "Snap" into the
+    // visibly false "Shap". Keep the icon only when there is room for both.
+    if (isSnap && width >= 120) {
         auto iconArea = rArea.removeFromLeft(16.0f);
         Icons::drawIcon(g, Icons::Snap, iconArea, f.ink, false);
         rArea.removeFromLeft(4.0f); // gap
@@ -331,6 +368,14 @@ void MetalLookAndFeel::drawComboBox(juce::Graphics& g, int width, int height, bo
     arrow.addTriangle(ax - 4.0f, ay - 2.5f, ax + 4.0f, ay - 2.5f, ax, ay + 3.5f);
     g.setColour(f.ink);
     g.fillPath(arrow);
+}
+
+void MetalLookAndFeel::positionComboBoxText(juce::ComboBox& box, juce::Label& label) {
+    juce::LookAndFeel_V4::positionComboBoxText(box, label);
+    const bool isSnap = (bool)box.getProperties()["isSnap"]
+                     || box.getProperties()["isSnap"].toString() == "1";
+    if (isSnap && box.getWidth() >= 120)
+        label.setBounds(label.getBounds().withTrimmedLeft(20));
 }
 
 void MetalLookAndFeel::drawMenuBarBackground(juce::Graphics& g, int width, int height,

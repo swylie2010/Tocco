@@ -1,8 +1,125 @@
 {
   "tunings": [
-    {"name": "Equal Temperament", "key": "equal_temperament", "cents": [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100], "description": "12-tone equal temperament (standard western tuning)."},
-    {"name": "Just Intonation (Major)", "key": "just_intonation_major", "cents": [0, 112, 204, 316, 386, 498, 590, 702, 814, 884, 1018, 1088], "description": "Pythagorean major scale tuned to pure integer frequency ratios."},
-    {"name": "Pythagorean", "key": "pythagorean", "cents": [0, 114, 204, 318, 408, 498, 612, 702, 816, 906, 1020, 1110], "description": "Tuning based on pure perfect fifths (ratio 3:2)."},
-    {"name": "Quarter-Tone (24-EDO)", "key": "quarter_tone_24_edo", "cents": [0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800, 850, 900, 950, 1000, 1050, 1100, 1150], "description": "24-tone equal temperament splitting each semitone in half."}
-  ]
+    {
+      "name": "Equal Temperament",
+      "key": "equal_temperament",
+      "cents": [
+        0,
+        100,
+        200,
+        300,
+        400,
+        500,
+        600,
+        700,
+        800,
+        900,
+        1000,
+        1100
+      ],
+      "period": "2/1",
+      "description": "12-tone equal temperament: the octave (2:1) split into 12 equal steps of 100 cents."
+    },
+    {
+      "name": "Just Intonation (5-limit, Major)",
+      "key": "just_intonation_major",
+      "ratios": [
+        "1/1",
+        "16/15",
+        "9/8",
+        "6/5",
+        "5/4",
+        "4/3",
+        "45/32",
+        "3/2",
+        "8/5",
+        "5/3",
+        "9/5",
+        "15/8"
+      ],
+      "cents": [
+        0.0,
+        111.731,
+        203.91,
+        315.641,
+        386.314,
+        498.045,
+        590.224,
+        701.955,
+        813.686,
+        884.359,
+        1017.596,
+        1088.269
+      ],
+      "period": "2/1",
+      "description": "Five-limit just intonation: each step is a ratio of small whole numbers built from 2, 3 and 5 (e.g. major third 5:4, fifth 3:2). Not Pythagorean, which uses only 2 and 3."
+    },
+    {
+      "name": "Pythagorean",
+      "key": "pythagorean",
+      "ratios": [
+        "1/1",
+        "2187/2048",
+        "9/8",
+        "19683/16384",
+        "81/64",
+        "4/3",
+        "729/512",
+        "3/2",
+        "6561/4096",
+        "27/16",
+        "59049/32768",
+        "243/128"
+      ],
+      "cents": [
+        0.0,
+        113.685,
+        203.91,
+        317.595,
+        407.82,
+        498.045,
+        611.73,
+        701.955,
+        815.64,
+        905.865,
+        1019.55,
+        1109.775
+      ],
+      "period": "2/1",
+      "description": "Pythagorean tuning: every step reached by stacking pure fifths (3:2) and octaves (2:1), so all ratios use only the primes 2 and 3."
+    },
+    {
+      "name": "Quarter-Tone (24-EDO)",
+      "key": "quarter_tone_24_edo",
+      "cents": [
+        0,
+        50,
+        100,
+        150,
+        200,
+        250,
+        300,
+        350,
+        400,
+        450,
+        500,
+        550,
+        600,
+        650,
+        700,
+        750,
+        800,
+        850,
+        900,
+        950,
+        1000,
+        1050,
+        1100,
+        1150
+      ],
+      "period": "2/1",
+      "description": "24-tone equal temperament: the octave split into 24 equal steps of 50 cents."
+    }
+  ],
+  "notes": "Cents are 1200*log2(ratio), rounded to 0.001 cent. Ratios are the defining values; cents are derived from them (F54 audit, 2026-10-03)."
 }

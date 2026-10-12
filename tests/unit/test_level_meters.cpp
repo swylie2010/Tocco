@@ -6,8 +6,11 @@
 #include <ui/MixerPanel.h>
 #include <cmath>
 
+#include "TestFixtures.h"
+
 TEST_CASE("Level Meters - Requirement-Derived DBFS Accuracy (Rule 25)", "[meters][rule25]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
 
     // Requirement: A -6 dBFS sine wave into a track must read -6.0 dBFS on the meter within +/- 0.5 dB tolerance.
@@ -77,7 +80,8 @@ TEST_CASE("Level Meters - Requirement-Derived DBFS Accuracy (Rule 25)", "[meters
 }
 
 TEST_CASE("Master Section - Attenuation, Mute, Dim, Output Routing, and Metering", "[master][mixer]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
 
     juce::AudioBuffer<float> inputBuffer(2, 512);
@@ -164,7 +168,8 @@ TEST_CASE("Master Section - Attenuation, Mute, Dim, Output Routing, and Metering
     }
 
     SECTION("Muted track aux send contributes silence to bus render") {
-        MusiqueBox::AudioEngine sendEngine;
+        auto sendEngineOwner = MusiqueBox::TestFixtures::makeEngine();
+        MusiqueBox::AudioEngine& sendEngine = *sendEngineOwner;
         sendEngine.prepareToPlay(44100.0, 512);
 
         MusiqueBox::AudioEngine::EngineTrackInfo srcTrack;

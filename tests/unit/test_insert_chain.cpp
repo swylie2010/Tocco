@@ -5,8 +5,11 @@
 #include <state/StateModels.h>
 #include <cstdio>
 
+#include "TestFixtures.h"
+
 TEST_CASE("Insert Chain - Multi-insert and Reopen Round-trip (§2.2)", "[inserts][chain]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     MusiqueBox::ProjectState project;
     MusiqueBox::UndoStack undoStack;
 
@@ -43,7 +46,7 @@ TEST_CASE("Insert Chain - Multi-insert and Reopen Round-trip (§2.2)", "[inserts
 
     // 5. Test Save -> Reopen round-trip
     std::string testPath = "test_insert_chain_project.json";
-    REQUIRE(undoStack.executeCommand(std::make_unique<MusiqueBox::SaveProjectCommand>(testPath), project));
+    REQUIRE(undoStack.executeCommand(std::make_unique<MusiqueBox::SaveProjectCommand>(testPath, &undoStack), project));
 
     MusiqueBox::ProjectState loadedProject;
     REQUIRE(undoStack.executeCommand(std::make_unique<MusiqueBox::LoadProjectCommand>(testPath, &engine), loadedProject));

@@ -1,4 +1,5 @@
 //+ Name: ColomboADK FreePats
+//+ Category: Drum Kits
 //+ Date: 2020-05-30
 //+ URL: https://freepats.zenvoid.org/
 
@@ -12,7 +13,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=48
+ key=36
  lovel=0 hivel=55
 <region>
  lorand=0 hirand=0.5
@@ -23,7 +24,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=48
+ key=36
  lovel=56 hivel=89
 <region>
  lorand=0 hirand=0.5
@@ -34,7 +35,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=48
+ key=36
  lovel=90 hivel=127
 <region>
  lorand=0 hirand=0.25
@@ -54,7 +55,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=49
+ key=37
  lovel=0 hivel=69
 <region>
  lorand=0 hirand=0.5
@@ -65,7 +66,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=49
+ key=37
  lovel=70 hivel=127
 <region>
  lorand=0 hirand=0.5
@@ -79,7 +80,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=50
+ key=44
 <region>
  lorand=0 hirand=0.3333
  sample=samples/SideStick-5.flac
@@ -95,7 +96,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=51
+ key=38
  lovel=0 hivel=68
 <region>
  lorand=0 hirand=0.5
@@ -106,7 +107,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=51
+ key=38
  lovel=69 hivel=127
 <region>
  lorand=0 hirand=0.1429
@@ -135,7 +136,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=52
+ key=40
 <region>
  lorand=0 hirand=0.25
  sample=samples/SnareDrum2-1.flac
@@ -153,7 +154,7 @@
 // Snare Drum Dry
 
 <group>
- key=53
+ key=39
 <region>
  sample=samples/SnareDrumDry.flac
 
@@ -162,7 +163,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=54
+ key=41
 <region>
  lorand=0 hirand=0.5
  sample=samples/LowTom-1.flac
@@ -175,7 +176,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=55
+ key=45
 <region>
  lorand=0 hirand=0.3333
  sample=samples/MidTom-1.flac
@@ -191,7 +192,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=56
+ key=48
 <region>
  lorand=0 hirand=0.3333
  sample=samples/HiTom-1.flac
@@ -207,7 +208,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=57
+ key=42
 <region>
  lorand=0 hirand=0.1439
  sample=samples/ClosedHiHat-1.flac
@@ -235,7 +236,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=58
+ key=46
 <region>
  lorand=0 hirand=0.25
  sample=samples/OpenHiHat-1.flac
@@ -254,7 +255,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=59
+ key=46
 <region>
  lorand=0 hirand=0.3333
  sample=samples/SemiOpenHiHat-1.flac
@@ -270,7 +271,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=60
+ key=46
 <region>
  lorand=0 hirand=0.5
  sample=samples/LongOpenHiHat-1.flac
@@ -283,7 +284,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=61
+ key=49
 <region>
  lorand=0 hirand=0.5
  sample=samples/Cymbal16iCrash-1.flac
@@ -296,7 +297,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=62
+ key=51
  lovel=0 hivel=109
 <region>
  lorand=0 hirand=0.3333
@@ -310,7 +311,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=62
+ key=51
  lovel=110 hivel=127
 <region>
  lorand=0 hirand=0.5
@@ -324,7 +325,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=63
+ key=53
 <region>
  lorand=0 hirand=0.25
  sample=samples/Cymbal16iCup-1.flac
@@ -342,7 +343,7 @@
 // Cymbal 20i Crash
 
 <group>
- key=64
+ key=55
 <region>
  sample=samples/Cymbal20iCrash.flac
 
@@ -351,7 +352,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=65
+ key=59
  lovel=0 hivel=115
 <region>
  lorand=0 hirand=0.3333
@@ -365,7 +366,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=65
+ key=59
  lovel=116 hivel=127
 <region>
  lorand=0 hirand=0.5
@@ -380,7 +381,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=66
+ key=53
 <region>
  lorand=0 hirand=0.25
  sample=samples/Cymbal20iCup-1.flac
@@ -399,7 +400,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=67
+ key=41
 <region>
  lorand=0 hirand=0.5
  sample=samples/DoubleLowTom-1.flac
@@ -412,7 +413,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=68
+ key=45
 <region>
  lorand=0 hirand=0.5
  sample=samples/DoubleMidTom-1.flac
@@ -425,7 +426,7 @@
 
 <group>
  //+ RandomRegion: Yes
- key=69
+ key=48
 <region>
  lorand=0 hirand=0.5
  sample=samples/DoubleHiTom-1.flac

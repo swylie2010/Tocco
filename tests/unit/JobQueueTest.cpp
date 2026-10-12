@@ -100,3 +100,68 @@ TEST_CASE("JobQueue - Enqueue, Execution, and State Transitions", "[engine][jobq
         REQUIRE(snap2.status == JobStatus::Cancelled);
     }
 }
+
+namespace {
+/* F53 s4 (Q9): stands in for what a real job holds -- a stretch holds a whole decoded
+   song file. The test keeps only a weak_ptr, so the memory is gone the moment the
+   queue lets go of the job's functions. */
+using Held = std::shared_ptr<std::vector<float>>;
+using WorkFn = std::function<bool(std::function<bool()>, std::function<void(float)>, std::string&, std::string&)>;
+
+WorkFn holdingWork(Held held, bool succeed) {
+    return [held, succeed](std::function<bool()>, std::function<void(float)>, std::string& err, std::string&) {
+        if (!succeed) err = "failed on purpose";
+        return succeed;
+    };
+}
+
+bool expiresWithin(const std::weak_ptr<std::vector<float>>& weak, int ms) {
+    for (int waited = 0; waited < ms && !weak.expired(); waited += 10)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    return weak.expired();
+}
+} // namespace
+
+TEST_CASE("JobQueue - an ended job lets go of what its work held (F53 s4 Q9)", "[engine][jobqueue][f53]") {
+    JobQueue queue;
+
+    SECTION("A job that finished") {
+        auto work = std::make_shared<std::vector<float>>(1000);
+        auto done = std::make_shared<std::vector<float>>(1000);
+        std::weak_ptr<std::vector<float>> workWeak = work, doneWeak = done;
+        auto id = queue.enqueue("q9_done", "Done job", 1, holdingWork(std::move(work), true),
+                                [done](const Job&) {});
+        done.reset();
+        REQUIRE(expiresWithin(workWeak, 2000));
+        REQUIRE(expiresWithin(doneWeak, 2000));
+        Job snap;
+        REQUIRE(queue.getJob(id, snap));
+        REQUIRE(snap.status == JobStatus::Done); // still listed for the Jobs drawer
+    }
+
+    SECTION("A job that failed keeps its error") {
+        auto work = std::make_shared<std::vector<float>>(1000);
+        std::weak_ptr<std::vector<float>> workWeak = work;
+        auto id = queue.enqueue("q9_fail", "Failed job", 1, holdingWork(std::move(work), false));
+        REQUIRE(expiresWithin(workWeak, 2000));
+        Job snap;
+        REQUIRE(queue.getJob(id, snap));
+        REQUIRE(snap.status == JobStatus::Failed);
+        REQUIRE(snap.error == "failed on purpose");
+    }
+
+    SECTION("A job cancelled while it waited in line") {
+        std::atomic<bool> release{false};
+        queue.enqueue("q9_blocker", "Blocker", 1,
+                      [&release](std::function<bool()>, std::function<void(float)>, std::string&, std::string&) {
+                          while (!release.load()) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                          return true;
+                      });
+        auto work = std::make_shared<std::vector<float>>(1000);
+        std::weak_ptr<std::vector<float>> workWeak = work;
+        auto id = queue.enqueue("q9_cancel", "Cancelled job", 1, holdingWork(std::move(work), true));
+        REQUIRE(queue.cancelJob(id));
+        release = true;
+        REQUIRE(expiresWithin(workWeak, 2000));
+    }
+}

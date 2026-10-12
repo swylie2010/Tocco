@@ -4,4 +4,10 @@
 *.png -text
 *.ico -text
 *.wav -text
+*.flac -text
+*.ogg -text
 *.zip -text
+
+# Style packs pin a SHA-256 of every file byte (F55): never rewrite their line endings
+assets/packs/** -text
+tests/fixtures/f56-independent-pack/** -text

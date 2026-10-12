@@ -63,8 +63,15 @@ Added 2026-08-02 because coding sessions were hanging nearly every run — silen
 *   **Every build, test, or long-running command in this repo is executed through `run.ps1` using `pwsh` (PowerShell 7+).** Windows PowerShell 5.1 omits `$proc.ExitCode` under async pipe redirection; `run.ps1` mechanically enforces `pwsh` execution:
     *   `pwsh -File run.ps1 cmake --build build --config Debug`
     *   `pwsh -File run.ps1 build\Debug\unit_tests.exe`
-    *   `pwsh -File run.ps1 -TimeoutMinutes 60 python tests/e2e/test_mcp_e2e.py`
-    *   **What the door does for you, automatically:** runs `preflight.ps1` (kills stale `Tocco.exe`/`unit_tests.exe`/e2e python, verifies no build output is file-locked, checks RAM headroom); redirects ALL output to `logs\<timestamp>-run.log` so pipe deadlock is impossible; caps build parallelism via `CMAKE_BUILD_PARALLEL_LEVEL=4` so the machine cannot swap-spiral; enforces a hard timeout (default 20 min — pass `-TimeoutMinutes` for long jobs like ASan) and kills the whole process tree on expiry, exit code 124.
+    *   `pwsh -File run.ps1 build/Debug/unit_tests.exe -s "R23 s1: true peak is not sample peak"`
+    *   `pwsh -File run.ps1 -TimeoutMinutes 90 python tests/e2e/test_mcp_e2e.py`
+    *   **What the door does for you, automatically:** runs `preflight.ps1` (kills stale `Tocco.exe`/`unit_tests.exe`/e2e python, verifies no build output is file-locked, checks RAM headroom); redirects ALL output to `logs\<timestamp>-run.log` so pipe deadlock is impossible; caps build parallelism via `CMAKE_BUILD_PARALLEL_LEVEL=4` so the machine cannot swap-spiral; enforces a hard timeout (default 45 min — pass `-TimeoutMinutes` for long jobs like ASan) and kills the whole process tree on expiry, exit code 124.
+*   **The arguments you write are the arguments that run** (2026-08-31). The door no longer flattens the command into one string for `cmd /c` to re-parse. Either slash works in a program path, and an argument containing spaces stays one argument — so a Catch2 test can finally be selected **by name**, not only by tag. Corollaries:
+    *   **The door's own exit codes are `1`** (not pwsh 7+), **`2`** (you asked it to launch the GUI), **`3`** (no command, or no program at the path you named) and **`124`** (killed on timeout). Anything else came from the program you ran.
+    *   **A refusal writes no log.** If you do not see a `[run] log: <path>` line, nothing ran and the exit code you are holding is not a result.
+    *   **One trap that cannot be closed:** `run.ps1` has a parameter named `-Command`, so `run.ps1 powershell -Command "..."` hands *your* `-Command` to the door. Write `run.ps1 powershell -File script.ps1`, or use the legacy one-string form `run.ps1 -Command "powershell -Command exit 0"`.
+    *   **The legacy one-string form still works** and is split on quote boundaries, with a warning. Prefer the plain form; the flattening is the disease, not the cure.
+    *   **The door has its own fixture:** `pwsh -File tests\door\test_run_door.ps1` (8 cases, ~90 s). Point it at an older door with `-Door <file>.ps1` to watch it go red — it must be able to fail before it is worth anything.
 *   **Never launch the GUI (`Tocco.exe`) from an agent shell and wait on it.** A windowed app never "finishes"; the run hangs by design, not by bug. `run.ps1` refuses this outright. Agent-driven app work uses the headless/MCP mode.
 *   **When a run fails or times out, read the log file it names** — the answer is in the last lines of the log, not in rerunning the same command harder.
 *   **`logs/` is scratch:** it belongs in `.gitignore` and is never committed.
@@ -106,6 +113,31 @@ never what Rule 20 was protecting.
     signature, and it is the one act in this project that cannot be recovered from by a later fix,
     because every downstream record would inherit the lie.
 
+### Amendment, 2026-09-01 (R24 sitting 4): the tag comes through `tools/tag.ps1`
+
+F30's sitting-3 notes recorded that a hook had been installed at `.git/hooks/pre-tag` which runs
+`check_countersign.py` before a tag is created. **Git has no `pre-tag` hook point.** There is no such
+thing; `git tag` consults no hook of that name. The file existed and had never run once, and could
+not have. (Round 28 reported `tools/pre-tag` as absent — it was present; what was absent was any
+mechanism that would ever execute it. Both files are now deleted.)
+
+So, replacing the claim with something that is actually a mechanism:
+
+*   **Tags are created by `pwsh -File tools/tag.ps1 -Name <tag> [-Commit <ish>]`.** That script runs
+    `check_countersign.py` on the commit and refuses to invoke `git tag` unless it prints `AUTHORISED`.
+*   **A direct `git tag` is a convention violation.** Not because the wrapper cannot be bypassed — it
+    plainly can — but because a tag created any other way is visible as one: it exists with no
+    `AUTHORISED` transcript in any notes file beside it.
+*   `check_countersign.py --self-check` runs in preflight on every build, so the gate is proved to
+    still refuse a forgery even on the days when nothing is being tagged. Before this, the script was
+    invoked from a dormant CI file and from a unit test that runs *after* preflight has passed — which
+    is to say, from nowhere that could stop anything.
+*   **A `**Author:**` line in a review no longer disables the Rule 20 comparison.** That field is typed
+    by the session seeking the signature; it is not evidence about who wrote anything. Authorship is
+    compared with git, between the implementation commit and the commit that *introduced* the review
+    file — not `git log -1 -- <path>`, which reports the last person to touch it and would let a
+    whitespace fix by a third party launder a self-signed review.
+
 ### Amendment, 2026-08-12 (round 17): who may countersign
 
 Rule 20 says "a session other than the one that wrote them." In practice that collapsed into "one
@@ -138,6 +170,43 @@ reader, not a particular one.**
 *   **Outside audit continues, periodically.** Sowily may bring any milestone to an external reviewer at
     any time, and should every third or fourth — or whenever a result looks too clean. What changed is
     that routine progress no longer waits on it.
+
+### Amendment, 2026-10-05: the implementing agent commissions review
+
+Sowily explicitly authorized automatic independent review and repair cycles: finishing code must not
+hand him another routine "needs review" pause. This applies to current and future Tocco milestones,
+including every stage that expressly requires independent review and round-31 integration checkpoints.
+
+* **Review is part of completing the authorized work.** After implementation and required qualification,
+  the implementing agent prepares the exact target and dispatches a fresh independent reviewer
+  without asking Sowily to create a session, select a reviewer, relay a prompt or approve routine review.
+  Use a fresh subagent when available; in Codex use `fork_turns="none"`. Do not create a user-owned
+  sidebar chat merely to perform this internal subtask.
+* Give the reviewer `docs/superpowers/specs/REVIEWER-PROMPT.md` and only neutral target coordinates:
+  milestone/stage ID, repository path, exact commit read back from Git, spec path and notes path.
+  This narrowly extends the older "prompt and nothing else" wording. Do not pass implementation
+  conversation history, a desired verdict or a narrative intended to steer findings.
+* Finish and record required tests before dispatch. Keep the reviewed source stable. The reviewer
+  independently checks actual source/evidence and runs justified reproductions/checks. Coordinate
+  governed runs so preflight/process ownership cannot interrupt another active run.
+* **Withheld review returns to the implementer, not to Sowily as a routine permission question.**
+  Repair in-scope findings, retain the original review, update evidence and commit the repaired target.
+  Commission another fresh reviewer for that target. Repeat until technical review is granted or a
+  concrete external dependency, permission boundary or Rule 24 condition actually prevents progress.
+  Never obtain approval by selecting a friendlier verdict, relaxing a check or concealing a finding.
+* Reviewers do not implement repairs or write successor specs. Only the independent reviewer supplies
+  its actual verdict/signature; preserve review authorship/provenance and existing checker requirements.
+  No fabricated author identity or implementer-written countersignature is permitted.
+* After a grant, complete authorized bookkeeping and gated local tagging where applicable, then
+  continue within the user's already authorized scope. Technical approval does not invent missing
+  musical/hardware acceptance, authorize public publication or expand a one-milestone request into
+  the entire runway. Missing human observations do not stop unrelated work.
+* If fresh-review tooling is unavailable, try another available independent review mechanism within
+  authorization. Never self-review as a substitute. Explain the specific unavailable capability only
+  if it truly blocks completion; "review is required" alone is not a reason to pause.
+
+This amendment supersedes older instructions that make Sowily the review dispatcher. Independence,
+integrity, exact-target and stop-line requirements remain in force.
 
 **Hashes, everywhere:** any commit hash written into any project document — notes, reviews,
 `RUNWAY.md` status cells — must be read back from `git` after committing and pasted, never
@@ -288,3 +357,99 @@ Added 2026-08-14 (round 19, F4).
 Every milestone ships at least one assertion whose expected value is computed from what the *user* was promised — in seconds, beats, samples on the timeline, or a value a musician would recognise — and never from the same arithmetic the production code performs. A test that restates the implementation's formula cannot fail when the formula is wrong. Round 19 found four such tests, all green, hiding a defect that made a feature worse than the behaviour it replaced. When you write a test, ask: *if the production code's core expression were inverted, would this test go red?* If not, it is not evidence.
 
 
+
+---
+
+## 14. Every Gate Ships With Its Forgery (Rule 27)
+
+Added 2026-09-01 (R24).
+
+**Rule 27 — a gate this project has only ever seen say yes is not evidence.**
+
+Before R24, `tests/unit/test_f30_gates.cpp` was six `std::system("python
+tools/check_*.py")` calls, each followed by `REQUIRE(rc == 0)`, and it contained
+not one assertion that a gate rejects anything. That is not a weak test; it is
+indistinguishable from `exit(0)`, and it is why a milestone whose headline
+deliverable had never been written could be marked verified.
+
+So, for every rule a checker enforces:
+
+*   **A red fixture and a green one, both on disk, both read by the real check
+    through its real code path.** A fixture assembled in a test's string literals
+    exercises a reimplementation of the rule, not the rule.
+*   **One assertion per fixture.** An aggregate "the forgeries are rejected" hides
+    a partial fix, which is the failure this rule corrects.
+*   **The refusal is asserted BY NAME.** Exit codes are not enough: a gate that
+    refuses for the wrong reason will pass the next forgery. The expected message
+    comes from the rule as written in the spec, not from what the script prints
+    today.
+*   **The acceptance says what it accepted** — file, line, expression — so it can be
+    read and disputed rather than taken on trust.
+
+**Rule 27-A — a manifest entry names a door a person can open.** `tools/check_doors.py`
+sweeps every `## Reachability` section in the project, and a landed milestone
+naming a symbol that is in no line of the file it names fails preflight. Its second
+half removes a door, rebuilds and requires the test to notice; the measurement that
+decides how often that half runs is in the script's own docstring.
+
+**A door that cannot be found is struck with a written reason, never repointed at a
+second file in the hope that it passes.** Correcting an entry to name a different
+file that also lacks the door is the same forgery in a new place.
+
+---
+
+## 15. The Suite Is One Process (Rule 28)
+
+Added 2026-09-02 (R27 planning), at Sowily's direction: *"we keep making up new tests
+and keep failing to anticipate this will just happen again and again … we have to
+somehow include this awareness of the problem for all future specs."*
+
+The unit-test binary is one process, on one 1 MB main-thread stack, with one message
+thread, and every case registered after a case that dies or never returns is silently
+never run. On 2026-09-02 the Release suite registered 595 cases and ran 286, because
+one test function needed 1,136,096 bytes of stack for two `AudioEngine`s, and five
+other cases each spent 100–200 s inside a synchronous pitch analysis of 129 loop files
+on the message thread. Nothing in the summary said so. The whole measurement is in
+`docs/superpowers/specs/2026-09-02-tocco-r27-the-suite-runs-to-the-end-spec.md` §0.
+
+**Rule 28 — a test may not spend what the process cannot afford, and a run that did
+not run everything says so.**
+
+*   **No `AudioEngine`, `MainComponent`, or other object over 64 KB on the stack in a
+    test.** Use the fixture (`makeEngine()`, `makeMainComponent()`); the program itself
+    heaps its engine at `src/app/main.cpp:151`. `tools/check_stack_objects.py` refuses
+    the pattern. One `AudioEngine` is ~560 KB — more than half the stack — and it grows
+    with every feature, so a test that fits today is a test that fails in a later
+    milestone through no edit of its own.
+*   **Nothing a test can construct does more than 100 ms of synchronous work on the
+    message thread.** Corpus scans, file analysis, network, rendering: off the thread,
+    on the `JobQueue`, with a callback. This is also what the user is owed; a GUI test
+    is the first user.
+*   **Every milestone's proof cites the count line**, from the door's log, by filename:
+    `SUITE: executed N of M registered; K did not run`. **Executed < registered is a red
+    run, whatever the pass/fail figures beside it say.** A proof section that cites a
+    Catch2 summary without the count line is citing a number that cannot see the cases
+    that did not run, and may be refused on that ground.
+
+    Since R27 sitting 3 the line has an instrument, and it is the only source for it:
+    **`pwsh -File tools/run_suite.ps1 [-Config Debug]`**, which `run_tests.ps1` and CI
+    both call. It runs the binary as sixteen sequential shards so one bad case costs its
+    own shard instead of everything behind it, counts what executed from the per-case
+    lines rather than from the summary (a shard that dies prints no summary), names the
+    shard, the last case that finished and the first that did not, and **exits 2** on
+    executed < registered -- a code that cannot be confused with an ordinary failing
+    test (1). A count line hand-read off a bare `unit_tests.exe` run is not this line:
+    it can only report what the run reached. Watch it fail with
+    `pwsh -File tests/door/test_run_suite.ps1`. For Sowily there are two
+    double-click shortcuts beside the other instruments: `tools/Run The Suite.bat`
+    and `tools/Run The Suite (Debug).bat`.
+*   **A new test file names its cost.** Its header comment says whether it constructs
+    a `MainComponent`, opens files, or renders audio, and the notes for the sitting that
+    adds it report the suite's total duration before and after. A test that adds more
+    than 5 s to the suite says why in the same comment.
+*   **When the suite stops early, the first act is to measure, not to exclude.** The
+    instruments are in `tools/` (`diag_suite_memory.ps1`, `dump_hung_test.ps1`,
+    `crash_catcher.ps1`, `read_hang_dump.py`); a session that meets a hang or a crash
+    runs them and puts the reading in its notes, and cites Rule 24 if it cannot. A test
+    excluded with `~[tag]` to make a run finish is a test that did not run, and the
+    count line says so.

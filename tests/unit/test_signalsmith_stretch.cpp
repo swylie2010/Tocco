@@ -5,6 +5,8 @@
 #include <cmath>
 #include <vector>
 
+#include "TestFixtures.h"
+
 TEST_CASE("signalsmith-stretch smoke test: sine stretch preserves fundamental frequency", "[stretch][signalsmith]") {
     constexpr double sampleRate = 44100.0;
     constexpr double freq = 440.0;
@@ -75,7 +77,8 @@ TEST_CASE("AudioStretcher: extreme ratio clamps to sane bounds [0.25, 4.0]", "[s
 }
 
 TEST_CASE("AudioEngine: region stretching snapshot publishing and ratio-1.0 branch", "[stretch][engine]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
     engine.setBpm(100.0);
 

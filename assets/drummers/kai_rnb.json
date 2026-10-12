@@ -1,0 +1,14 @@
+{
+  "id": "kai_rnb",
+  "displayName": "Kai (Neo-Soul Pocket)",
+  "genre": "rnb",
+  "kit": "dilla_lofi_kit",
+  "swingAmount": 0.35,
+  "pushPull": -0.03,
+  "kickDensity": 0.45,
+  "snareDensity": 0.55,
+  "hihatDensity": 0.7,
+  "ghostNoteProb": 0.3,
+  "accentBoost": 0.12,
+  "velocityVar": 0.2
+}

@@ -8,6 +8,8 @@
 
 namespace MusiqueBox {
 
+class UndoStack;
+
 class Command {
 public:
     virtual ~Command() = default;
@@ -17,6 +19,10 @@ public:
      * Must return true if execution was successful and state changed.
      */
     virtual bool execute(ProjectState& project) = 0;
+
+    /** An invited job records its Undo only when its result is accepted. */
+    virtual bool defersMutation(const ProjectState&) const { return false; }
+    virtual bool enqueueMutation(ProjectState&, UndoStack&) { return false; }
 
     /**
      * Reverts the mutation, restoring the exact state prior to execute().
@@ -45,6 +51,14 @@ public:
     virtual std::string getCreatedId() const { return ""; }
 
     /**
+     * F59: true for a command that swaps in a whole different song (New, Open,
+     * Restore a Version). Such a command is not an edit OF the song in front of
+     * you, so a track lock (EditProtection.h) does not apply to it. An AI
+     * variation or proposal is an edit of the music and stays false.
+     */
+    virtual bool replacesWholeSong() const { return false; }
+
+    /**
      * Returns true if executing this command should clear the undo stack.
      */
     virtual bool shouldClearUndoHistory() const { return false; }
@@ -58,6 +72,11 @@ public:
      * Returns true if this command affects tracks, geometry, volume, pan, or DSP layout (requiring track sync).
      */
     virtual bool affectsTracks() const { return true; }
+
+    /**
+     * Collects all audio file references held by this command (for GC preservation).
+     */
+    virtual void collectReferencedFiles(std::vector<std::string>& /*outFiles*/, const ProjectState& /*project*/) const {}
 
     uint64_t getVersionStamp() const { return mVersionStamp; }
     void setVersionStamp(uint64_t stamp) { mVersionStamp = stamp; }

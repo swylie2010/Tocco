@@ -6,6 +6,8 @@
 #include <state/DrummerPatternEngine.h>
 #include <juce_core/juce_core.h>
 
+#include "TestFixtures.h"
+
 using namespace MusiqueBox;
 
 TEST_CASE("F8 Drummer GUI Reachability - Styles & Intensity", "[f8][drummer]") {
@@ -13,12 +15,12 @@ TEST_CASE("F8 Drummer GUI Reachability - Styles & Intensity", "[f8][drummer]") {
         auto styles = DrummerPatternEngine::getAvailableStyles();
         REQUIRE_FALSE(styles.empty());
         REQUIRE(styles.size() >= 4);
-        REQUIRE(styles[0].id == "rock");
-        REQUIRE(styles[1].id == "pop");
-        REQUIRE(styles[2].id == "electronic");
-        REQUIRE(styles[3].id == "jazz");
 
+        std::vector<std::string> seenIds;
         for (const auto& info : styles) {
+            REQUIRE_FALSE(info.id.empty());
+            REQUIRE(std::find(seenIds.begin(), seenIds.end(), info.id) == seenIds.end());
+            seenIds.push_back(info.id);
             int nextId = 1;
             auto notes = DrummerPatternEngine::generate(info.id, 0.5f, 0.5f, 4.0, nextId);
             REQUIRE_FALSE(notes.empty());
@@ -27,7 +29,8 @@ TEST_CASE("F8 Drummer GUI Reachability - Styles & Intensity", "[f8][drummer]") {
 
     SECTION("GenerateDrummerPatternCommand with isFill = true produces Fill pattern and name") {
         ProjectState project;
-        AudioEngine engine;
+        auto engineOwner = TestFixtures::makeEngine();
+        AudioEngine& engine = *engineOwner;
         Track track;
         track.id = "trk_drum_fill";
         track.type = TrackType::Drummer;
@@ -62,7 +65,8 @@ TEST_CASE("F8 Drummer GUI Reachability - Styles & Intensity", "[f8][drummer]") {
 
     SECTION("SetDrummerTrackParamsCommand updates style and intensity with undo/redo") {
         ProjectState project;
-        AudioEngine engine;
+        auto engineOwner = TestFixtures::makeEngine();
+        AudioEngine& engine = *engineOwner;
 
         Track track;
         track.id = "trk_drum_1";

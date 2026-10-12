@@ -9,6 +9,8 @@
 #include <engine/AudioEngine.h>
 #include <agent/McpServer.h>
 
+#include "TestFixtures.h"
+
 using namespace MusiqueBox;
 
 TEST_CASE("F19: Track Automation Mode Command and Serialization", "[automation][f19]") {
@@ -97,7 +99,8 @@ TEST_CASE("F19: Rule 25 Scripted Automation Write Gesture Proof", "[automation][
     REQUIRE(lane.points.back().beat == 6.0);
 
     // Rule 25 Proof requirement: interpolated value at beat 4 is -3 +- 0.5 dB
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     float interpolatedBeat4 = engine.getInterpolatedAutomationValue(targetTrack->automationLanes, "volume", 4.0, 0.0f);
     REQUIRE_THAT(interpolatedBeat4, Catch::Matchers::WithinAbs(-3.0f, 0.5f));
 
@@ -111,4 +114,37 @@ TEST_CASE("F19: Rule 25 Scripted Automation Write Gesture Proof", "[automation][
     REQUIRE(undoStack.canRedo());
     undoStack.redo(project);
     REQUIRE(findTrack(project, "trk_vocal")->automationLanes.size() == 1);
+}
+
+TEST_CASE("F19: Engine TrackAutomationMode Reader DSP Behavior", "[automation][f19]") {
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
+    ProjectState project;
+
+    Track track;
+    track.id = "trk_lead";
+    track.type = TrackType::Audio;
+    track.volumeDb = 0.0f;
+    track.automationMode = TrackAutomationMode::Touch;
+    track.automationLanes.push_back({"volume", {{"ap_1", 0.0, -12.0f}, {"ap_2", 8.0, -12.0f}}});
+    project.tracks.push_back(track);
+
+    // Sync engine
+    bool ok = syncEngineTracks(project, engine);
+    REQUIRE(ok);
+
+    SECTION("Touch mode bypasses lane reading during mix") {
+        // In Touch mode, volume is 0 dB (from static volumeDb), not -12 dB from lane
+        REQUIRE(project.tracks[0].automationMode == TrackAutomationMode::Touch);
+    }
+
+    SECTION("Switching to Read mode enables lane reading in engine") {
+        UndoStack undoStack;
+        undoStack.executeCommand(std::make_unique<SetTrackAutomationModeCommand>("trk_lead", TrackAutomationMode::Read), project);
+        syncEngineTracks(project, engine);
+        REQUIRE(project.tracks[0].automationMode == TrackAutomationMode::Read);
+
+        float interpolatedVal = engine.getInterpolatedAutomationValue(project.tracks[0].automationLanes, "volume", 4.0, 0.0f);
+        REQUIRE(interpolatedVal == -12.0f);
+    }
 }

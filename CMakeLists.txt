@@ -1,10 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
 project(Tocco LANGUAGES C CXX)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 # Require C++20 for lock-free alignment and modern language primitives
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-add_compile_definitions(JUCE_PLUGINHOST_VST3=1)
+add_compile_definitions(JUCE_PLUGINHOST_VST3=1 JUCE_USE_MP3AUDIOFORMAT=1)
 
 option(ENABLE_ASAN "Enable Address Sanitizer" OFF)
 if (ENABLE_ASAN)
@@ -16,6 +17,27 @@ if (ENABLE_ASAN)
         add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
         add_link_options(-fsanitize=address)
     endif()
+endif()
+
+# R25 sitting 1, rule 1. This used to default OFF, which meant the real-time
+# guarantee was compiled out of the build Sowily actually runs: a guarantee about
+# a build nobody ships. It defaults ON.
+#
+# The second clause is here because `option()` cannot fix a build directory that
+# was configured before this line changed -- CMake keeps the old OFF in its cache
+# and says nothing. Turning that silence into a message is the whole point: the
+# failure this milestone is repairing was a switch being off while everyone
+# believed it was on. A build that genuinely wants it off must say so out loud.
+option(TOCCO_RT_VERIFY "Enable Real-Time Tripwire verification in Release builds" ON)
+option(TOCCO_ALLOW_RT_VERIFY_OFF "Permit configuring with real-time verification disabled" OFF)
+if (TOCCO_RT_VERIFY)
+    add_compile_definitions(TOCCO_RT_VERIFY=1)
+elseif (NOT TOCCO_ALLOW_RT_VERIFY_OFF)
+    message(FATAL_ERROR
+        "TOCCO_RT_VERIFY is OFF, so this build cannot detect an allocation, a lock or a "
+        "file operation on the audio thread. If this is a stale build directory, reconfigure "
+        "with -DTOCCO_RT_VERIFY=ON (or delete the CMake cache). If you really mean to build "
+        "without the tripwire, pass -DTOCCO_ALLOW_RT_VERIFY_OFF=ON and say why.")
 endif()
 
 
@@ -114,15 +136,78 @@ enable_testing()
 # worked but tripled CI (38 -> 111 minutes). Moving the choice to link time keeps
 # the shipped binary just as clean for one small object file instead.
 set(TOCCO_CORE_SOURCES
+    src/common/AppPaths.cpp
     src/engine/AudioEngine.cpp
+    src/common/SfzDocument.cpp
+    src/engine/SfzRegionSettings.cpp
+    src/engine/ClapPluginFormat.cpp
     src/engine/JobQueue.cpp
+    src/engine/ScoreExport.cpp
+    src/engine/PreviewOwner.cpp
+    src/engine/AuditionFile.cpp
+    src/engine/ResourceReport.cpp
+    src/engine/ResourceHealth.cpp
+    src/engine/MediaStream.cpp
+    src/engine/SharedMediaShelf.cpp
+    src/engine/DiskRender.cpp
+    src/engine/MediaAdmission.cpp
+    src/engine/InstrumentAudition.cpp
+    src/engine/LoopAudition.cpp
     src/engine/PitchAnalyzer.cpp
+    src/state/PitchTakeJobs.cpp
+    src/engine/Tuner.cpp
+    src/engine/RecordFileWriter.cpp
+    src/engine/TimingRenderer.cpp
+    src/engine/TransientDetector.cpp
+    src/engine/TimingAnalysisJobs.cpp
+    src/engine/AudioMeasurements.cpp
+    src/engine/AssetInspector.cpp
+    src/engine/LoopContentDetector.cpp
+    src/engine/LoopPackVerifier.cpp
+    src/engine/RealtimeSelfTest.cpp
+    src/engine/LoudnessMeter.cpp
+    src/engine/OfflineRenderService.cpp
+    src/engine/SongAnalyzer.cpp
+    src/engine/StemSeparator.cpp
     src/state/UndoStack.cpp
     src/state/StalenessEvaluator.cpp
     src/state/PathUtils.cpp
+    src/state/ProjectPersistence.cpp
+    src/state/ProjectVersions.cpp
+    src/state/VersionCommands.cpp
+    src/state/LibraryPack.cpp
+    src/state/VersionCompare.cpp
+    src/state/VersionReview.cpp
+    src/state/SessionState.cpp
+    src/state/DestinationRegistry.cpp
+    src/state/SongCard.cpp
+    src/state/PublishService.cpp
+    src/state/TakeRecovery.cpp
     src/agent/McpServer.cpp
+    src/agent/FocusedMusicalContext.cpp
+    src/agent/CollaborationProposals.cpp
+    src/agent/CollaborationHistory.cpp
+    src/agent/CollaborationFingerprint.cpp
+    src/agent/CollaborationPreview.cpp
+    src/agent/MusicalOptions.cpp
+    src/theory/MusicalOperations.cpp
+    src/theory/VoicingOperation.cpp
+    src/theory/RhythmOperation.cpp
+    src/theory/TuningOperation.cpp
+    src/theory/PackRecipe.cpp
+    src/packs/StylePack.cpp
+    src/packs/StylePackStore.cpp
     src/agent/GuestServiceClient.cpp
+    src/agent/SongSwitch.cpp
+    src/agent/ServiceRegistry.cpp
     src/ui/MainComponent.cpp
+    src/ui/CollaborationPanel.cpp
+    src/ui/ExploreOptionsPanel.cpp
+    src/ui/StylePacksPanel.cpp
+    src/ui/RecordSetupPanel.cpp
+    src/ui/ControlHarness.cpp
+    src/ui/ControlWorkflows.cpp
+    src/ui/ControlCheckProcess.cpp
     src/ui/AppMenuBarModel.cpp
     src/ui/PianoRollEditor.cpp
     src/ui/LoopBrowserPanel.cpp
@@ -136,8 +221,15 @@ set(TOCCO_CORE_SOURCES
     src/ui/MetalStatusBar.cpp
     src/ui/KeyboardComponent.cpp
     src/ui/ScoreView.cpp
+    src/state/ScoreNotation.cpp
+    src/ui/PitchEditorComponent.cpp
+    src/ui/TimingEditorComponent.cpp
     src/ui/DistributeLyricsDialog.cpp
+    src/ui/ListenPanel.cpp
+    src/ui/TempoLaneComponent.cpp
+    src/ui/TimeSignatureStripComponent.cpp
     src/common/RealTimeTripwire.cpp
+    src/common/RealTimeTripwireReporter.cpp
     src/common/AppLogger.cpp
 )
 
@@ -159,9 +251,11 @@ function(tocco_add_core_library target_name)
         thirdparty/verovio/include/zip
         thirdparty/verovio/libmei/dist
         thirdparty/verovio/libmei/addons
+        "${juce_SOURCE_DIR}/modules"
     )
     target_link_libraries(${target_name} PUBLIC
         juce::juce_core
+        juce::juce_cryptography
         juce::juce_audio_basics
         juce::juce_audio_devices
         juce::juce_audio_formats
@@ -211,6 +305,7 @@ endfunction()
 
 tocco_add_app(Tocco "${TOCCO_MOCKS_DISABLED}")
 tocco_add_app(Tocco_testing "${TOCCO_MOCKS_TESTING}")
+target_compile_definitions(Tocco_testing PRIVATE TOCCO_TESTING)
 
 # Verovio loads its fonts from a data/ folder beside the executable and links
 # against its own DLL. Every runnable target lands in the SAME output directory,
@@ -222,6 +317,11 @@ add_custom_command(TARGET Tocco POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/verovio/data"
         "$<TARGET_FILE_DIR:Tocco>/data"
+    # F52: this is an owned runtime publication, not a merge. copy_directory
+    # leaves renamed/deleted loops behind and made the built app expose files
+    # that no longer existed in the source manifest.
+    COMMAND ${CMAKE_COMMAND} -E remove_directory
+        "$<TARGET_FILE_DIR:Tocco>/assets"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/assets"
         "$<TARGET_FILE_DIR:Tocco>/assets"
@@ -237,8 +337,52 @@ add_dependencies(Tocco_testing Tocco)
 
 # 5. unit_tests: Standalone test runner target
 add_executable(unit_tests
+    tests/unit/test_runner.cpp
+    tests/unit/TestFixtures.cpp
+    tests/unit/test_plugin_folders_and_exclusions.cpp
+    tests/unit/test_r29_a_cut_must_cut.cpp
+    tests/unit/test_f53_room_for_the_song.cpp
+    tests/unit/test_f53_streaming.cpp
+    tests/unit/test_f53_stretches_on_disk.cpp
+    tests/unit/test_f53_admission.cpp
+    tests/unit/test_f53_wait_for_room.cpp
+    tests/unit/test_f53_song_switch_parity.cpp
+    tests/unit/test_f53_resource_health.cpp
+    tests/unit/test_f54_stage1_operations.cpp
+    tests/unit/test_f54_stage2_tunings.cpp
+    tests/unit/test_f54_stage3_explore.cpp
+    tests/unit/test_f55_stage1_contract.cpp
+    tests/unit/test_f55_stage2_packs.cpp
+    tests/unit/test_f55_stage3_surfaces.cpp
+    tests/unit/test_f56_continuity.cpp
+    tests/unit/test_instrument_levels.cpp
+    tests/unit/test_playback_is_the_file.cpp
+    tests/unit/test_r28_sitting1_test_isolation.cpp
+    tests/unit/test_r28_sitting2_transactional_save.cpp
+    tests/unit/test_r28_sitting3_job_ownership.cpp
+    tests/unit/test_r28_sitting4_immutable_separation.cpp
+      tests/unit/test_r28_sitting5_freeze_render_fidelity.cpp
+      tests/unit/test_r28_sitting6_arrangement_invariants.cpp
+    tests/unit/test_r27_sitting1_the_frame.cpp
+    tests/unit/test_r27_sitting2_the_browser_returns.cpp
+    tests/unit/test_r27_sitting2b_the_menu_bar_outlives_its_model.cpp
+    tests/unit/test_r27_sitting3_door_fixtures.cpp
+    tests/unit/test_f32c_sitting1_the_clock_follows_the_map.cpp
+    tests/unit/test_f32c_sitting2_playback_obeys_the_stretch.cpp
+    tests/unit/test_f32c_sitting3_signatures_and_transpose.cpp
+    tests/unit/test_f32c_sitting4_the_corpus_regresses.cpp
+    tests/unit/test_f32c_sitting4_the_lane_agrees_with_the_ruler.cpp
     tests/unit/JobQueueTest.cpp
-    tests/unit/test_trivial.cpp
+    tests/unit/test_r25s1_the_detector_sees_the_rule.cpp
+    tests/unit/test_r25s2_a_project_that_resembles_a_song.cpp
+    tests/unit/test_r25s3_the_remainder_and_the_bound.cpp
+    tests/unit/test_r25s3_rt_callgraph_gate.cpp
+    tests/unit/test_r26s1_the_ledger.cpp
+    tests/unit/test_r26s2_the_sweep.cpp
+    tests/unit/test_r26s3_tests_that_touch_the_program.cpp
+    tests/unit/test_f31c_sitting1_detector.cpp
+    tests/unit/test_f31c_sitting2_placeholders.cpp
+    tests/unit/test_f31c_sitting3_names.cpp
     tests/unit/test_version.cpp
     tests/unit/test_guest_client.cpp
     tests/unit/test_sine_render.cpp
@@ -249,6 +393,27 @@ add_executable(unit_tests
     tests/unit/test_layout_geometry.cpp
     tests/unit/test_mixer_console.cpp
     tests/unit/test_score_view.cpp
+    tests/unit/test_r31_score_export.cpp
+    tests/unit/test_f57_s1_input_setup.cpp
+    tests/unit/test_f57_s1_setup_and_tuner.cpp
+    tests/unit/test_f57_s1_midi_routing.cpp
+    tests/unit/test_f57_s2_capture_timing.cpp
+    tests/unit/test_f57_s3_failure_and_recovery.cpp
+    tests/unit/test_f58_take_windows.cpp
+    tests/unit/test_f59_s1_edit_lock.cpp
+    tests/unit/test_f59_s1_edit_grid.cpp
+    tests/unit/test_f59_s1_region_edits.cpp
+    tests/unit/test_f60_note_editing.cpp
+    tests/unit/test_f61_timing_and_reverse.cpp
+    tests/unit/test_f61_rendering.cpp
+    tests/unit/test_f62_pitch.cpp
+    tests/unit/test_f63_timeline.cpp
+    tests/unit/test_f59_s2_sections.cpp
+    tests/unit/test_f59_s1_selection.cpp
+    tests/unit/test_f59_s3_autoscroll.cpp
+    tests/unit/test_f59_s3_recovery.cpp
+    tests/unit/test_f59_s2_agent_sections.cpp
+    tests/unit/test_budget_dialog_crash.cpp
     tests/unit/test_theory_tray.cpp
     tests/unit/test_lyric_mapper.cpp
     tests/unit/test_syllable_splitter.cpp
@@ -268,24 +433,209 @@ add_executable(unit_tests
     tests/unit/test_f15_cents_door.cpp
     tests/PickYourVoiceTest.cpp
     tests/TruePitchTest.cpp
+    tests/unit/test_f16_the_first_hour.cpp
+    tests/unit/test_f17_job_switches.cpp
+    tests/unit/test_f10_f18_voice_and_pitch_switches.cpp
     tests/unit/AutomationWriteTest.cpp
-    tests/unit/test_serializer_completeness.cpp
+    tests/unit/test_p2_sitting1_record_voice.cpp
+    tests/unit/test_p2_sitting2_same_samples.cpp
+    tests/unit/test_p2_sitting3_no_silent_failures.cpp
+    tests/unit/test_f21_move_track.cpp
+    tests/unit/test_f20c_sitting1_loops.cpp
+    tests/unit/test_f20c_sitting2_mp3.cpp
+    tests/unit/test_f20c_sitting3_demo.cpp
+    tests/unit/test_f22_sounds_box.cpp
+    tests/unit/test_f23_sitting1_effects.cpp
+    tests/unit/test_f23_sitting2_presets.cpp
+    tests/unit/test_f23_sitting3_instruments.cpp
+    tests/unit/test_f24_sitting1_loops.cpp
+    tests/unit/test_f24_sitting2_transposition.cpp
+    tests/unit/test_f24_sitting3_export.cpp
+    tests/unit/test_p4_sitting1_single_write.cpp
+    tests/unit/test_p4_sitting2_saving_safety.cpp
+    tests/unit/test_p4_sitting3_security.cpp
+    tests/unit/test_f25_crossfades_comping.cpp
+    tests/unit/test_f26_sitting1_render_buffer.cpp
+    tests/unit/test_f26_sitting2_measurements.cpp
+    tests/unit/test_f26_sitting3_verifier.cpp
+    tests/unit/test_f27_seat_inside_machine.cpp
+    tests/unit/test_f28_seat_actually_sits.cpp
+    tests/unit/test_r18_sitting1_templates.cpp
+    tests/unit/test_r18_sitting2_song_opens_tomorrow.cpp
+    tests/unit/test_r18_sitting3_safe_deletions.cpp
+    tests/unit/test_r18_sitting4_audio_thread_safety.cpp
+    tests/unit/test_r18_sitting5_the_last_inch.cpp
+    tests/unit/test_f29_sitting1_ears_that_hear_in_tune.cpp
+    tests/unit/test_f29_sitting2_ears_that_hear_in_tune.cpp
+    tests/unit/test_f29_sitting3_ears_that_hear_in_tune.cpp
+    tests/unit/test_f31_sitting1_loops.cpp
+    tests/unit/test_f31_sitting2_loops.cpp
+    tests/unit/test_f31_sitting3_loops.cpp
+    tests/unit/test_r19_sitting1_release_rt_verify.cpp
+    tests/unit/test_r19_sitting2_tests_that_can_fail.cpp
+    tests/unit/test_r19_sitting3_residue.cpp
+    tests/unit/test_f32_sitting1_tempo_map.cpp
+    tests/unit/test_f32_sitting2_engine_follows_map.cpp
+    tests/unit/test_f32_sitting3_tempo_lane_gui.cpp
+    tests/unit/test_f32_sitting4_rt_and_corpus.cpp
+    tests/unit/test_f33_sitting1_master_inserts.cpp
+    tests/unit/test_f33_sitting2_master_monitoring.cpp
+    tests/unit/test_f33_sitting3_ducking_sidechains.cpp
+    tests/unit/test_f33c_sitting1_the_master_is_a_destination.cpp
+    tests/unit/test_f33c_sitting2_ducking_that_ducks.cpp
+    tests/unit/test_f33c_sitting3_the_strip_does_something.cpp
+    tests/unit/test_f34_sitting1_punch_audio.cpp
+    tests/unit/test_f34c_sitting1_punch_replaces_the_span.cpp
+    tests/unit/test_f34_sitting2_cycle_countin.cpp
+    tests/unit/test_f34c_sitting2_the_roll_and_the_refusals.cpp
+    tests/unit/test_f34_sitting3_gate17_mcp.cpp
+    tests/unit/test_f35_sitting1_offline_render_service.cpp
+    tests/unit/test_f35_sitting2_freeze_cpu.cpp
+    tests/unit/test_f35_sitting3_stems_aac.cpp
+    tests/unit/test_f36_sitting1_pdc.cpp
+    tests/unit/test_f36_sitting2_clap.cpp
+    tests/unit/test_f36_sitting3_crash.cpp
+    tests/unit/test_f37_sitting1_notation_edits.cpp
+    tests/unit/test_f37_sitting2_pitch_editor.cpp
+    tests/unit/test_f37_sitting3_automation_trim.cpp
+    tests/unit/test_f38_sitting1_region_voice.cpp
+    tests/unit/test_f38_sitting2_double_take.cpp
+    tests/unit/test_f38_sitting3_shadow_voice.cpp
+    tests/unit/test_f38_sitting4_stack_part.cpp
+    tests/unit/test_f39_sitting1_drummer_characters.cpp
+    tests/unit/test_f39_sitting2_amp_pedals.cpp
+    tests/unit/test_f39_sitting3_effect_suite.cpp
+    tests/unit/test_f39c_sitting1_every_effect_everywhere.cpp
+    tests/unit/test_f39c_sitting2_automation_and_presets.cpp
+    tests/unit/test_f39c_sitting3_drummers_and_rt.cpp
+    tests/unit/test_f40_sitting1_job_persistence.cpp
+    tests/unit/test_f40_sitting2_undo_session.cpp
+    tests/unit/test_f41_sitting1_finish_and_publish.cpp
+    tests/unit/test_f41_sitting2_ostinati_handoff.cpp
+    tests/unit/test_f43_sitting1_import_analysis.cpp
+    tests/unit/test_f43_sitting2_stem_separation.cpp
+    tests/unit/test_f43_sitting3_arrangement_proposals.cpp
+    tests/unit/test_f43_sitting4_arrangement_variations.cpp
+    tests/unit/test_f43c_the_variation_you_can_keep.cpp
+    tests/unit/test_f44_sitting1_the_hands_report_back.cpp
+    tests/unit/test_f44_sitting2_assert_by_ear.cpp
+    tests/unit/test_f44_sitting3_generated_catalogue.cpp
+    tests/unit/test_f44_sitting4_report_and_wiring.cpp
+    tests/unit/test_f47_sitting1_sample_paths_with_spaces.cpp
+    tests/unit/test_f64_stage1_the_player_reads_the_whole_file.cpp
+    tests/unit/test_f47_sitting2_the_sound_you_heard.cpp
+    tests/unit/test_f47_sitting3_three_starter_songs.cpp
+    tests/unit/test_f47_the_instrument_picker_names_a_file_it_cannot_open.cpp
+    tests/unit/test_f48_sitting1_a_timing_edit_moves_the_note.cpp
+    tests/unit/test_f48_sitting2_the_timing_editor.cpp
+    tests/unit/test_f48_sitting3_quantize_and_parts.cpp
+    tests/unit/test_f48_sitting4_the_edit_survives_and_sounds_clean.cpp
+    tests/unit/test_f49_sitting1_named_versions.cpp
+    tests/unit/test_f49_sitting2_compare_listen_archive.cpp
+    tests/unit/test_f49_sitting3_approved_export.cpp
+    tests/unit/test_f50_stage1_focused_context.cpp
+    tests/unit/test_f50_stage2_scoped_proposal.cpp
+    tests/unit/test_f50_stage3_original_candidate_audio.cpp
+    tests/unit/test_f51_control_report_dispositions.cpp
+    tests/unit/test_f51_stage2_check_my_controls.cpp
+    tests/unit/test_f51_stage1_sizes_and_finishes.cpp
+    tests/unit/test_f51_loops_first_use.cpp
+    tests/unit/test_f52_stage2_library_lifecycle.cpp
+    tests/unit/test_f52_stage2_instrument_reference_sequences.cpp
+    tests/unit/test_f52_stage2_shelf_choices.cpp
+    tests/unit/test_f52_instrument_audition.cpp
+    tests/unit/test_f52_loop_audition.cpp
+    tests/unit/test_f52_library_packs.cpp
+    tests/unit/test_r30_stage1_no_surprises.cpp
+    tests/unit/test_r30_stage2_one_preview.cpp
+    tests/unit/test_r30_stage3_lifetimes_and_paths.cpp
+    tests/unit/test_r30_stage4_background_and_diagnostics.cpp
+    tests/unit/test_f45_sitting1_a_set_of_regions.cpp
+    tests/unit/test_f45_sitting2_sections_across_the_top.cpp
+    tests/unit/test_f45_sitting3_curve_you_hear.cpp
+    tests/unit/test_f46_the_separator_that_learned.cpp
+    tests/unit/test_r20_sitting1_render_parity.cpp
+    tests/unit/test_r20_sitting2_every_effect_prepared.cpp
+    tests/unit/test_r20_sitting3_sitting4_doors.cpp
+    tests/unit/test_r21_sitting1_paths_by_policy.cpp
+    tests/unit/test_r21_sitting2_untrusted_project_file.cpp
+    tests/unit/test_r21_sitting3_smaller_doors.cpp
+    tests/unit/test_r22_sitting1_a_project_owns_its_audio.cpp
+    tests/unit/test_r22_sitting2_a_warning_not_a_funeral.cpp
+    tests/unit/test_r22_sitting3_the_serialiser_enumerates.cpp
+    tests/unit/test_r22_sitting4_found_by_driving_it.cpp
+    tests/unit/test_r23_sitting1_loudness_is_measured.cpp
+    tests/unit/test_r23_sitting2_confidence_is_computed.cpp
+    tests/unit/test_r23_sitting3_the_check_that_checks.cpp
+    tests/unit/test_r24_gate_forgeries.cpp
+    tests/unit/test_r24_sitting3_rule27a.cpp
+    tests/unit/test_r24s5_the_reply_finds_its_way_home.cpp
+    tests/unit/UIBoundsGuardTest.cpp
     ${TOCCO_MOCKS_TESTING}
 )
 target_link_libraries(unit_tests PRIVATE Catch2::Catch2 musique_core)
 
-# PRIVATE, and only on the test executable. No header in src/ reads this any
-# more, so it cannot change the definition of a class between translation units
-# -- it now means nothing except "this is the test binary", which is what the
-# remaining #ifdefs in tests/unit/*.cpp are asking.
+# PRIVATE, and only on test executables. No shared-core header reads this, so it
+# cannot change a class definition between translation units. The unit runner
+# uses it for test-only cases; Tocco_testing uses it only in main.cpp to install
+# an isolated writable-data root before application startup.
 target_compile_definitions(unit_tests PRIVATE TOCCO_TESTING)
 
+# R27 sitting 1. HEADROOM, NOT THE FIX.
+#
+# The default main-thread stack is 1,048,576 bytes. On 2026-09-02 one test
+# function asked for 1,136,096 of them -- two AudioEngines in two SECTIONs of one
+# TEST_CASE -- and 153 more functions asked for 500-600 KB apiece, leaving
+# whatever they call less than half a stack. Heaping the big objects
+# (tests/unit/TestFixtures.h, enforced by tools/check_stack_objects.py) is the
+# fix. This is the margin that keeps the near-miss population off the edge while
+# the engine keeps growing.
+#
+# Deliberately NOT on Tocco: the program's stack is the one Sowily runs on, and a
+# frame that needs eight megabytes there is a defect this rule exists to catch.
+if(MSVC)
+    target_link_options(unit_tests PRIVATE /STACK:8388608)
+    target_link_options(Tocco_testing PRIVATE /STACK:8388608)
+endif()
+
+# R27 sitting 2b. Release built no symbols of any kind, so a Release crash dump
+# could name ntdll and ucrtbase and nothing of ours. The fault that stopped
+# sitting 2 read as "unit_tests.exe!func_0c4950", which is not a name anybody
+# can act on, and three attempts to guess the cause failed.
+#
+# /MAP asks the linker to write a plain-text list of every symbol and its
+# address next to the binary. It is read by tools/read_hang_dump.py, which turns
+# an address in a dump into the actual function name.
+#
+# Deliberately /MAP and not /DEBUG: /MAP changes nothing about the code the
+# compiler emits, while /DEBUG silently turns OFF /OPT:REF and /OPT:ICF and so
+# links a DIFFERENT program from the one Sowily runs. A diagnostic that changes
+# the thing being diagnosed is the fault this milestone keeps finding, not a
+# tool for it.
+if(MSVC)
+    target_link_options(unit_tests PRIVATE $<$<CONFIG:Release>:/MAP>)
+    target_link_options(Tocco PRIVATE $<$<CONFIG:Release>:/MAP>)
+endif()
+
 # Register tests
-add_test(NAME unit_tests COMMAND unit_tests)
+# WORKING_DIRECTORY, because several tests resolve relative paths -- "tools/",
+# "assets/", "tests/fixtures/" -- and ctest otherwise runs the executable from the
+# build directory, where none of those exist. Run by hand from the repo root the
+# same tests pass; run under ctest they failed regardless of what the code did,
+# which makes ctest's verdict say nothing about the code.
+add_test(NAME unit_tests COMMAND unit_tests WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
 # unit_tests shares the output directory with Tocco, so it inherits the assets
 # copied above rather than racing to copy its own.
 add_dependencies(unit_tests Tocco)
+
+# F44: a reachability promise without a generated harness case (or a published
+# geometry key for a direct control) is a build failure, not a smaller report.
+add_custom_target(control_harness_catalogue_check ALL
+    COMMAND ${Python3_EXECUTABLE} tools/check_control_harness_catalogue.py
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    VERBATIM)
+add_dependencies(Tocco control_harness_catalogue_check)
 
 # ------------------------------------------------------------------------------
 # 6. CPack and Installation Targets (Milestone F12)
@@ -315,14 +665,25 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/verovio/data"
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/guest"
     DESTINATION .
+    PATTERN "__pycache__" EXCLUDE
+    PATTERN "*.pyc" EXCLUDE
+    PATTERN "stubborn_child_fixture.py" EXCLUDE
 )
 
 # Install root documentation and notices
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/README.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/MANUAL.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/THIRD-PARTY-NOTICES.txt"
     DESTINATION .
 )
+
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/docs/loop-pack-format.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/docs/collaboration-history.md" DESTINATION docs)
+
+# The manifest describes actual installed bytes, including both runtime binaries.
+configure_file(tools/WritePackageManifest.cmake.in WritePackageManifest.cmake @ONLY)
+install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/WritePackageManifest.cmake")
 
 # Configure CPack
 set(CPACK_PACKAGE_NAME "Tocco")
@@ -355,4 +716,3 @@ set(CPACK_NSIS_DELETE_ICONS_EXTRA
 set(CPACK_NSIS_MODIFY_PATH OFF)
 
 include(CPack)
-

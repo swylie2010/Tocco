@@ -1,71 +1,72 @@
-# MusiqueBox packaging script (Phase 6 polish, P6.6 / Milestone F12).
-#
-# Builds a Release binary and packages it with CPack into portable ZIP
-# and NSIS installer installers.
-
-$ErrorActionPreference = "Stop"
-
-# Dynamically locate CMake path, falling back to PlatformIO's CMake if not in PATH
-$CMakePath = Get-Command cmake -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
-if (-not $CMakePath) {
-    $CMakePath = "C:\Users\user\.platformio\packages\tool-cmake\bin\cmake.exe"
+# Production packaging route. Invoke through the governed run door:
+# pwsh -File run.ps1 -TimeoutMinutes 90 pwsh -File package.ps1 [-SkipBuild]
+# Each run owns a fresh artifact directory; no previous package is overwritten.
+[CmdletBinding()]
+param([switch]$SkipBuild)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$repo = $PSScriptRoot
+Set-Location -LiteralPath $repo
+$cmakeCommand = Get-Command cmake -ErrorAction SilentlyContinue
+$cmake = if ($cmakeCommand) { $cmakeCommand.Source } else {
+    Join-Path $env:USERPROFILE '.platformio/packages/tool-cmake/bin/cmake.exe'
 }
-$CPackPath = Get-Command cpack -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
-if (-not $CPackPath) {
-    $CPackPath = Join-Path (Split-Path $CMakePath) "cpack.exe"
+$cpack = Join-Path (Split-Path $cmake) 'cpack.exe'
+if (!(Test-Path -LiteralPath $cmake) -or !(Test-Path -LiteralPath $cpack)) { throw 'CMake/CPack is unavailable.' }
+& $cmake -S $repo -B (Join-Path $repo 'build')
+if ($LASTEXITCODE -ne 0) { throw "Package configure failed ($LASTEXITCODE)." }
+if (!$SkipBuild) {
+    & $cmake --build (Join-Path $repo 'build') --config Release --target Tocco
+    if ($LASTEXITCODE -ne 0) { throw "Package build failed ($LASTEXITCODE)." }
 }
-
-function Get-MusiqueBoxVersion {
-    $versionLine = Select-String -Path "src/common/Version.h" -Pattern 'return "([^"]+)"'
-    return $versionLine.Matches[0].Groups[1].Value
+$stamp = (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
+$artifactRoot = Join-Path $repo "dist/package-$stamp"
+New-Item -ItemType Directory -Path $artifactRoot | Out-Null
+& $cpack --config (Join-Path $repo 'build/CPackConfig.cmake') -C Release -B $artifactRoot
+if ($LASTEXITCODE -ne 0) { throw "CPack failed ($LASTEXITCODE); partial output retained at $artifactRoot" }
+$zips = @(Get-ChildItem -LiteralPath $artifactRoot -Filter 'Tocco-*.zip' -File)
+if ($zips.Count -ne 1) { throw "Expected one newly generated ZIP, found $($zips.Count)." }
+# Keep executable/cwd ancestry outside the checkout: development fallbacks cannot find it.
+$extract = Join-Path ([IO.Path]::GetTempPath()) ('Tocco-F52-runtime-' + $stamp)
+Expand-Archive -LiteralPath $zips[0].FullName -DestinationPath $extract
+$manifests = @(Get-ChildItem -LiteralPath $extract -Filter 'package-manifest.json' -Recurse -File)
+if ($manifests.Count -ne 1) { throw 'Package must contain exactly one install manifest.' }
+$installed = $manifests[0].Directory.FullName
+$manifest = Get-Content -LiteralPath $manifests[0].FullName -Raw | ConvertFrom-Json
+if ($manifest.schema -ne 1 -or $manifest.application -ne 'Tocco') { throw 'Incompatible install manifest.' }
+$seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($row in $manifest.files) {
+    $relative = [string]$row.path
+    $file = [IO.Path]::GetFullPath((Join-Path $installed $relative))
+    if (!$file.StartsWith($installed + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or !$seen.Add($relative)) {
+        throw "Unsafe/duplicate manifest path: $relative"
+    }
+    if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Installed file missing: $relative" }
+    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $row.sha256) { throw "Installed hash mismatch: $relative" }
+    if ((Get-Item -LiteralPath $file).Length -ne $row.bytes) { throw "Installed length mismatch: $relative" }
 }
-
-Write-Host "Configuring and building Release via run.ps1 wrapper..."
-pwsh -File run.ps1 -Command "$CMakePath -B build"
-if ($LASTEXITCODE -ne 0) { Write-Error "CMake configuration failed!"; exit $LASTEXITCODE }
-
-pwsh -File run.ps1 -Command "$CMakePath --build build --config Release"
-if ($LASTEXITCODE -ne 0) { Write-Error "Release build failed!"; exit $LASTEXITCODE }
-
-$version = Get-MusiqueBoxVersion
-$distDir = "dist"
-if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Force -Path $distDir | Out-Null }
-
-Write-Host "Running CPack to generate ZIP and NSIS installer..."
-Set-Location build
-& $CPackPath -C Release
-$cpackExit = $LASTEXITCODE
-Set-Location ..
-
-if ($cpackExit -ne 0) {
-    Write-Error "CPack failed with exit code $cpackExit!"
-    exit $cpackExit
+$actual = @(Get-ChildItem -LiteralPath $installed -Recurse -File | Where-Object { $_.Name -ne 'package-manifest.json' })
+if ($actual.Count -ne $seen.Count) { throw 'Installed file inventory differs from the manifest.' }
+if (@($actual | Where-Object { $_.Name -like '*mock_*' -or $_.Name -eq 'Tocco_testing.exe' }).Count) { throw 'Testing content leaked into production package.' }
+foreach ($binary in @('Tocco.exe','verovio.dll')) {
+    if (!$seen.Contains($binary)) { throw "Required binary missing: $binary" }
+    if ((Get-FileHash -LiteralPath (Join-Path $installed $binary)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $repo "build/Release/$binary")).Hash) {
+        throw "Packaged binary differs from the Release build: $binary"
+    }
 }
-
-# Move generated artifacts to dist/ if CPack dropped them in build/ or repo root
-Get-ChildItem -Path "build" -Filter "Tocco-*.zip" | Move-Item -Destination $distDir -Force -ErrorAction SilentlyContinue
-Get-ChildItem -Path "build" -Filter "Tocco-*.exe" | Move-Item -Destination $distDir -Force -ErrorAction SilentlyContinue
-Get-ChildItem -Path "." -Filter "Tocco-*.zip" | Move-Item -Destination $distDir -Force -ErrorAction SilentlyContinue
-Get-ChildItem -Path "." -Filter "Tocco-*.exe" | Move-Item -Destination $distDir -Force -ErrorAction SilentlyContinue
-
-$zipPath = Get-ChildItem -Path $distDir -Filter "Tocco-*.zip" | Select-Object -First 1 -ExpandProperty FullName
-$nsisPath = Get-ChildItem -Path $distDir -Filter "Tocco-*.exe" | Select-Object -First 1 -ExpandProperty FullName
-
-# Unzip and inspect assertion that fails the packaging step if any mock_* file is inside
-Write-Host "Verifying zip package does not contain mock files..."
-$tempUnzipDir = "dist/temp_unzip"
-if (Test-Path $tempUnzipDir) { Remove-Item -Recurse -Force $tempUnzipDir }
-Expand-Archive -Path $zipPath -DestinationPath $tempUnzipDir
-$mockFiles = Get-ChildItem -Path $tempUnzipDir -Filter "*mock_*" -Recurse
-if ($mockFiles.Count -gt 0) {
-    Write-Error "Package validation failed: mock files were found inside the zip package! Found: $($mockFiles | Select-Object -ExpandProperty FullName)"
-    Remove-Item -Recurse -Force $tempUnzipDir
-    exit 1
+# Compare to source assets too: a self-consistent manifest cannot excuse an omission.
+foreach ($source in Get-ChildItem -LiteralPath (Join-Path $repo 'assets') -Recurse -File) {
+    if ($source.Extension -eq '.rc' -or $source.Name -like 'mock_*.json') { continue }
+    $relative = [IO.Path]::GetRelativePath($repo, $source.FullName).Replace('\','/')
+    if (!$seen.Contains($relative)) { throw "Source asset omitted: $relative" }
+    if ((Get-FileHash -LiteralPath $source.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path $installed $relative)).Hash) { throw "Source asset changed in package: $relative" }
 }
-Remove-Item -Recurse -Force $tempUnzipDir
-Write-Host "Package validation passed! No mock files inside."
-
-Write-Host "`nPackaging completed successfully!"
-if ($zipPath) { Write-Host "ZIP Artifact: $zipPath" }
-if ($nsisPath) { Write-Host "NSIS Installer Artifact: $nsisPath" }
-
+$identity = [ordered]@{
+    artifact = $zips[0].FullName; sha256 = (Get-FileHash -LiteralPath $zips[0].FullName).Hash.ToLowerInvariant()
+    installed = $installed; manifest_sha256 = (Get-FileHash -LiteralPath $manifests[0].FullName).Hash.ToLowerInvariant()
+    executable_sha256 = (Get-FileHash -LiteralPath (Join-Path $installed 'Tocco.exe')).Hash.ToLowerInvariant()
+    verified_files = $seen.Count; status = 'verified'; build_skipped = [bool]$SkipBuild
+}
+$identity | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $artifactRoot 'identity.json') -Encoding utf8
+Write-Host "PACKAGE VERIFIED: $($seen.Count) files; $($zips[0].FullName)"
+Write-Host "CLEAN RUNTIME: $installed"

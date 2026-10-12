@@ -5,8 +5,11 @@
 #include <shadow/ShadowState.h>
 #include <cmath>
 
+#include "TestFixtures.h"
+
 TEST_CASE("Routing and Busses - Submix Busses, Aux Sends, VCA Groups", "[routing][bus][vca]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
 
     juce::AudioBuffer<float> inputBuffer(2, 512);
@@ -48,7 +51,9 @@ TEST_CASE("Routing and Busses - Submix Busses, Aux Sends, VCA Groups", "[routing
 
         float masterPeak = engine.getMasterOutputPeak();
         float masterDb = juce::Decibels::gainToDecibels(masterPeak);
-        REQUIRE_THAT(masterDb, Catch::Matchers::WithinAbs(0.0, 0.5));
+        // Unity routing: the -6 dBFS input arrives at the master at -6 dBFS. This read
+        // 0 dB until 2026-09-28 only because the engine's master started at a hidden +6 dB.
+        REQUIRE_THAT(masterDb, Catch::Matchers::WithinAbs(-6.02, 0.5));
 
         // Test undoing output routing returns track to Master output
         routeCmd.undo(project);

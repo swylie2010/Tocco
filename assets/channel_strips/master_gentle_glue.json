@@ -1,0 +1,21 @@
+{
+  "name": "Master — gentle glue",
+  "faderDb": 0.0,
+  "pan": 0.0,
+  "inserts": [
+    {
+      "type": "Compressor",
+      "compThresholdDb": -8.0,
+      "compRatio": 1.5,
+      "compAttackMs": 30.0,
+      "compReleaseMs": 250.0,
+      "isBypassed": false
+    },
+    {
+      "type": "Limiter",
+      "limiterCeiling": -0.3,
+      "limiterRelease": 100.0,
+      "isBypassed": false
+    }
+  ]
+}

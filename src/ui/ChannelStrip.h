@@ -31,6 +31,8 @@ public:
     StripWidthMode stripWidthMode() const { return mWidthMode; }
     const std::string& trackId() const { return mTrackId; }
     void setAvailableBuses(const std::vector<std::pair<std::string, std::string>>& buses);
+    void setVolumeQuietly(float db);
+    void setPanQuietly(float pan);
 
     std::function<void(float)> onVolumeChanged; // dB
     std::function<void(float)> onVolumeDragStarted;
@@ -47,12 +49,15 @@ public:
     std::function<void(const std::string&, float)> onSendLevelChanged;   // (targetBusId, dB)
     std::function<void(const std::string&, float)> onSendLevelDragStarted;
     std::function<void(const std::string&, float)> onSendLevelDragEnded;
+    std::function<void(TrackAutomationMode)> onAutomationModeChanged;
+    std::function<void(const std::string& presetNameOrPath)> onApplyChannelStripPreset;
 
     static constexpr float kMeterDecayRate = 0.85f;
     static constexpr int kPeakHoldTimeMs = 1500;
 
     void updateMeter(float rawPeak, int64_t nowMs);
     void clearClip();
+    void setAutomationModeQuietly(TrackAutomationMode mode, bool isRecording = false);
     float levelDbForTest() const { return mCurrentLevelDb; }
     float peakHoldDbForTest() const { return mPeakHoldDb; }
     bool isClipLatchedForTest() const { return mClipLatched; }
@@ -61,6 +66,7 @@ public:
     juce::Slider& panForTest()   { return mPan; }
     juce::TextButton& muteForTest() { return mMute; }
     juce::TextButton& soloForTest() { return mSolo; }
+    juce::TextButton& automationModeBtnForTest() { return mAutomationModeBtn; }
     juce::TextButton& instrumentChipForTest() { return mInstrumentChip; }
     juce::ComboBox& outputSelectorForTest() { return mOutputSelector; }
     juce::Slider& sendRotaryForTest() { return mSendRotary; }
@@ -88,6 +94,7 @@ private:
     std::vector<std::pair<std::string, std::string>> mAvailableBuses;
     std::string mOutputTrackId;
     std::string mActiveSendBusId;
+    std::string mActiveChannelStripPreset;
 
     float mCurrentLevelDb{-100.0f};
     float mPeakHoldDb{-100.0f};
@@ -99,11 +106,13 @@ private:
     juce::Slider mPan;             // horizontal, -1..1
     juce::TextButton mMute{"M"};
     juce::TextButton mSolo{"S"};
+    juce::TextButton mAutomationModeBtn{"Read"};
+    TrackAutomationMode mAutomationMode{TrackAutomationMode::Read};
+    bool mIsRecordingGesture{false};
     juce::TextButton mInstrumentChip;
     juce::ComboBox mOutputSelector;
     juce::Slider mSendRotary;
     juce::ComboBox mSendTargetSelector;
-    juce::Label mNameLabel;
     std::unique_ptr<juce::TextEditor> mNameEditor;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChannelStrip)

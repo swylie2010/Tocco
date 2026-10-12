@@ -1,0 +1,89 @@
+//+ Name: Piccolo (Sustained)
+//+ Category: Wind
+// Tocco F64: imported by tools/f64_content/import_vsco.py on 2026-10-11.
+// Source: VSCO 2 Community Edition, PiccoloSus.sfz, commit 6dd651d55dde
+//   https://github.com/sgossner/VSCO-2-CE -- licence CC0 1.0 (Versilian Studios / Sam Gossner)
+// Changes: samples converted WAV -> FLAC losslessly; default_path folded into each
+//   sample= path so the instrument names only files inside assets/sounds/piccolo/.
+
+<control>
+
+
+
+
+<global>
+
+
+
+
+ampeg_attack=0.005
+
+
+ampeg_release=0.5
+
+
+ampeg_dynamic=1
+
+
+
+
+volume=0
+
+
+
+
+<group> //Begin Group for entire instrument
+
+
+
+
+<region>
+sample=samples/Sus/piccolo_C5_sustain1.flac
+lokey=70
+hikey=75
+pitch_keycenter=72
+lovel=0
+hivel=127
+volume=10
+
+
+<region>
+sample=samples/Sus/piccolo_C6_sustain1.flac
+lokey=82
+hikey=87
+pitch_keycenter=84
+lovel=0
+hivel=127
+volume=10
+
+
+<region>
+sample=samples/Sus/piccolo_G4_sustain1.flac
+lokey=67
+hikey=69
+pitch_keycenter=67
+lovel=0
+hivel=127
+volume=10
+
+
+<region>
+sample=samples/Sus/piccolo_G5_sustain1.flac
+lokey=76
+hikey=81
+pitch_keycenter=79
+lovel=0
+hivel=127
+volume=10
+
+
+<region>
+sample=samples/Sus/piccolo_G6_sustain1.flac
+lokey=88
+hikey=91
+pitch_keycenter=91
+lovel=0
+hivel=127
+volume=10
+
+

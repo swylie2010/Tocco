@@ -44,20 +44,96 @@ public:
             mSliders.push_back(std::move(slider));
             mLabels.push_back(std::move(label));
         }
-        setSize(std::max(300, static_cast<int>(metadata.size()) * 90), 160);
+
+        if (mType == EffectType::Compressor) {
+            mSidechainLabel = std::make_unique<juce::Label>("", "Sidechain");
+            mSidechainLabel->setFont(juce::Font(12.0f));
+            mSidechainLabel->setJustificationType(juce::Justification::centred);
+            addAndMakeVisible(*mSidechainLabel);
+
+            mSidechainCombo = std::make_unique<juce::ComboBox>();
+            mSidechainCombo->addItem("None (Self)", 1);
+            int idx = 2;
+            std::vector<std::string> targetTrackIds;
+            for (const auto& tr : mProject.tracks) {
+                if (tr.id != mTrackId) {
+                    mSidechainCombo->addItem(tr.name.empty() ? tr.id : tr.name, idx);
+                    targetTrackIds.push_back(tr.id);
+                    idx++;
+                }
+            }
+
+            std::string currentSc;
+            if (mTrackId == "master") {
+                for (const auto& fx : mProject.masterInserts) {
+                    if (fx.id == mInsertId) { currentSc = fx.sidechainTrackId; break; }
+                }
+            } else {
+                for (const auto& tr : mProject.tracks) {
+                    if (tr.id == mTrackId) {
+                        for (const auto& fx : tr.inserts) {
+                            if (fx.id == mInsertId) { currentSc = fx.sidechainTrackId; break; }
+                        }
+                    }
+                }
+            }
+
+            int selectedId = 1;
+            for (size_t i = 0; i < targetTrackIds.size(); ++i) {
+                if (targetTrackIds[i] == currentSc) {
+                    selectedId = static_cast<int>(i + 2);
+                    break;
+                }
+            }
+            mSidechainCombo->setSelectedId(selectedId, juce::dontSendNotification);
+
+            mSidechainCombo->onChange = [this, targetTrackIds] {
+                int sel = mSidechainCombo->getSelectedId();
+                std::string newSc = (sel <= 1) ? "" : targetTrackIds[sel - 2];
+                int insertIndex = 0;
+                if (mTrackId == "master") {
+                    for (size_t i = 0; i < mProject.masterInserts.size(); ++i) {
+                        if (mProject.masterInserts[i].id == mInsertId) { insertIndex = static_cast<int>(i); break; }
+                    }
+                } else {
+                    for (const auto& tr : mProject.tracks) {
+                        if (tr.id == mTrackId) {
+                            for (size_t i = 0; i < tr.inserts.size(); ++i) {
+                                if (tr.inserts[i].id == mInsertId) { insertIndex = static_cast<int>(i); break; }
+                            }
+                        }
+                    }
+                }
+                mUndoStack.executeCommand(std::make_unique<SetSidechainSourceCommand>(mEngine, mTrackId, insertIndex, newSc), mProject);
+                if (mOnParamsChanged) mOnParamsChanged();
+            };
+            addAndMakeVisible(*mSidechainCombo);
+        }
+
+        int colCount = static_cast<int>(metadata.size()) + (mSidechainCombo ? 1 : 0);
+        setSize(std::max(300, colCount * 90), 160);
     }
 
     void resized() override {
         auto area = getLocalBounds().reduced(10);
-        int count = static_cast<int>(mSliders.size());
+        int count = static_cast<int>(mSliders.size()) + (mSidechainCombo ? 1 : 0);
         if (count == 0) return;
 
         int sliderW = area.getWidth() / count;
-        for (int i = 0; i < count; ++i) {
+        for (size_t i = 0; i < mSliders.size(); ++i) {
             auto col = area.removeFromLeft(sliderW);
             auto labelArea = col.removeFromTop(20);
             mLabels[i]->setBounds(labelArea);
             mSliders[i]->setBounds(col);
+        }
+
+        if (mSidechainCombo && mSidechainLabel) {
+            auto col = area.removeFromLeft(sliderW);
+            auto labelArea = col.removeFromTop(20);
+            mSidechainLabel->setBounds(labelArea);
+            int comboH = 24;
+            int comboY = col.getY() + (col.getHeight() - comboH) / 2;
+            mSidechainCombo->setBounds(col.getX(), comboY, col.getWidth(), comboH);
         }
     }
 
@@ -72,6 +148,9 @@ private:
 
     std::vector<std::unique_ptr<juce::Slider>> mSliders;
     std::vector<std::unique_ptr<juce::Label>> mLabels;
+
+    std::unique_ptr<juce::ComboBox> mSidechainCombo;
+    std::unique_ptr<juce::Label> mSidechainLabel;
 };
 
 } // namespace MusiqueBox

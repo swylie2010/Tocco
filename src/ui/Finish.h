@@ -98,7 +98,7 @@ struct Finish {
     table. Order must match FinishId. */
 inline const std::array<Finish, 5>& allFinishes() {
     static const std::array<Finish, 5> finishes = { {
-        { "Steel",     juce::Colour(0xffF2F4F7), juce::Colour(0xffC6CCD3), juce::Colour(0xff8F98A2), juce::Colour(0xffCED4DB), juce::Colour(0xff6D757E), juce::Colour(0xff2E353D), juce::Colour(0xff4FE3C1), false },
+        { "Steel",     juce::Colour(0xffF2F4F7), juce::Colour(0xffC6CCD3), juce::Colour(0xff8F98A2), juce::Colour(0xffCED4DB), juce::Colour(0xff6D757E), juce::Colour(0xff292F36), juce::Colour(0xff4FE3C1), false }, // ink was 2E353D: 4.24:1 on stop c (F51 s1, 2026-09-17)
         { "Baby Blue", juce::Colour(0xffEEF7FE), juce::Colour(0xffC5DDF1), juce::Colour(0xff8DB3D6), juce::Colour(0xffCFE4F4), juce::Colour(0xff5F8BB0), juce::Colour(0xff1F3F58), juce::Colour(0xff6FC6FF), false },
         { "Rose Gold", juce::Colour(0xffFDF1EC), juce::Colour(0xffECCABD), juce::Colour(0xffCF9A88), juce::Colour(0xffF0D5CA), juce::Colour(0xffA86F5C), juce::Colour(0xff57301F), juce::Colour(0xffFFAB8A), false },
         { "Emerald",   juce::Colour(0xffEAFCF2), juce::Colour(0xffB9E7CD), juce::Colour(0xff7BC59A), juce::Colour(0xffC5EDD7), juce::Colour(0xff4F8F6C), juce::Colour(0xff173F2B), juce::Colour(0xff34E39A), false },

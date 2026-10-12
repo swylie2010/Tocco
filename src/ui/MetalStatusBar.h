@@ -46,12 +46,20 @@ public:
     };
 
     MetalStatusBar() {
-        setInterceptsMouseClicks(false, false);
+        setInterceptsMouseClicks(false, true);
     }
     void init() {
         if (mCpuMeter.getParentComponent() == nullptr) {
             addAndMakeVisible(mCpuMeter);
         }
+    }
+
+    void setJobTrayPanel(juce::Component* tray) {
+        mJobTrayPanel = tray;
+        if (mJobTrayPanel != nullptr && mJobTrayPanel->getParentComponent() != this) {
+            addAndMakeVisible(mJobTrayPanel);
+        }
+        resized();
     }
 
     /** Store the status line; call repaint on change. */
@@ -62,6 +70,8 @@ public:
             repaint();
         }
     }
+
+    juce::String getStatusText() const { return mText; }
 
     /** CPU load in 0..1; call repaint on change. */
     void setCpuLoad(double load) {
@@ -83,6 +93,7 @@ private:
     Severity mSeverity{ Severity::Warn };
     double mCpuLoad{ 0.0 };
     CpuMeterComponent mCpuMeter;
+    juce::Component* mJobTrayPanel{ nullptr };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MetalStatusBar)
 };

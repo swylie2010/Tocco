@@ -8,12 +8,14 @@ namespace MusiqueBox {
 KeyboardComponent::KeyboardComponent(juce::MidiKeyboardState& state)
     : mKeyboardState(state)
 {
+    setTitle("On-screen musical keyboard");
     auto logK = [](const std::string& msg) {
         writeGlobalAppLog("KeyboardComp", msg);
     };
     logK("Constructor entry");
     try {
         mHideButton.getProperties().set("metalStyle", "chip");
+        mHideButton.setTitle("Hide on-screen keyboard");
         mHideButton.onClick = [this] { if (onHide) onHide(); };
         addAndMakeVisible(mHideButton);
         logK("mHideButton done");
@@ -25,10 +27,12 @@ KeyboardComponent::KeyboardComponent(juce::MidiKeyboardState& state)
         logK("mMidiStatusLabel done");
 
         mOctaveDownButton.getProperties().set("metalStyle", "chip");
+        mOctaveDownButton.setTitle("Lower keyboard octave");
         mOctaveDownButton.onClick = [this] { if (onOctaveChanged) onOctaveChanged(mBaseOctave - 1); };
         addAndMakeVisible(mOctaveDownButton);
 
         mOctaveUpButton.getProperties().set("metalStyle", "chip");
+        mOctaveUpButton.setTitle("Raise keyboard octave");
         mOctaveUpButton.onClick = [this] { if (onOctaveChanged) onOctaveChanged(mBaseOctave + 1); };
         addAndMakeVisible(mOctaveUpButton);
 
@@ -39,6 +43,7 @@ KeyboardComponent::KeyboardComponent(juce::MidiKeyboardState& state)
         logK("Octave buttons & labels done");
 
         mQuarterToneButton.getProperties().set("metalStyle", "chip");
+        mQuarterToneButton.setTitle("Quarter-tone keyboard mode");
         mQuarterToneButton.setClickingTogglesState(true);
         mQuarterToneButton.onClick = [this] {
             mQuarterToneActive = mQuarterToneButton.getToggleState();
@@ -53,6 +58,7 @@ KeyboardComponent::KeyboardComponent(juce::MidiKeyboardState& state)
         mVelocitySlider.setScrollWheelEnabled(true);
         mVelocitySlider.setDoubleClickReturnValue(true, 0.8);
         mVelocitySlider.setTooltip("Keys velocity");
+        mVelocitySlider.setTitle("Keyboard note velocity");
         addAndMakeVisible(mVelocitySlider);
 
         mVelocityLabel.setFont(juce::Font(9.5f));
@@ -61,6 +67,7 @@ KeyboardComponent::KeyboardComponent(juce::MidiKeyboardState& state)
 
         // Sound Picker Combo
         mSoundPicker.setEditableText(false);
+        mSoundPicker.setTitle("Keyboard sound");
         mSoundPicker.onChange = [this] { if (onSoundChanged) onSoundChanged(mSoundPicker.getSelectedId()); };
         addAndMakeVisible(mSoundPicker);
 

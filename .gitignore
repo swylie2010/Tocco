@@ -31,7 +31,14 @@ catch2_summary.txt
 
 # Recording & live session outputs
 recorded_audio/
+# R22: a project owns its audio in <project>/audio/. A test that names no
+# project folder falls back to the working directory, which in a test run is
+# this repository -- same spill recorded_audio/ above is here for.
+/audio/
 .live/
+assets/**/recorded_audio/
+assets/**/.live/
+assets/**/*.tocco.autosave
 
 # Python & scratch
 **/__pycache__/
@@ -41,9 +48,19 @@ scratch/
 Design/*.zip
 *.patch
 
-# Sowily's loop library - user content, never committed
-Loops/
-Beats/
+# Sowily's root-level loop library - user content, never committed. Keep these
+# anchored: on Windows an unanchored `Loops/` also ignores `assets/loops/`, which
+# is where the redistributable starter shelf is deliberately versioned.
+/Loops/
+/Beats/
+
+# Third-party plugin installers (Dexed, Helm, Surge XT). These are other
+# people's GPLv3 programs. Tocco HOSTS plugins, it does not ship them: handing
+# out a GPL binary obliges us to offer its source too, and we have no business
+# claiming or redistributing them. Keep them on disk to test against, keep them
+# out of the repository. publish.ps1's $Forbidden list is the second gate.
+# Leading slash: this is the tools folder at the repo root, not any src dir.
+/Plugins/
 
 # Temporary generated test/synth assets
 .generated/
@@ -68,3 +85,40 @@ output.log
 tocco_*.tar.gz
 Free Software to test with/
 
+
+# run.ps1 writes one log per run; CONVENTIONS section 6 calls logs/ scratch.
+logs/
+# OS-owned run lease diagnostics; never source or proof.
+.run/
+
+# Runtime artifacts written by the app while it is being driven (R24 s5).
+.backups/
+*.tocco.autosave
+demo_4track_8bar.tocco
+
+# Test artefacts. The unit suite writes takes, cycle passes and rendered WAVs
+# into tests/temp; none of them is input to anything (R25 s2 carried item 5).
+# The four files already tracked there stay tracked -- deleting them is a
+# separate decision from not adding more.
+tests/temp/*.wav
+
+# F40c persistence sidecars emitted by project-save unit fixtures.
+/test_insert_chain_project.jobs.json
+/test_insert_chain_project.undo.json
+/tests/temp/test_*_project.jobs.json
+/tests/temp/test_*_project.undo.json
+
+# Sowily's own music, used to test against. His audio is never shipped, never a
+# fixture and never committed -- it is his, and it is 200 MB of it.
+Test songs/
+
+# F47 sourcing scratch. `tools/f47_sourcing/staging/` holds candidate audio
+# DOWNLOADED for audition -- 68 MB on 2026-09-11 and growing every sourcing run.
+# It is working material, not content: what ships is installed under assets/ by
+# the installer scripts, with a PROVENANCE.json entry and a licence read from the
+# work's own page. A `git add tools/f47_sourcing/` staged all 300+ files of it in
+# one go, which is why this line exists.
+tools/f47_sourcing/staging/
+
+# F64 batch-2 FreePats downloads, staged for listening before install (~1 GB)
+tools/f64_content/staging_batch2/

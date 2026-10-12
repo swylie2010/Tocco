@@ -2,42 +2,46 @@
  * PitchAnalyzer.cpp — YIN Monophonic Pitch Analysis & Note Segmentation Implementation
  */
 #include "PitchAnalyzer.h"
+#include <engine/PitchStretchConfig.h>
 #include <signalsmith-stretch.h>
 #include <common/AppLogger.h>
 #include <numeric>
+#include <engine/JobQueue.h>
+#include <stdexcept>
+#include <chrono>
 
 namespace MusiqueBox {
 
 juce::var PitchProfile::toVar() const {
-    auto obj = new juce::DynamicObject();
+    juce::DynamicObject::Ptr obj = new juce::DynamicObject();
     obj->setProperty("regionId", juce::String(regionId));
     obj->setProperty("takeId", juce::String(takeId));
     obj->setProperty("sampleRate", sampleRate);
 
     juce::Array<juce::var> framesArr;
     for (const auto& f : frames) {
-        auto fObj = new juce::DynamicObject();
+        juce::DynamicObject::Ptr fObj = new juce::DynamicObject();
         fObj->setProperty("timeSec", f.timeSec);
         fObj->setProperty("f0Hz", f.f0Hz);
         fObj->setProperty("confidence", f.confidence);
-        framesArr.add(juce::var(fObj));
+        framesArr.add(juce::var(fObj.get()));
     }
     obj->setProperty("frames", framesArr);
 
     juce::Array<juce::var> notesArr;
     for (const auto& n : noteEvents) {
-        auto nObj = new juce::DynamicObject();
+        juce::DynamicObject::Ptr nObj = new juce::DynamicObject();
         nObj->setProperty("startSec", n.startSec);
         nObj->setProperty("durationSec", n.durationSec);
         nObj->setProperty("medianF0Hz", n.medianF0Hz);
         nObj->setProperty("targetPitch", n.targetPitch);
         nObj->setProperty("targetF0Hz", n.targetF0Hz);
         nObj->setProperty("offsetCents", n.offsetCents);
-        notesArr.add(juce::var(nObj));
+        notesArr.add(juce::var(nObj.get()));
     }
     obj->setProperty("noteEvents", notesArr);
 
-    return juce::var(obj);
+    return juce::var(obj.get());
 }
 
 PitchProfile PitchProfile::fromVar(const juce::var& v) {
@@ -124,7 +128,11 @@ PitchProfile PitchAnalyzer::analyzeBuffer(const juce::AudioBuffer<float>& buffer
     std::vector<float> d(tauMax + 1, 0.0f);
     std::vector<float> dPrime(tauMax + 1, 0.0f);
 
+    const auto analysisDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
     for (int samplePos = 0; samplePos < totalSamples; samplePos += hopSize) {
+        if (std::chrono::steady_clock::now() >= analysisDeadline)
+            throw std::runtime_error("Pitch analysis exceeded 120 seconds; choose a shorter source clip.");
+        if (JobQueue::currentJobShouldStop()) throw std::runtime_error("Pitch analysis cancelled.");
         double frameTimeSec = static_cast<double>(samplePos) / sampleRate;
 
         // Step 1 & 2: Calculate difference function d(tau)
@@ -330,6 +338,7 @@ std::shared_ptr<juce::AudioBuffer<float>> PitchAnalyzer::tuneAudioBuffer(
     int totalSamples = sourceBuf.getNumSamples();
 
     std::vector<float> sampleSemitones(totalSamples, 0.0f);
+    std::vector<float> wet(totalSamples, 0.0f);
     float alpha = std::clamp(strengthPct / 100.0f, 0.0f, 1.0f);
 
     for (const auto& note : profile.noteEvents) {
@@ -341,6 +350,8 @@ std::shared_ptr<juce::AudioBuffer<float>> PitchAnalyzer::tuneAudioBuffer(
 
         for (int s = startSample; s < endSample; ++s) {
             sampleSemitones[s] = semitones;
+            const double edge = std::min(s - startSample, endSample - 1 - s);
+            wet[s] = static_cast<float>(std::clamp(edge / (sampleRate * 0.005), 0.0, 1.0));
         }
     }
 
@@ -360,7 +371,7 @@ std::shared_ptr<juce::AudioBuffer<float>> PitchAnalyzer::tuneAudioBuffer(
     // Process using fine 128-sample blocks to preserve 20ms transition smoothing
     const int blockSize = 128;
     signalsmith::stretch::SignalsmithStretch<float> stretcher;
-    stretcher.presetDefault(numChannels, static_cast<float>(sampleRate));
+    configurePitchStretch(stretcher, numChannels, sampleRate);
 
     int inputLatency = stretcher.inputLatency();
     int outputLatency = stretcher.outputLatency();
@@ -380,10 +391,14 @@ std::shared_ptr<juce::AudioBuffer<float>> PitchAnalyzer::tuneAudioBuffer(
     std::vector<const float*> inPtrs(numChannels);
     std::vector<float*> outPtrs(numChannels);
 
+    const auto renderDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(120);
     for (int samplePos = 0; samplePos < paddedInputLength; samplePos += blockSize) {
+        if (std::chrono::steady_clock::now() >= renderDeadline)
+            throw std::runtime_error("Pitch render exceeded 120 seconds; choose a shorter source clip.");
+        if (JobQueue::currentJobShouldStop()) throw std::runtime_error("Pitch rendering cancelled.");
         int curBlockSize = std::min(blockSize, paddedInputLength - samplePos);
 
-        int srcIndex = std::clamp(samplePos, 0, totalSamples - 1);
+        int srcIndex = std::clamp(samplePos - inputLatency, 0, totalSamples - 1);
         float semitones = sampleSemitones[srcIndex];
 
         stretcher.setTransposeSemitones(semitones);
@@ -403,7 +418,11 @@ std::shared_ptr<juce::AudioBuffer<float>> PitchAnalyzer::tuneAudioBuffer(
 
     auto outputBuf = std::make_shared<juce::AudioBuffer<float>>(numChannels, totalSamples);
     for (int c = 0; c < numChannels; ++c) {
-        outputBuf->copyFrom(c, 0, processedOutput, c, inputLatency, totalSamples);
+        outputBuf->copyFrom(c, 0, processedOutput, c, latencyOffset, totalSamples);
+        for (int s = 0; s < totalSamples; ++s) {
+            const float original = sourceBuf.getSample(c, s);
+            outputBuf->setSample(c, s, original + wet[s] * (outputBuf->getSample(c, s) - original));
+        }
     }
 
     return outputBuf;

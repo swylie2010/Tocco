@@ -5,14 +5,18 @@
 #include <engine/AudioEngine.h>
 #include <ui/MainComponent.h>
 
+#include "TestFixtures.h"
+
 using namespace MusiqueBox;
 
 TEST_CASE("R12 Sitting 3 - Crash-Grade Five Fixes", "[r12][s3]") {
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     UndoStack undoStack;
 
-    MainComponent mainComp(project, engine, undoStack);
+    auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+    MainComponent& mainComp = *mainCompOwner;
 
     SECTION("A22-6: AudioDeviceManager is non-null upon MainComponent creation") {
         REQUIRE_NOTHROW(mainComp.getDeviceManager());
@@ -48,6 +52,7 @@ TEST_CASE("R12 Sitting 3 - Crash-Grade Five Fixes", "[r12][s3]") {
         engine.syncProjectGlobalState(project);
         syncEngineTracks(project, engine);
         syncEngineMidiNotes(project, engine);
+        engine.prepareToPlay(44100.0, 512);
         engine.setPlaying(true);
 
         juce::AudioBuffer<float> inputBuffer(2, 512);
@@ -111,6 +116,7 @@ TEST_CASE("R12 Sitting 3 - Crash-Grade Five Fixes", "[r12][s3]") {
         project.tracks.push_back(track);
 
         syncEngineTracks(project, engine);
+        engine.prepareToPlay(44100.0, 256);
 
         juce::AudioBuffer<float> inputBuffer(2, 256);
         inputBuffer.clear();

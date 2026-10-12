@@ -10,14 +10,23 @@
  */
 #include <engine/MockPluginSupport.h>
 #include <atomic>
+#include <map>
+#include <mutex>
 
 namespace MusiqueBox::MockPlugins {
 namespace {
+
+class MockBombException final : public std::exception {
+public:
+    const char* what() const noexcept override { return "Mock Bomb Exploded!"; }
+};
 
     static std::atomic<int> gMockMultiBusSynthChannels{0};
     static std::atomic<int> gMockMultiBusEqChannels{0};
     static std::atomic<int> gMock64ChannelEffectChannels{0};
     static std::atomic<int> gMockMultiBusEqSamples{0};
+    static std::mutex gMockLatencyLock;
+    static std::map<std::string, int> gMockLatencies;
 
     // --- MOCK AUDIO PLUGIN INSTANCE FOR CI/TESTING ---
     class MockAudioPluginInstance : public juce::AudioPluginInstance {
@@ -60,14 +69,17 @@ namespace {
                 1000.0f
             );
             juce::AudioProcessor::addParameter(mCutoff);
+            mDelayBufferL.assign(65536, 0.0f);
+            mDelayBufferR.assign(65536, 0.0f);
+            setLatencySamples(getMockPluginLatency(pluginName.toStdString()));
         }
     
         ~MockAudioPluginInstance() override = default;
     
         void fillInPluginDescription(juce::PluginDescription& description) const override {
             description.name = pluginName;
-            description.fileOrIdentifier = pluginName + "_mock_identifier";
-            description.pluginFormatName = "VST3";
+            description.fileOrIdentifier = pluginName.contains("CLAP") ? (pluginName + ".clap") : (pluginName + "_mock_identifier");
+            description.pluginFormatName = pluginName.contains("CLAP") ? "CLAP" : "VST3";
             description.isInstrument = isInst;
             description.category = isInst ? "Synth" : "Effect";
             description.manufacturerName = "Mock DAW Corp";
@@ -78,6 +90,10 @@ namespace {
     
         void prepareToPlay(double sampleRate, int /*samplesPerBlock*/) override {
             sr = sampleRate;
+            setLatencySamples(getMockPluginLatency(pluginName.toStdString()));
+            mWritePos = 0;
+            std::fill(mDelayBufferL.begin(), mDelayBufferL.end(), 0.0f);
+            std::fill(mDelayBufferR.begin(), mDelayBufferR.end(), 0.0f);
         }
         void releaseResources() override {}
     
@@ -87,9 +103,13 @@ namespace {
             if (pluginName == "Mock Bomb") {
                 processCount++;
                 if (processCount > 1) {
-                    throw std::runtime_error("Mock Bomb Exploded!");
+                    // The fixture must not allocate while the real-time tripwire
+                    // is armed; otherwise it measures construction of its own
+                    // std::runtime_error rather than Tocco's crash handling.
+                    throw MockBombException{};
                 }
             }
+            int lat = getLatencySamples();
             if (isInst) {
                 buffer.clear();
                 for (const auto metadata : midiMessages) {
@@ -119,6 +139,24 @@ namespace {
                 float val = mCutoff->get();
                 float norm = mCutoff->convertTo0to1(val);
                 buffer.applyGain(0.5f + 0.5f * norm);
+            }
+
+            if (lat > 0) {
+                int numCh = buffer.getNumChannels();
+                int numSamples = buffer.getNumSamples();
+                float* left = buffer.getWritePointer(0);
+                float* right = numCh > 1 ? buffer.getWritePointer(1) : nullptr;
+                size_t sz = mDelayBufferL.size();
+                for (int i = 0; i < numSamples; ++i) {
+                    float inL = left[i];
+                    float inR = right ? right[i] : inL;
+                    size_t readPos = (mWritePos + sz - static_cast<size_t>(lat)) % sz;
+                    left[i] = mDelayBufferL[readPos];
+                    if (right) right[i] = mDelayBufferR[readPos];
+                    mDelayBufferL[mWritePos] = inL;
+                    mDelayBufferR[mWritePos] = inR;
+                    mWritePos = (mWritePos + 1) % sz;
+                }
             }
         }
     
@@ -157,6 +195,9 @@ namespace {
         float phase{0.0f};
         juce::AudioParameterFloat* mCutoff{nullptr};
         int processCount{0};
+        std::vector<float> mDelayBufferL;
+        std::vector<float> mDelayBufferR;
+        size_t mWritePos{0};
     };
 
 } // anonymous namespace
@@ -164,25 +205,24 @@ namespace {
 bool enabled() { return true; }
 
 void registerAll(juce::KnownPluginList& list) {
-    // A table rather than seven near-identical blocks: the originals differed
-    // only in name, instrument flag and category, so copy-paste was the only
-    // thing keeping them apart.
-    struct MockEntry { const char* name; bool isInstrument; const char* category; };
+    struct MockEntry { const char* name; bool isInstrument; const char* category; const char* format; };
     static constexpr MockEntry kMocks[] = {
-        { "Mock EQ", false, "Effect" },
-        { "Mock Synth", true, "Synth" },
-        { "Mock MultiBus Synth", true, "Synth" },
-        { "Mock MultiBus EQ", false, "Effect" },
-        { "Mock Bomb", false, "Effect" },
-        { "Mock 64-Channel Effect", false, "Effect" },
-        { "Mock Crash", false, "Effect" },
+        { "Mock EQ", false, "Effect", "VST3" },
+        { "Mock Synth", true, "Synth", "VST3" },
+        { "Mock MultiBus Synth", true, "Synth", "VST3" },
+        { "Mock MultiBus EQ", false, "Effect", "VST3" },
+        { "Mock Bomb", false, "Effect", "VST3" },
+        { "Mock 64-Channel Effect", false, "Effect", "VST3" },
+        { "Mock Crash", false, "Effect", "VST3" },
+        { "Mock CLAP Synth", true, "Synth", "CLAP" },
+        { "Mock CLAP Effect", false, "Effect", "CLAP" },
     };
 
     for (const auto& entry : kMocks) {
         juce::PluginDescription desc;
         desc.name = entry.name;
-        desc.fileOrIdentifier = juce::String(entry.name) + "_mock_identifier";
-        desc.pluginFormatName = "VST3";
+        desc.fileOrIdentifier = juce::String(entry.format) == "CLAP" ? (juce::String(entry.name) + ".clap") : (juce::String(entry.name) + "_mock_identifier");
+        desc.pluginFormatName = entry.format;
         desc.isInstrument = entry.isInstrument;
         desc.category = entry.category;
         desc.manufacturerName = "Mock DAW Corp";
@@ -191,7 +231,7 @@ void registerAll(juce::KnownPluginList& list) {
 }
 
 std::unique_ptr<juce::AudioPluginInstance> create(const juce::PluginDescription& desc) {
-    if (!desc.fileOrIdentifier.endsWith("_mock_identifier")) return nullptr;
+    if (!desc.fileOrIdentifier.endsWith("_mock_identifier") && !desc.fileOrIdentifier.endsWith(".clap")) return nullptr;
     const bool isMultiBus = desc.name.contains("MultiBus");
     return std::make_unique<MockAudioPluginInstance>(desc.isInstrument, desc.name, isMultiBus);
 }
@@ -216,6 +256,18 @@ int lastProcessSamples(std::string_view name) {
 
 void setLastProcessSamples(std::string_view name, int samples) {
     if (name == "Mock MultiBus EQ") gMockMultiBusEqSamples.store(samples);
+}
+
+int getMockPluginLatency(std::string_view name) {
+    std::lock_guard<std::mutex> lock(gMockLatencyLock);
+    auto it = gMockLatencies.find(std::string(name));
+    if (it != gMockLatencies.end()) return it->second;
+    return 0;
+}
+
+void setMockPluginLatency(std::string_view name, int latencySamples) {
+    std::lock_guard<std::mutex> lock(gMockLatencyLock);
+    gMockLatencies[std::string(name)] = latencySamples;
 }
 
 } // namespace MusiqueBox::MockPlugins

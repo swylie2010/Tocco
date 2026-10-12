@@ -1,0 +1,12 @@
+{
+  "service": "stem_separator",
+  "name": "Tocco Stem Separator",
+  "capabilities": ["separate_stems"],
+  "executable": "guest/stem_separator.py",
+  "implementation": "demucs_4_htdemucs_optional_local_runtime",
+  "model": "htdemucs",
+  "model_version": "Demucs 4 / htdemucs",
+  "protocol_version": "1.0",
+  "timeout_ms": 900000,
+  "license": "Demucs code MIT; model weights are not bundled and require separate rights verification"
+}

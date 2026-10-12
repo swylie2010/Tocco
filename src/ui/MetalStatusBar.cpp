@@ -55,6 +55,11 @@ void MetalStatusBar::resized() {
     auto meterArea = content.removeFromRight(110);
     meterArea.removeFromLeft(26); // skip "CPU" label
     mCpuMeter.setBounds(meterArea.withSizeKeepingCentre(meterArea.getWidth(), 5));
+
+    if (mJobTrayPanel != nullptr) {
+        auto trayArea = content.removeFromRight(100);
+        mJobTrayPanel->setBounds(trayArea);
+    }
 }
 
 } // namespace MusiqueBox

@@ -2,6 +2,39 @@
 
 namespace MusiqueBox {
 
+std::string insertDisplayName(const InsertEffect& fx) {
+    // The duck is checked first: it is a Compressor, and before this it read
+    // "Compressor" -- character for character what a compressor the user placed
+    // himself reads. The one surface that could confirm a duck exists could not
+    // tell it apart from anything else, and Sowily's answer to whether ducking
+    // worked was "I have no idea".
+    if (fx.isDuckCompressor) return "Compressor (Duck)";
+    if (fx.type == EffectType::EQ) return "EQ";
+    if (fx.type == EffectType::Compressor) return "Compressor";
+    if (fx.type == EffectType::Reverb) return "Reverb";
+    if (fx.type == EffectType::Delay) return "Delay";
+    if (fx.type == EffectType::Chorus) return "Chorus";
+    if (fx.type == EffectType::Limiter) return "Limiter";
+    if (fx.type == EffectType::AmpSim) return "Amp Sim";
+    if (fx.type == EffectType::Pedalboard) return "Pedalboard";
+    if (fx.type == EffectType::Gate) return "Noise Gate";
+    if (fx.type == EffectType::DeEsser) return "De-Esser";
+    if (fx.type == EffectType::Saturation) return "Saturation";
+    if (fx.type == EffectType::StereoWidth) return "Stereo Width";
+    if (fx.type == EffectType::PitchShift) return "Pitch Shift";
+    if (fx.type == EffectType::ModulationDelay) return "Modulation Delay";
+    if (fx.type == EffectType::VstPlugin) return fx.pluginName.empty() ? "VST3 Effect" : fx.pluginName;
+    return "Effect";
+}
+
+juce::String insertSlotTooltip(const InsertEffect& fx) {
+    if (!fx.isDuckCompressor) return {};
+    juce::String source = fx.sidechainTrackId.empty() ? "the duck source"
+                                                      : juce::String(fx.sidechainTrackId);
+    return "Created by the ducking control. It turns this track down while " + source
+         + " is playing. To remove it, set this track's ducking chip to 'Remove Ducking'.";
+}
+
 InsertSlotListComponent::InsertSlotListComponent() {
     mAddButton.onClick = [this] {
         if (onAddClicked) onAddClicked(&mAddButton);
@@ -17,14 +50,10 @@ void InsertSlotListComponent::setInserts(const std::vector<InsertEffect>& insert
         const auto& fx = mInserts[i];
         auto row = std::make_unique<SlotRow>();
 
-        std::string displayName;
-        if (fx.type == EffectType::EQ) displayName = "EQ";
-        else if (fx.type == EffectType::Compressor) displayName = "Compressor";
-        else if (fx.type == EffectType::Reverb) displayName = "Reverb";
-        else if (fx.type == EffectType::VstPlugin) displayName = fx.pluginName.empty() ? "VST3 Effect" : fx.pluginName;
-        else displayName = "Effect";
-
-        row->nameBtn.setButtonText(displayName);
+        // One place decides what a slot is called, and it is testable without
+        // building a component (see the header).
+        row->nameBtn.setButtonText(insertDisplayName(fx));
+        row->nameBtn.setTooltip(insertSlotTooltip(fx));
         auto it = fx.parameters.find("bypassed");
         bool isBypassed = (it != fx.parameters.end() && it->second > 0.5f);
         row->bypassBtn.setToggleState(isBypassed, juce::dontSendNotification);

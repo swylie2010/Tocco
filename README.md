@@ -1,8 +1,18 @@
 # Tocco
 
+Current development: [round-31 runway](docs/superpowers/specs/2026-10-05-virtual-parity/README.md), beginning with R31. [Inherited evidence and next owners](docs/superpowers/specs/2026-10-05-virtual-parity/r31-carryovers.md) distinguish accepted scope from pending qualification.
+
+October 5 listening clarification: Sowily chose the original as the passage he felt he could sing over then. This is a situational choice, not a judgment of alternative quality; saved Reject events and original evidence remain unchanged.
+
 Tocco is a highly optimized, real-time, AI-native C++ Digital Audio Workstation (DAW) framework built on JUCE 8. It features multitrack audio/MIDI playback, a C++ soft-synth engine, piano roll editing, live hardware recording, input latency calibration, and a Model Context Protocol (MCP) JSON-RPC bridge allowing Large Language Model (LLM) agents to observe and drive DAW state mutations.
 
 ---
+
+## Installed sound shelf
+
+Open **Loops** to search and audition the shipped starter loops or add your own folder. **Packs…** installs, validates or removes an optional loop pack. Drag a loop into a song to keep a project-owned copy. In a track's instrument menu, preview a patch before choosing **Use on track**. Preview level has reset and bypass controls and does not change the inserted mix.
+
+The production ZIP includes the manual and `package-manifest.json`. Build and verify a fresh artifact with `pwsh -File run.ps1 -TimeoutMinutes 90 pwsh -File package.ps1`. The script retains the extracted runtime and an `identity.json` with its hashes. See [the manual](MANUAL.md) for normal use and [loop pack format](docs/loop-pack-format.md) for optional pack authors.
 
 ## Key Features
 
@@ -97,7 +107,7 @@ Applies a state-altering command. The `command_name` specifies the mutation, and
 - **Tracks:** `add_track`, `delete_track`, `rename_track`, `arm_track`
 - **Transport:** `play`, `stop`, `seek` (`position_beats`), `set_tempo` (`bpm`), `set_time_signature` (`numerator`, `denominator`), `toggle_record`
 - **Mixing:** `set_volume` (`track_id`, `volume_db`), `set_pan` (`track_id`, `pan`), `toggle_mute` (`track_id`)
-- **Audio File I/O:** `import_audio_file` (`track_id`, `filePath`), `import_midi_file` (`track_id`, `filePath`), `render_to_file` (`filePath`, `start_beat`, `end_beat`)
+- **Audio File I/O:** `import_audio_file` (`track_id`, `filePath`), `import_midi_file` (`track_id`, `filePath`), `render_to_file` (`filePath`, `start_beat`, `end_beat`; runs as a background job -- returns `created_id`, the file exists when `get_job` says `done`)
 - **Midi Note Editing:** `add_midi_note`, `update_midi_note`, `delete_midi_notes`
 
 ---

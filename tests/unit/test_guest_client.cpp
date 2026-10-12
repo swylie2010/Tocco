@@ -19,21 +19,24 @@ inline bool joinWithTimeout(std::thread& targetThread, int timeoutMs = 5000) {
 }
 }
 
+#include "MessageDispatchProof.h"
+
 using namespace MusiqueBox;
 
-static void runMessageLoop() {
-    juce::Thread::sleep(20);
-    juce::MessageManager::getInstance()->callAsync([]() {
-        juce::MessageManager::getInstance()->stopDispatchLoop();
-    });
-    juce::MessageManager::getInstance()->runDispatchLoop();
-}
+/** Deliver queued callbacks without poisoning later cases with a permanent Quit.
+ * R29 documented that stopDispatchLoop cannot be reset. F52's bounded native
+ * pump now lets this proof and later GUI proofs run in the same shard. */
+static void runMessageLoop() { pumpProofMessages(50); }
 
 class MockGuestListener : public GuestServiceClientListener {
 public:
     int progressCount = 0;
     int finishedCount = 0;
     int failedCount = 0;
+    // R29: this listener did not override onJobCancelled at all, so the one
+    // callback the cancellation test exists to exercise was invisible to it.
+    int cancelledCount = 0;
+    std::string lastCancelledJobId;
     int statusChangedCount = 0;
     bool lastAlive = false;
     std::string lastJobId;
@@ -62,6 +65,12 @@ public:
         failedCount++;
         lastJobId = jobId;
         lastFailedReason = reason;
+    }
+    void onJobCancelled(const std::string& jobId) override {
+        std::cout << "[mock_listener] onJobCancelled " << jobId << std::endl;
+        cancelledCount++;
+        lastJobId = jobId;
+        lastCancelledJobId = jobId;
     }
     void onGuestStatusChanged(bool isAlive) override {
         std::cout << "[mock_listener] onGuestStatusChanged " << isAlive << std::endl;
@@ -181,7 +190,7 @@ TEST_CASE("GuestServiceClient Sandbox Path Safety Enforcement", "[guest_client]"
     }
 
     SECTION("Unsafe file path outside .generated sandbox is rejected") {
-        std::string unsafePath = "C:/Windows/System32/cmd.exe";
+        std::string unsafePath = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("cmd.exe").getFullPathName().toStdString();
         
         std::cout << "[test] Unsafe file check: notifyFinished unsafePath: " << unsafePath << std::endl;
         client.notifyFinished(jobId, unsafePath, "trk_1", 4.0, 4.0);
@@ -254,7 +263,7 @@ TEST_CASE("GuestServiceClient createSingingPayload serialization", "[guest_clien
     
     std::cout << "[CHECKPOINT 2]" << std::endl;
     GuestServiceClient client(project);
-    juce::File audioFile("C:/Users/user/AntiEverything/Tocco/.generated/job_test.wav");
+    juce::File audioFile = juce::File::getCurrentWorkingDirectory().getChildFile(".generated").getChildFile("job_test.wav");
     std::cout << "[CHECKPOINT 3]" << std::endl;
     juce::var payload = client.createSingingPayload(project, "trk_voc", "rgn_voc", 0.0, 8.0, audioFile, 44100);
     std::cout << "[CHECKPOINT 4]" << std::endl;
@@ -343,7 +352,7 @@ TEST_CASE("GuestServiceClient createSingingPayload serialization", "[guest_clien
         p2.tracks.push_back(t2);
 
         GuestServiceClient c2(p2);
-        juce::File audioFile2("C:/test.wav");
+        juce::File audioFile2 = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("test.wav");
         juce::var payload2 = c2.createSingingPayload(p2, "trk_voc", "rgn_voc", 4.0, 8.0, audioFile2, 44100);
         
         auto* obj2 = payload2.getDynamicObject();
@@ -358,6 +367,12 @@ TEST_CASE("GuestServiceClient createSingingPayload serialization", "[guest_clien
 }
 
 TEST_CASE("GuestServiceClient job cancellation", "[guest_client]") {
+    // R29: this case asserts on a callback that is delivered through the message
+    // thread, and it was the only job test that never initialised one -- so even
+    // once the client started announcing cancellations, nothing carried the
+    // announcement to a listener here. The sibling progress test has had this
+    // line all along.
+    juce::ScopedJuceInitialiser_GUI guiInit;
     ProjectState project;
     juce::File currentDir = juce::File::getCurrentWorkingDirectory();
     project.sandboxProjectRoot = currentDir.getFullPathName().toStdString();
@@ -368,7 +383,9 @@ TEST_CASE("GuestServiceClient job cancellation", "[guest_client]") {
 
     // Handshake
     client.handleIncomingLine("{\"jsonrpc\": \"2.0\", \"id\": 1, \"result\": {\"protocol_version\": \"1.1\", \"capabilities\": [\"sine_test\", \"singing_request\"], \"model_name\": \"test_stub\"}}");
-    runMessageLoop();
+    // No dispatch here -- see runMessageLoop's warning. Nothing is asserted
+    // between this point and the end, so everything queues and one dispatch at
+    // the end delivers the handshake's status change AND the cancellation.
 
     project.tracks.push_back(Track{"trk_1", "Synth Track", TrackType::Audio});
     std::string jobId = client.submitJob("trk_1", 0.0, 4.0, 60);
@@ -384,7 +401,18 @@ TEST_CASE("GuestServiceClient job cancellation", "[guest_client]") {
     client.handleIncomingLine("{\"jsonrpc\": \"2.0\", \"method\": \"job_result\", \"params\": {\"job_id\": \"" + jobId + "\", \"status\": \"cancelled\", \"audio_file\": \"\", \"reason\": \"cancelled by user\"}}");
     runMessageLoop();
 
-    // Verify it is treated as cancelled, not failed (failedCount should be 0, finishedCount should be 0)
+    // R29: THIS IS THE ASSERTION THAT WAS MISSING, AND ITS ABSENCE IS THE WHOLE
+    // STORY. The two checks below it are made of things that must NOT happen,
+    // and both of them are true when the guest's answer is thrown away without
+    // being read -- which is exactly what `handleGuestMessage` did to every
+    // cancellation, because `cancelJob` clears mActiveJobId before the answer
+    // arrives and the job_result branch dropped anything that was not active.
+    // This test was green through the entire life of that defect.
+    //
+    // A cancellation is not "no failure and no finish". It is a cancellation,
+    // and somebody has to be told.
+    REQUIRE(listener.cancelledCount == 1);
+    REQUIRE(listener.lastCancelledJobId == jobId);
     REQUIRE(listener.failedCount == 0);
     REQUIRE(listener.finishedCount == 0);
 }
@@ -412,7 +440,7 @@ TEST_CASE("GuestServiceClient createSingingPayload track isolation and lyric pro
     project.tracks.push_back(t2);
 
     GuestServiceClient client(project);
-    juce::File audioFile("C:/temp/job_test_track_iso.wav");
+    juce::File audioFile = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("job_test_track_iso.wav");
     juce::var payload = client.createSingingPayload(project, "trk_2", "rgn_2", 0.0, 4.0, audioFile, 44100);
 
     auto* obj = payload.getDynamicObject();

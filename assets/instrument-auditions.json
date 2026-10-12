@@ -1,0 +1,3331 @@
+{
+  "patches": [
+    {
+      "reference_notes": [
+        {
+          "note": 0,
+          "velocity": 0.25,
+          "rms": 0.010156896200553,
+          "peak": 0.033551286906004,
+          "release_rms": 6.060966317997116e-07
+        },
+        {
+          "note": 0,
+          "velocity": 0.55,
+          "rms": 0.013481519745862,
+          "peak": 0.044531706720591,
+          "release_rms": 0.0
+        },
+        {
+          "note": 0,
+          "velocity": 0.9,
+          "rms": 0.017359059616422,
+          "peak": 0.057342197746038,
+          "release_rms": 0.0
+        },
+        {
+          "note": 64,
+          "velocity": 0.25,
+          "rms": 0.038515250776306,
+          "peak": 0.141319558024406,
+          "release_rms": 2.715892414317593e-09
+        },
+        {
+          "note": 64,
+          "velocity": 0.55,
+          "rms": 0.051120246566181,
+          "peak": 0.187569573521614,
+          "release_rms": 3.497176355212807e-09
+        },
+        {
+          "note": 64,
+          "velocity": 0.9,
+          "rms": 0.065826073264044,
+          "peak": 0.24152797460556,
+          "release_rms": 0.0
+        },
+        {
+          "note": 127,
+          "velocity": 0.25,
+          "rms": 0.042843066352609,
+          "peak": 0.205758735537529,
+          "release_rms": 0.0
+        },
+        {
+          "note": 127,
+          "velocity": 0.55,
+          "rms": 0.056864433691891,
+          "peak": 0.273097932338715,
+          "release_rms": 0.0
+        },
+        {
+          "note": 127,
+          "velocity": 0.9,
+          "rms": 0.073222697910053,
+          "peak": 0.351660370826721,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.022959208150761,
+      "peak": 0.351660370826721,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "accordion",
+      "audition_trim_db": 3.077531405398053,
+      "applied_trim_db": 3.077531405398053,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -5.922468594601947,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:accordion",
+      "corrected_phrase_rms_dbfs": -29.7033304860112
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 29,
+          "velocity": 0.25,
+          "rms": 0.067943367180434,
+          "peak": 0.213467344641685,
+          "release_rms": 4.526487197694532e-10
+        },
+        {
+          "note": 29,
+          "velocity": 0.55,
+          "rms": 0.090187847025169,
+          "peak": 0.283329367637634,
+          "release_rms": 0.0
+        },
+        {
+          "note": 29,
+          "velocity": 0.9,
+          "rms": 0.116121395631859,
+          "peak": 0.36483508348465,
+          "release_rms": 0.0
+        },
+        {
+          "note": 59,
+          "velocity": 0.25,
+          "rms": 0.076056959826172,
+          "peak": 0.253821223974228,
+          "release_rms": 0.0
+        },
+        {
+          "note": 59,
+          "velocity": 0.55,
+          "rms": 0.100949495216611,
+          "peak": 0.336889982223511,
+          "release_rms": 0.0
+        },
+        {
+          "note": 59,
+          "velocity": 0.9,
+          "rms": 0.129989765414421,
+          "peak": 0.433803528547287,
+          "release_rms": 0.0
+        },
+        {
+          "note": 88,
+          "velocity": 0.25,
+          "rms": 0.027755946488648,
+          "peak": 0.202629685401917,
+          "release_rms": 0.0
+        },
+        {
+          "note": 88,
+          "velocity": 0.55,
+          "rms": 0.036839710869987,
+          "peak": 0.2689448595047,
+          "release_rms": 0.0
+        },
+        {
+          "note": 88,
+          "velocity": 0.9,
+          "rms": 0.04743743757278,
+          "peak": 0.346312552690506,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.041193927149646,
+      "peak": 0.433803528547287,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "acoustic_guitar",
+      "audition_trim_db": 1.254138395335382,
+      "applied_trim_db": 1.254138395335382,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -7.745861604664618,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:acoustic_guitar",
+      "corrected_phrase_rms_dbfs": -26.449197672251003
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 19,
+          "velocity": 0.25,
+          "rms": 0.045728551688363,
+          "peak": 0.272163957357407,
+          "release_rms": 2.896951745275941e-07
+        },
+        {
+          "note": 19,
+          "velocity": 0.55,
+          "rms": 0.06069486429114,
+          "peak": 0.361235767602921,
+          "release_rms": 0.0
+        },
+        {
+          "note": 19,
+          "velocity": 0.9,
+          "rms": 0.078154255168297,
+          "peak": 0.465152949094772,
+          "release_rms": 0.0
+        },
+        {
+          "note": 64,
+          "velocity": 0.25,
+          "rms": 0.077699571782871,
+          "peak": 0.27608135342598,
+          "release_rms": 0.0
+        },
+        {
+          "note": 64,
+          "velocity": 0.55,
+          "rms": 0.103128533520595,
+          "peak": 0.366435259580612,
+          "release_rms": 0.0
+        },
+        {
+          "note": 64,
+          "velocity": 0.9,
+          "rms": 0.132795650459934,
+          "peak": 0.471848160028458,
+          "release_rms": 0.0
+        },
+        {
+          "note": 108,
+          "velocity": 0.25,
+          "rms": 0.020332427675689,
+          "peak": 0.207157880067825,
+          "release_rms": 0.0
+        },
+        {
+          "note": 108,
+          "velocity": 0.55,
+          "rms": 0.026986676975063,
+          "peak": 0.274955004453659,
+          "release_rms": 0.0
+        },
+        {
+          "note": 108,
+          "velocity": 0.9,
+          "rms": 0.03474996868352,
+          "peak": 0.354051649570465,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.035149236987084,
+      "peak": 0.471848160028458,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "acoustic_piano",
+      "audition_trim_db": 0.523954682862843,
+      "applied_trim_db": 0.523954682862843,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.476045317137157,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:acoustic_piano",
+      "corrected_phrase_rms_dbfs": -28.557727279605334
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 21,
+          "velocity": 0.25,
+          "rms": 0.089248664146951,
+          "peak": 0.235193356871605,
+          "release_rms": 9.505622493102839e-09
+        },
+        {
+          "note": 21,
+          "velocity": 0.55,
+          "rms": 0.118458470795598,
+          "peak": 0.3121657371521,
+          "release_rms": 0.0
+        },
+        {
+          "note": 21,
+          "velocity": 0.9,
+          "rms": 0.152534086269772,
+          "peak": 0.401966869831085,
+          "release_rms": 0.0
+        },
+        {
+          "note": 62,
+          "velocity": 0.25,
+          "rms": 0.08514070204256,
+          "peak": 0.247193023562431,
+          "release_rms": 8.600325149264806e-09
+        },
+        {
+          "note": 62,
+          "velocity": 0.55,
+          "rms": 0.113005279189688,
+          "peak": 0.328092575073242,
+          "release_rms": 1.107439179150722e-08
+        },
+        {
+          "note": 62,
+          "velocity": 0.9,
+          "rms": 0.145513652139685,
+          "peak": 0.4224753677845,
+          "release_rms": 0.0
+        },
+        {
+          "note": 103,
+          "velocity": 0.25,
+          "rms": 0.045178990131389,
+          "peak": 0.212604850530624,
+          "release_rms": 0.0
+        },
+        {
+          "note": 103,
+          "velocity": 0.55,
+          "rms": 0.059964841747488,
+          "peak": 0.282184630632401,
+          "release_rms": 0.0
+        },
+        {
+          "note": 103,
+          "velocity": 0.9,
+          "rms": 0.077215004324039,
+          "peak": 0.363361030817032,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.050822153402438,
+      "peak": 0.4224753677845,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "bass",
+      "audition_trim_db": 1.483972145983895,
+      "applied_trim_db": 1.483972145983895,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -7.516027854016105,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:bass",
+      "corrected_phrase_rms_dbfs": -24.394966599200643
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 36,
+          "velocity": 0.25,
+          "rms": 0.107619014909052,
+          "peak": 0.236318081617355,
+          "release_rms": 2.715892414317593e-09
+        },
+        {
+          "note": 36,
+          "velocity": 0.55,
+          "rms": 0.14283978796579,
+          "peak": 0.313658505678177,
+          "release_rms": 0.0
+        },
+        {
+          "note": 36,
+          "velocity": 0.9,
+          "rms": 0.183930687107309,
+          "peak": 0.403889060020447,
+          "release_rms": 0.0
+        },
+        {
+          "note": 68,
+          "velocity": 0.25,
+          "rms": 0.095168560159435,
+          "peak": 0.254444986581802,
+          "release_rms": 5.884433883357697e-09
+        },
+        {
+          "note": 68,
+          "velocity": 0.55,
+          "rms": 0.126315458749022,
+          "peak": 0.337717860937119,
+          "release_rms": 7.577216201901405e-09
+        },
+        {
+          "note": 68,
+          "velocity": 0.9,
+          "rms": 0.162652788341796,
+          "peak": 0.43486961722374,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.25,
+          "rms": 0.08554388141263,
+          "peak": 0.260190695524216,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.55,
+          "rms": 0.113540061108849,
+          "peak": 0.345344007015228,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.9,
+          "rms": 0.146202275552145,
+          "peak": 0.444689601659775,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.064812384909801,
+      "peak": 0.444689601659775,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "brass",
+      "audition_trim_db": 1.038860513993168,
+      "applied_trim_db": 1.038860513993168,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -7.961139486006832,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:brass",
+      "corrected_phrase_rms_dbfs": -22.727979435246606
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.015774909868023,
+          "peak": 0.047053836286068,
+          "release_rms": 0.002065575807572
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.022754035330181,
+          "peak": 0.067856580018997,
+          "release_rms": 0.002979500376492
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.030885611622602,
+          "peak": 0.092126451432705,
+          "release_rms": 0.004044179835491
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.015702277127382,
+          "peak": 0.046763822436333,
+          "release_rms": 0.0020393066915
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.022648197128573,
+          "peak": 0.06743835657835,
+          "release_rms": 0.002942161911996
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.030748647358461,
+          "peak": 0.091558642685413,
+          "release_rms": 0.003994468012093
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.015559150872108,
+          "peak": 0.046212386339903,
+          "release_rms": 0.002008590664934
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.022437932337954,
+          "peak": 0.066643118858337,
+          "release_rms": 0.002896599032018
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.030463178299476,
+          "peak": 0.090478971600533,
+          "release_rms": 0.003932608921735
+        }
+      ],
+      "rms": 0.019946207196031,
+      "peak": 0.092126451432705,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "bright_pad",
+      "audition_trim_db": 6.0,
+      "applied_trim_db": 6.0,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.0,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:bright_pad",
+      "corrected_phrase_rms_dbfs": -28.002793478675542
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.016067450760658,
+          "peak": 0.107225239276886,
+          "release_rms": 3.340336091822304e-06
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.02317095391583,
+          "peak": 0.154630064964294,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.031458375915662,
+          "peak": 0.209935739636421,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.016150873741446,
+          "peak": 0.134071990847588,
+          "release_rms": 3.340336091822304e-06
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.0232912586457,
+          "peak": 0.193345919251442,
+          "release_rms": 4.535054994499639e-06
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.031621708898468,
+          "peak": 0.262498825788498,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.016311220618006,
+          "peak": 0.134071961045265,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.023522496033374,
+          "peak": 0.193345859646797,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.031935651635663,
+          "peak": 0.262498766183853,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.011648000872135,
+      "peak": 0.262498825788498,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "chiptune_perc",
+      "audition_trim_db": 5.617452698853173,
+      "applied_trim_db": 5.617452698853173,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.382547301146827,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:chiptune_perc",
+      "corrected_phrase_rms_dbfs": -33.05751941141834
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.143469667250638,
+          "peak": 0.312665343284607,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.190425111661341,
+          "peak": 0.414992213249207,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.245202713417857,
+          "peak": 0.534373581409454,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.143707759869297,
+          "peak": 0.314197987318039,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.190744832129812,
+          "peak": 0.417026430368423,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.24561664176852,
+          "peak": 0.536992967128754,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.143731146457658,
+          "peak": 0.314608782529831,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.19077043143462,
+          "peak": 0.417571663856506,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.245649605304478,
+          "peak": 0.537695050239563,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.100247667914898,
+      "peak": 0.537695050239563,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "default_piano",
+      "audition_trim_db": -0.610720771813583,
+      "applied_trim_db": -0.610720771813583,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -9.610720771813583,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:default_piano",
+      "corrected_phrase_rms_dbfs": -20.589235205514655
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 36,
+          "velocity": 0.25,
+          "rms": 0.023378415728213,
+          "peak": 0.247471421957016,
+          "release_rms": 3.023693633719642e-07
+        },
+        {
+          "note": 36,
+          "velocity": 0.55,
+          "rms": 0.033247316824613,
+          "peak": 0.332525461912155,
+          "release_rms": 0.0
+        },
+        {
+          "note": 36,
+          "velocity": 0.9,
+          "rms": 0.042424765426298,
+          "peak": 0.426275789737701,
+          "release_rms": 0.0
+        },
+        {
+          "note": 45,
+          "velocity": 0.25,
+          "rms": 0.035478223251589,
+          "peak": 0.171743541955948,
+          "release_rms": 3.349600708125614e-08
+        },
+        {
+          "note": 45,
+          "velocity": 0.55,
+          "rms": 0.047089291501321,
+          "peak": 0.227950528264046,
+          "release_rms": 4.313184477671925e-08
+        },
+        {
+          "note": 45,
+          "velocity": 0.9,
+          "rms": 0.060635528089546,
+          "peak": 0.293525338172913,
+          "release_rms": 0.0
+        },
+        {
+          "note": 59,
+          "velocity": 0.25,
+          "rms": 0.013459589144911,
+          "peak": 0.104111701250076,
+          "release_rms": 0.0
+        },
+        {
+          "note": 59,
+          "velocity": 0.55,
+          "rms": 0.017864545659626,
+          "peak": 0.138184621930122,
+          "release_rms": 0.0
+        },
+        {
+          "note": 59,
+          "velocity": 0.9,
+          "rms": 0.023003662297778,
+          "peak": 0.177936360239983,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.017092982406522,
+      "peak": 0.426275789737701,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "drum_kit",
+      "audition_trim_db": 1.406186646700677,
+      "applied_trim_db": 1.406186646700677,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -7.593813353299323,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:drum_kit",
+      "corrected_phrase_rms_dbfs": -33.93745644096665
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 26,
+          "velocity": 0.25,
+          "rms": 0.071119489813432,
+          "peak": 0.292196571826935,
+          "release_rms": 6.281685545658485e-07
+        },
+        {
+          "note": 26,
+          "velocity": 0.55,
+          "rms": 0.094396223306993,
+          "peak": 0.387824565172195,
+          "release_rms": 0.0
+        },
+        {
+          "note": 26,
+          "velocity": 0.9,
+          "rms": 0.121549678127467,
+          "peak": 0.499390572309494,
+          "release_rms": 0.0
+        },
+        {
+          "note": 36,
+          "velocity": 0.25,
+          "rms": 0.069057237571933,
+          "peak": 0.261997580528259,
+          "release_rms": 1.601846062160685e-07
+        },
+        {
+          "note": 36,
+          "velocity": 0.55,
+          "rms": 0.091659608457947,
+          "peak": 0.347742259502411,
+          "release_rms": 2.062651311886709e-07
+        },
+        {
+          "note": 36,
+          "velocity": 0.9,
+          "rms": 0.118027444911457,
+          "peak": 0.447777718305588,
+          "release_rms": 0.0
+        },
+        {
+          "note": 45,
+          "velocity": 0.25,
+          "rms": 0.072005379679334,
+          "peak": 0.276795864105225,
+          "release_rms": 0.0
+        },
+        {
+          "note": 45,
+          "velocity": 0.55,
+          "rms": 0.095570777020335,
+          "peak": 0.367383569478989,
+          "release_rms": 0.0
+        },
+        {
+          "note": 45,
+          "velocity": 0.9,
+          "rms": 0.12306374454854,
+          "peak": 0.473069310188293,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.04775701531725,
+      "peak": 0.499390572309494,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "electric_bass",
+      "audition_trim_db": 0.031193213766764,
+      "applied_trim_db": 0.031193213766764,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.968806786233236,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:electric_bass",
+      "corrected_phrase_rms_dbfs": -26.388063251174305
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 35,
+          "velocity": 0.25,
+          "rms": 0.083242890995449,
+          "peak": 0.213592082262039,
+          "release_rms": 4.526487197694532e-10
+        },
+        {
+          "note": 35,
+          "velocity": 0.55,
+          "rms": 0.110486389329749,
+          "peak": 0.28349494934082,
+          "release_rms": 0.0
+        },
+        {
+          "note": 35,
+          "velocity": 0.9,
+          "rms": 0.142269673946893,
+          "peak": 0.365048259496689,
+          "release_rms": 0.0
+        },
+        {
+          "note": 61,
+          "velocity": 0.25,
+          "rms": 0.047223843783697,
+          "peak": 0.255898177623749,
+          "release_rms": 0.0
+        },
+        {
+          "note": 61,
+          "velocity": 0.55,
+          "rms": 0.062680286786861,
+          "peak": 0.339646697044373,
+          "release_rms": 0.0
+        },
+        {
+          "note": 61,
+          "velocity": 0.9,
+          "rms": 0.080711604929913,
+          "peak": 0.437353253364563,
+          "release_rms": 0.0
+        },
+        {
+          "note": 86,
+          "velocity": 0.25,
+          "rms": 0.0664271072764,
+          "peak": 0.278571605682373,
+          "release_rms": 0.0
+        },
+        {
+          "note": 86,
+          "velocity": 0.55,
+          "rms": 0.088166888107273,
+          "peak": 0.36974048614502,
+          "release_rms": 0.0
+        },
+        {
+          "note": 86,
+          "velocity": 0.9,
+          "rms": 0.113529969523895,
+          "peak": 0.476104199886322,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.046334749998705,
+      "peak": 0.476104199886322,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "electric_guitar",
+      "audition_trim_db": 0.445959748816477,
+      "applied_trim_db": 0.445959748816477,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.554040251183523,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:electric_guitar",
+      "corrected_phrase_rms_dbfs": -26.235903769035293
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 26,
+          "velocity": 0.25,
+          "rms": 0.085073447999171,
+          "peak": 0.25867772102356,
+          "release_rms": 0.0
+        },
+        {
+          "note": 26,
+          "velocity": 0.55,
+          "rms": 0.112922615746105,
+          "peak": 0.343335866928101,
+          "release_rms": 0.0
+        },
+        {
+          "note": 26,
+          "velocity": 0.9,
+          "rms": 0.14539826202797,
+          "peak": 0.442103713750839,
+          "release_rms": 0.0
+        },
+        {
+          "note": 65,
+          "velocity": 0.25,
+          "rms": 0.065029922965581,
+          "peak": 0.285469532012939,
+          "release_rms": 0.0
+        },
+        {
+          "note": 65,
+          "velocity": 0.55,
+          "rms": 0.086316363985968,
+          "peak": 0.378895908594131,
+          "release_rms": 0.0
+        },
+        {
+          "note": 65,
+          "velocity": 0.9,
+          "rms": 0.111147102561285,
+          "peak": 0.487893372774124,
+          "release_rms": 0.0
+        },
+        {
+          "note": 103,
+          "velocity": 0.25,
+          "rms": 0.073713170945896,
+          "peak": 0.273909330368042,
+          "release_rms": 0.0
+        },
+        {
+          "note": 103,
+          "velocity": 0.55,
+          "rms": 0.097837481802959,
+          "peak": 0.363552391529083,
+          "release_rms": 0.0
+        },
+        {
+          "note": 103,
+          "velocity": 0.9,
+          "rms": 0.125982515139412,
+          "peak": 0.468135923147202,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.050978431882797,
+      "peak": 0.487893372774124,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "electric_piano",
+      "audition_trim_db": 0.233501620422258,
+      "applied_trim_db": 0.233501620422258,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.766498379577742,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:electric_piano",
+      "corrected_phrase_rms_dbfs": -25.61876893428524
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.012295224454358,
+          "peak": 0.070309348404408,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.017731007076713,
+          "peak": 0.101393483579159,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.024072754283049,
+          "peak": 0.137658298015594,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.012267821081747,
+          "peak": 0.073240056633949,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.017691488559079,
+          "peak": 0.105619877576828,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.02401910132559,
+          "peak": 0.143396317958832,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.012180421360297,
+          "peak": 0.072078913450241,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.017565448919349,
+          "peak": 0.103945374488831,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.023847981856177,
+          "peak": 0.141122922301292,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.008819019109394,
+      "peak": 0.143396317958832,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "fast_pluck_saw",
+      "audition_trim_db": 6.0,
+      "applied_trim_db": 6.0,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.0,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:fast_pluck_saw",
+      "corrected_phrase_rms_dbfs": -35.09159432699447
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 57,
+          "velocity": 0.25,
+          "rms": 0.095671065912262,
+          "peak": 0.206741735339165,
+          "release_rms": 0.0
+        },
+        {
+          "note": 57,
+          "velocity": 0.55,
+          "rms": 0.126984167662284,
+          "peak": 0.274402678012848,
+          "release_rms": 0.0
+        },
+        {
+          "note": 57,
+          "velocity": 0.9,
+          "rms": 0.16351055527718,
+          "peak": 0.353340417146683,
+          "release_rms": 0.0
+        },
+        {
+          "note": 67,
+          "velocity": 0.25,
+          "rms": 0.0775670414463,
+          "peak": 0.196592137217522,
+          "release_rms": 0.0
+        },
+        {
+          "note": 67,
+          "velocity": 0.55,
+          "rms": 0.102953881104151,
+          "peak": 0.260931372642517,
+          "release_rms": 0.0
+        },
+        {
+          "note": 67,
+          "velocity": 0.9,
+          "rms": 0.132570755627929,
+          "peak": 0.335993885993958,
+          "release_rms": 0.0
+        },
+        {
+          "note": 74,
+          "velocity": 0.25,
+          "rms": 0.079833983583412,
+          "peak": 0.246350198984146,
+          "release_rms": 0.0
+        },
+        {
+          "note": 74,
+          "velocity": 0.55,
+          "rms": 0.105961469508104,
+          "peak": 0.326973885297775,
+          "release_rms": 0.0
+        },
+        {
+          "note": 74,
+          "velocity": 0.9,
+          "rms": 0.136443540770402,
+          "peak": 0.421034902334213,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.056099257916652,
+      "peak": 0.421034902334213,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "hang",
+      "audition_trim_db": 1.513638023292872,
+      "applied_trim_db": 1.513638023292872,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -7.486361976707128,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:hang",
+      "corrected_phrase_rms_dbfs": -23.507219648138168
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 28,
+          "velocity": 0.25,
+          "rms": 0.066125285579938,
+          "peak": 0.203625053167343,
+          "release_rms": 4.526487197694532e-10
+        },
+        {
+          "note": 28,
+          "velocity": 0.55,
+          "rms": 0.087767817842857,
+          "peak": 0.270265996456146,
+          "release_rms": 0.0
+        },
+        {
+          "note": 28,
+          "velocity": 0.9,
+          "rms": 0.113014128407488,
+          "peak": 0.34801372885704,
+          "release_rms": 0.0
+        },
+        {
+          "note": 65,
+          "velocity": 0.25,
+          "rms": 0.087169356883217,
+          "peak": 0.26266485452652,
+          "release_rms": 4.526487197694532e-10
+        },
+        {
+          "note": 65,
+          "velocity": 0.55,
+          "rms": 0.115701631031448,
+          "peak": 0.348627924919128,
+          "release_rms": 5.828627258688012e-10
+        },
+        {
+          "note": 65,
+          "velocity": 0.9,
+          "rms": 0.148985666950525,
+          "peak": 0.448918163776398,
+          "release_rms": 0.0
+        },
+        {
+          "note": 102,
+          "velocity": 0.25,
+          "rms": 0.032551348771783,
+          "peak": 0.282046049833298,
+          "release_rms": 0.0
+        },
+        {
+          "note": 102,
+          "velocity": 0.55,
+          "rms": 0.04320451760867,
+          "peak": 0.374352067708969,
+          "release_rms": 0.0
+        },
+        {
+          "note": 102,
+          "velocity": 0.9,
+          "rms": 0.055633216447313,
+          "peak": 0.482042372226715,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.044462456755042,
+      "peak": 0.482042372226715,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "harp",
+      "audition_trim_db": 0.338295699312542,
+      "applied_trim_db": 0.338295699312542,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.661704300687457,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:harp",
+      "corrected_phrase_rms_dbfs": -26.7018351848538
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.023835616875486,
+          "peak": 0.11781095713377,
+          "release_rms": 3.340336091822304e-06
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.034373466711736,
+          "peak": 0.16989578306675,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.046667626850351,
+          "peak": 0.230661451816559,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.023957840878474,
+          "peak": 0.141548752784729,
+          "release_rms": 3.340336091822304e-06
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.034549726595138,
+          "peak": 0.204128175973892,
+          "release_rms": 4.535054994499639e-06
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.046906928304276,
+          "peak": 0.2771375477314,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.024197000662589,
+          "peak": 0.141548708081245,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.034894620396734,
+          "peak": 0.204128131270409,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.047375178277537,
+          "peak": 0.277137458324432,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.017279060138716,
+      "peak": 0.2771375477314,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "pluck_synth",
+      "audition_trim_db": 5.146092604683716,
+      "applied_trim_db": 5.146092604683716,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.853907395316284,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:pluck_synth",
+      "corrected_phrase_rms_dbfs": -30.10350507189188
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.030107793651085,
+          "peak": 0.074785083532333,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.04342026781681,
+          "peak": 0.107847958803177,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.058947888230897,
+          "peak": 0.146421313285828,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.029990950895165,
+          "peak": 0.074172578752041,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.043251400322816,
+          "peak": 0.106964655220509,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.058720879595498,
+          "peak": 0.145222082734108,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.029734787678425,
+          "peak": 0.073731437325478,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.042880691758737,
+          "peak": 0.106328502297401,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.05821758173823,
+          "peak": 0.144358396530151,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.022295098017845,
+      "peak": 0.146421313285828,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "saw_bass",
+      "audition_trim_db": 6.0,
+      "applied_trim_db": 6.0,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.0,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:saw_bass",
+      "corrected_phrase_rms_dbfs": -27.035812279684528
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.031352747146129,
+          "peak": 0.075192511081696,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.045218849086158,
+          "peak": 0.108435519039631,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.061385376020136,
+          "peak": 0.147219017148018,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.031216169665444,
+          "peak": 0.074715435504913,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.045020809533489,
+          "peak": 0.107747510075569,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.06112314314835,
+          "peak": 0.146284937858582,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.03094376184528,
+          "peak": 0.073761284351349,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.044624159755592,
+          "peak": 0.106371529400349,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.060584625924613,
+          "peak": 0.144416823983192,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.02711243255304,
+      "peak": 0.147219017148018,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "saw_brass",
+      "audition_trim_db": 6.0,
+      "applied_trim_db": 6.0,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.0,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:saw_brass",
+      "corrected_phrase_rms_dbfs": -25.33663030721124
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.036289405705776,
+          "peak": 0.075061373412609,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.052336670792432,
+          "peak": 0.10824640840292,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.071050833406307,
+          "peak": 0.146962270140648,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.036139640862462,
+          "peak": 0.074551075696945,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.052119913322944,
+          "peak": 0.10751049220562,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.070761342461391,
+          "peak": 0.145963162183762,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.035827763101039,
+          "peak": 0.073530487716198,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.051667403354934,
+          "peak": 0.106038704514503,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.070146985869811,
+          "peak": 0.143964946269989,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.028995437020749,
+      "peak": 0.146962270140648,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "saw_lead",
+      "audition_trim_db": 6.0,
+      "applied_trim_db": 6.0,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.0,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:saw_lead",
+      "corrected_phrase_rms_dbfs": -24.75340682314411
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.031714482200998,
+          "peak": 0.075226500630379,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.045735833133475,
+          "peak": 0.108484528958797,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.062093615140031,
+          "peak": 0.147285550832748,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.031718347302471,
+          "peak": 0.075581826269627,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.045741955241623,
+          "peak": 0.10899693518877,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.062102216817234,
+          "peak": 0.147981256246567,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.031725296952418,
+          "peak": 0.075743690133095,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.045751215559514,
+          "peak": 0.109230376780033,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.062114789303544,
+          "peak": 0.148298159241676,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.024251857719883,
+      "peak": 0.148298159241676,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "sine_bass",
+      "audition_trim_db": 6.0,
+      "applied_trim_db": 6.0,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.0,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:sine_bass",
+      "corrected_phrase_rms_dbfs": -26.305099766725064
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.043241806429841,
+          "peak": 0.075743265450001,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.06235963469453,
+          "peak": 0.109229758381844,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.084662901734934,
+          "peak": 0.148297339677811,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.04324660968353,
+          "peak": 0.075812056660652,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.062367590863541,
+          "peak": 0.109328970313072,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.08467424777806,
+          "peak": 0.148432016372681,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.043258781318147,
+          "peak": 0.075772009789944,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.062383713391444,
+          "peak": 0.109271198511124,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.084696136716213,
+          "peak": 0.148353606462479,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.034999544218088,
+      "peak": 0.148432016372681,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "sine_lead",
+      "audition_trim_db": 6.0,
+      "applied_trim_db": 6.0,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.0,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:sine_lead",
+      "corrected_phrase_rms_dbfs": -23.118752224342025
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.04301835156154,
+          "peak": 0.07584136724472,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.062037618061106,
+          "peak": 0.109371222555637,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.084225400555135,
+          "peak": 0.148489415645599,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.043024974881243,
+          "peak": 0.07584136724472,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.06204878614385,
+          "peak": 0.109371222555637,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.084241417985199,
+          "peak": 0.148489415645599,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.043044127072321,
+          "peak": 0.07584136724472,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.062074159300538,
+          "peak": 0.109371222555637,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.084275866202352,
+          "peak": 0.148489415645599,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.038615109500522,
+      "peak": 0.148489415645599,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "smooth_sine",
+      "audition_trim_db": 6.0,
+      "applied_trim_db": 6.0,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.0,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:smooth_sine",
+      "corrected_phrase_rms_dbfs": -22.264854585977407
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.011876279756504,
+          "peak": 0.035496473312378,
+          "release_rms": 0.00384820898586
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.017129716794356,
+          "peak": 0.05118964985013,
+          "release_rms": 0.005550658753481
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.023252504658381,
+          "peak": 0.069498360157013,
+          "release_rms": 0.007534387803265
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.011866963575194,
+          "peak": 0.03548276796937,
+          "release_rms": 0.003835919663379
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.017114937616024,
+          "peak": 0.051169887185097,
+          "release_rms": 0.005532652349257
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.023236338772429,
+          "peak": 0.069471515715122,
+          "release_rms": 0.007511484238714
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.011853306317155,
+          "peak": 0.035455342382193,
+          "release_rms": 0.003841330170034
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.017093714660421,
+          "peak": 0.051130332052708,
+          "release_rms": 0.005539602201703
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.023207525110438,
+          "peak": 0.069417826831341,
+          "release_rms": 0.00752091979836
+        }
+      ],
+      "rms": 0.016332682704509,
+      "peak": 0.069498360157013,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "soft_pad",
+      "audition_trim_db": 6.0,
+      "applied_trim_db": 6.0,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.0,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:soft_pad",
+      "corrected_phrase_rms_dbfs": -29.73884949807141
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.04234728816977,
+          "peak": 0.13205973803997,
+          "release_rms": 3.340336091822304e-06
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.061070193373289,
+          "peak": 0.190444022417068,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.082911530400689,
+          "peak": 0.258559018373489,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.042562796286054,
+          "peak": 0.144538402557373,
+          "release_rms": 3.340336091822304e-06
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.061380973925101,
+          "peak": 0.208439558744431,
+          "release_rms": 4.535054994499639e-06
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.083334752378582,
+          "peak": 0.282990962266922,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.042988742071658,
+          "peak": 0.144538357853889,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.061994289865271,
+          "peak": 0.208439514040947,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.084167429487218,
+          "peak": 0.282990872859955,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.031397138379018,
+      "peak": 0.282990962266922,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "square_bass",
+      "audition_trim_db": 4.964548681760128,
+      "applied_trim_db": 4.964548681760128,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -4.035451318239872,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:square_bass",
+      "corrected_phrase_rms_dbfs": -25.097649976416037
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.05566266037685,
+          "peak": 0.144400879740715,
+          "release_rms": 6.680672379639997e-07
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.080273618269828,
+          "peak": 0.208241254091263,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.10898162833861,
+          "peak": 0.282721698284149,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.055944962015277,
+          "peak": 0.144400879740715,
+          "release_rms": 6.680672379639997e-07
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.080680715797034,
+          "peak": 0.208241254091263,
+          "release_rms": 9.070109988999279e-07
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.109537327371376,
+          "peak": 0.282721698284149,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.05650541887258,
+          "peak": 0.149314314126968,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.081486757002956,
+          "peak": 0.215326964855194,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.110631660530549,
+          "peak": 0.292341679334641,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.044279096798615,
+      "peak": 0.292341679334641,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "square_lead",
+      "audition_trim_db": 4.682185251890646,
+      "applied_trim_db": 4.682185251890646,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -4.317814748109354,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:square_lead",
+      "corrected_phrase_rms_dbfs": -22.393839676233156
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 24,
+          "velocity": 0.25,
+          "rms": 0.047667791123503,
+          "peak": 0.136733591556549,
+          "release_rms": 0.0
+        },
+        {
+          "note": 24,
+          "velocity": 0.55,
+          "rms": 0.063268796129878,
+          "peak": 0.181482776999474,
+          "release_rms": 0.0
+        },
+        {
+          "note": 24,
+          "velocity": 0.9,
+          "rms": 0.081468591601388,
+          "peak": 0.233690157532692,
+          "release_rms": 0.0
+        },
+        {
+          "note": 62,
+          "velocity": 0.25,
+          "rms": 0.054289059468732,
+          "peak": 0.1405358761549,
+          "release_rms": 5.9749635411808e-08
+        },
+        {
+          "note": 62,
+          "velocity": 0.55,
+          "rms": 0.072056786275812,
+          "peak": 0.186529457569122,
+          "release_rms": 7.693789206439359e-08
+        },
+        {
+          "note": 62,
+          "velocity": 0.9,
+          "rms": 0.092785454006445,
+          "peak": 0.240188613533974,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.25,
+          "rms": 0.061882635634698,
+          "peak": 0.184643760323524,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.55,
+          "rms": 0.082135134959287,
+          "peak": 0.24507263302803,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.9,
+          "rms": 0.105763054061612,
+          "peak": 0.315573036670685,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.037889884846729,
+      "peak": 0.315573036670685,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "strings",
+      "audition_trim_db": 4.018002221127354,
+      "applied_trim_db": 4.018002221127354,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -4.981997778872646,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:strings",
+      "corrected_phrase_rms_dbfs": -24.411532071106308
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.031311650449827,
+          "peak": 0.075613632798195,
+          "release_rms": 2.08771005738894e-07
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.04515647884761,
+          "peak": 0.109042808413506,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.061304913024842,
+          "peak": 0.148043528199196,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.031305090608432,
+          "peak": 0.075427182018757,
+          "release_rms": 2.08771005738894e-07
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.045146182759413,
+          "peak": 0.108773931860924,
+          "release_rms": 2.834409371562275e-07
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.061293357927537,
+          "peak": 0.147678479552269,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.031296415792341,
+          "peak": 0.075415305793285,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.045132723827847,
+          "peak": 0.108756802976131,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.061275085161289,
+          "peak": 0.147655233740807,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.024233864841892,
+      "peak": 0.148043528199196,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "triangle_bass",
+      "audition_trim_db": 6.0,
+      "applied_trim_db": 6.0,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.0,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:triangle_bass",
+      "corrected_phrase_rms_dbfs": -26.311546372093304
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.036390499584788,
+          "peak": 0.075650043785572,
+          "release_rms": 1.113445396606666e-07
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.052482578211291,
+          "peak": 0.109095327556133,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.071248764626998,
+          "peak": 0.148114830255508,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.036378684723924,
+          "peak": 0.075628653168678,
+          "release_rms": 1.113445396606666e-07
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.052463830716795,
+          "peak": 0.109064474701881,
+          "release_rms": 1.511684998166546e-07
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.071228266850939,
+          "peak": 0.148072943091393,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.25,
+          "rms": 0.036361492826098,
+          "peak": 0.075692869722843,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.55,
+          "rms": 0.052437097645418,
+          "peak": 0.109157085418701,
+          "release_rms": 0.0
+        },
+        {
+          "note": 72,
+          "velocity": 0.9,
+          "rms": 0.07119197232041,
+          "peak": 0.148198664188385,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.031425484938951,
+      "peak": 0.148198664188385,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "triangle_lead",
+      "audition_trim_db": 6.0,
+      "applied_trim_db": 6.0,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.0,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "preset:triangle_lead",
+      "corrected_phrase_rms_dbfs": -24.054360236445188
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 19,
+          "velocity": 0.25,
+          "rms": 0.056999604381875,
+          "peak": 0.252524167299271,
+          "release_rms": 0.0
+        },
+        {
+          "note": 19,
+          "velocity": 0.55,
+          "rms": 0.07565402067878,
+          "peak": 0.335168451070786,
+          "release_rms": 0.0
+        },
+        {
+          "note": 19,
+          "velocity": 0.9,
+          "rms": 0.097417509510009,
+          "peak": 0.431586772203445,
+          "release_rms": 0.0
+        },
+        {
+          "note": 64,
+          "velocity": 0.25,
+          "rms": 0.064558353078569,
+          "peak": 0.273369878530502,
+          "release_rms": 0.0
+        },
+        {
+          "note": 64,
+          "velocity": 0.55,
+          "rms": 0.085686589382742,
+          "peak": 0.362836390733719,
+          "release_rms": 0.0
+        },
+        {
+          "note": 64,
+          "velocity": 0.9,
+          "rms": 0.110336159931437,
+          "peak": 0.467213958501816,
+          "release_rms": 0.0
+        },
+        {
+          "note": 108,
+          "velocity": 0.25,
+          "rms": 0.017001144670389,
+          "peak": 0.179722413420677,
+          "release_rms": 0.0
+        },
+        {
+          "note": 108,
+          "velocity": 0.55,
+          "rms": 0.022565155779048,
+          "peak": 0.238540664315224,
+          "release_rms": 0.0
+        },
+        {
+          "note": 108,
+          "velocity": 0.9,
+          "rms": 0.029056502916497,
+          "peak": 0.307161957025528,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.033599385632257,
+      "peak": 0.467213958501816,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "assets/sounds/acoustic_piano/PianoFB 20200401.sfz",
+      "audition_trim_db": 0.609683814070777,
+      "applied_trim_db": 0.609683814070777,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.390316185929223,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "sfz:assets/sounds/acoustic_piano/PianoFB 20200401.sfz",
+      "corrected_phrase_rms_dbfs": -28.86368945894187
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.116703938454445,
+          "peak": 0.246566906571388,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.15490493639722,
+          "peak": 0.327261507511139,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.199457647953558,
+          "peak": 0.421405285596848,
+          "release_rms": 0.0
+        },
+        {
+          "note": 76,
+          "velocity": 0.25,
+          "rms": 0.087384525601709,
+          "peak": 0.231434673070908,
+          "release_rms": 0.0
+        },
+        {
+          "note": 76,
+          "velocity": 0.55,
+          "rms": 0.115991897441314,
+          "peak": 0.307176947593689,
+          "release_rms": 0.0
+        },
+        {
+          "note": 76,
+          "velocity": 0.9,
+          "rms": 0.149359434678349,
+          "peak": 0.395542919635773,
+          "release_rms": 0.0
+        },
+        {
+          "note": 92,
+          "velocity": 0.25,
+          "rms": 0.097966711700008,
+          "peak": 0.204355254769325,
+          "release_rms": 0.0
+        },
+        {
+          "note": 92,
+          "velocity": 0.55,
+          "rms": 0.130028545144684,
+          "peak": 0.271235167980194,
+          "release_rms": 0.0
+        },
+        {
+          "note": 92,
+          "velocity": 0.9,
+          "rms": 0.16743402292171,
+          "peak": 0.349261730909348,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.070587330363823,
+      "peak": 0.421405285596848,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "assets/sounds/ocarina/Ocarina 20241002.sfz",
+      "audition_trim_db": 1.506000428609233,
+      "applied_trim_db": 1.506000428609233,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -7.493999571390767,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "sfz:assets/sounds/ocarina/Ocarina 20241002.sfz",
+      "corrected_phrase_rms_dbfs": -21.51946443048366
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 0,
+          "velocity": 0.25,
+          "rms": 0.072430462102293,
+          "peak": 0.133108168840408,
+          "release_rms": 0.0
+        },
+        {
+          "note": 0,
+          "velocity": 0.55,
+          "rms": 0.096135788208807,
+          "peak": 0.176670849323273,
+          "release_rms": 0.0
+        },
+        {
+          "note": 0,
+          "velocity": 0.9,
+          "rms": 0.123790248760371,
+          "peak": 0.227493986487389,
+          "release_rms": 0.0
+        },
+        {
+          "note": 64,
+          "velocity": 0.25,
+          "rms": 0.072650749714066,
+          "peak": 0.145669117569923,
+          "release_rms": 0.0
+        },
+        {
+          "note": 64,
+          "velocity": 0.55,
+          "rms": 0.096429349541021,
+          "peak": 0.193342626094818,
+          "release_rms": 0.0
+        },
+        {
+          "note": 64,
+          "velocity": 0.9,
+          "rms": 0.124169303539673,
+          "peak": 0.248961761593819,
+          "release_rms": 0.0
+        },
+        {
+          "note": 127,
+          "velocity": 0.25,
+          "rms": 0.022178290606509,
+          "peak": 0.146100878715515,
+          "release_rms": 0.0
+        },
+        {
+          "note": 127,
+          "velocity": 0.55,
+          "rms": 0.029436640460566,
+          "peak": 0.193915724754333,
+          "release_rms": 0.0
+        },
+        {
+          "note": 127,
+          "velocity": 0.9,
+          "rms": 0.0379047163489,
+          "peak": 0.24969969689846,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.041801802176551,
+      "peak": 0.24969969689846,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "assets/sounds/organ/ChurchOrgan.sfz",
+      "audition_trim_db": 6.0,
+      "applied_trim_db": 6.0,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -3.0,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "sfz:assets/sounds/organ/ChurchOrgan.sfz",
+      "corrected_phrase_rms_dbfs": -21.576099886767352
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 69,
+          "velocity": 0.25,
+          "rms": 0.102272010466317,
+          "peak": 0.219221115112305,
+          "release_rms": 0.0
+        },
+        {
+          "note": 69,
+          "velocity": 0.55,
+          "rms": 0.135743746159045,
+          "peak": 0.290966212749481,
+          "release_rms": 0.0
+        },
+        {
+          "note": 69,
+          "velocity": 0.9,
+          "rms": 0.174792170305104,
+          "peak": 0.374668806791306,
+          "release_rms": 0.0
+        },
+        {
+          "note": 85,
+          "velocity": 0.25,
+          "rms": 0.122296685834856,
+          "peak": 0.27164813876152,
+          "release_rms": 0.0
+        },
+        {
+          "note": 85,
+          "velocity": 0.55,
+          "rms": 0.162322556798867,
+          "peak": 0.36055114865303,
+          "release_rms": 0.0
+        },
+        {
+          "note": 85,
+          "velocity": 0.9,
+          "rms": 0.209018093956335,
+          "peak": 0.464271306991577,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.25,
+          "rms": 0.109021317546445,
+          "peak": 0.268895357847214,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.55,
+          "rms": 0.144701021960337,
+          "peak": 0.356897503137589,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.9,
+          "rms": 0.186327349951233,
+          "peak": 0.459566712379456,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.076949251682757,
+      "peak": 0.464271306991577,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "assets/sounds/recorder/Recorder-20201205.sfz",
+      "audition_trim_db": 0.664563117556762,
+      "applied_trim_db": 0.664563117556762,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.335436882443238,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "sfz:assets/sounds/recorder/Recorder-20201205.sfz",
+      "corrected_phrase_rms_dbfs": -21.611348867353083
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 69,
+          "velocity": 0.25,
+          "rms": 0.102272010466317,
+          "peak": 0.219221115112305,
+          "release_rms": 0.0
+        },
+        {
+          "note": 69,
+          "velocity": 0.55,
+          "rms": 0.135743746159045,
+          "peak": 0.290966212749481,
+          "release_rms": 0.0
+        },
+        {
+          "note": 69,
+          "velocity": 0.9,
+          "rms": 0.174792170305104,
+          "peak": 0.374668806791306,
+          "release_rms": 0.0
+        },
+        {
+          "note": 85,
+          "velocity": 0.25,
+          "rms": 0.122296685834856,
+          "peak": 0.27164813876152,
+          "release_rms": 0.0
+        },
+        {
+          "note": 85,
+          "velocity": 0.55,
+          "rms": 0.162322556798867,
+          "peak": 0.36055114865303,
+          "release_rms": 0.0
+        },
+        {
+          "note": 85,
+          "velocity": 0.9,
+          "rms": 0.209018093956335,
+          "peak": 0.464271306991577,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.25,
+          "rms": 0.109021317546445,
+          "peak": 0.268895357847214,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.55,
+          "rms": 0.144701021960337,
+          "peak": 0.356897503137589,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.9,
+          "rms": 0.186327349951233,
+          "peak": 0.459566712379456,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.076949251682757,
+      "peak": 0.464271306991577,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "assets/sounds/recorder/RecorderN1-20201205.sfz",
+      "audition_trim_db": 0.664563117556762,
+      "applied_trim_db": 0.664563117556762,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.335436882443238,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "sfz:assets/sounds/recorder/RecorderN1-20201205.sfz",
+      "corrected_phrase_rms_dbfs": -21.611348867353083
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 69,
+          "velocity": 0.25,
+          "rms": 0.086999665415482,
+          "peak": 0.232030600309372,
+          "release_rms": 0.0
+        },
+        {
+          "note": 69,
+          "velocity": 0.55,
+          "rms": 0.115478904796625,
+          "peak": 0.307967901229858,
+          "release_rms": 0.0
+        },
+        {
+          "note": 69,
+          "velocity": 0.9,
+          "rms": 0.148690343112067,
+          "peak": 0.39656138420105,
+          "release_rms": 0.0
+        },
+        {
+          "note": 85,
+          "velocity": 0.25,
+          "rms": 0.123744536673469,
+          "peak": 0.266420602798462,
+          "release_rms": 0.0
+        },
+        {
+          "note": 85,
+          "velocity": 0.55,
+          "rms": 0.164251800471403,
+          "peak": 0.353612840175629,
+          "release_rms": 0.0
+        },
+        {
+          "note": 85,
+          "velocity": 0.9,
+          "rms": 0.211502325975033,
+          "peak": 0.455337077379227,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.25,
+          "rms": 0.112348479606028,
+          "peak": 0.272072672843933,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.55,
+          "rms": 0.149117073569954,
+          "peak": 0.361114591360092,
+          "release_rms": 0.0
+        },
+        {
+          "note": 100,
+          "velocity": 0.9,
+          "rms": 0.192013772585575,
+          "peak": 0.464996874332428,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.075145013820747,
+      "peak": 0.464996874332428,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "assets/sounds/recorder/RecorderN2-20201205.sfz",
+      "audition_trim_db": 0.650999327781186,
+      "applied_trim_db": 0.650999327781186,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.349000672218814,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "sfz:assets/sounds/recorder/RecorderN2-20201205.sfz",
+      "corrected_phrase_rms_dbfs": -21.830997298970566
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 21,
+          "velocity": 0.25,
+          "rms": 0.068003798679758,
+          "peak": 0.265728384256363,
+          "release_rms": 0.0
+        },
+        {
+          "note": 21,
+          "velocity": 0.55,
+          "rms": 0.090260708923052,
+          "peak": 0.352694034576416,
+          "release_rms": 0.0
+        },
+        {
+          "note": 21,
+          "velocity": 0.9,
+          "rms": 0.116224678609639,
+          "peak": 0.45415398478508,
+          "release_rms": 0.0
+        },
+        {
+          "note": 65,
+          "velocity": 0.25,
+          "rms": 0.067073234499714,
+          "peak": 0.235652789473534,
+          "release_rms": 1.901124498620568e-08
+        },
+        {
+          "note": 65,
+          "velocity": 0.55,
+          "rms": 0.089025057856903,
+          "peak": 0.312775492668152,
+          "release_rms": 2.448023601770363e-08
+        },
+        {
+          "note": 65,
+          "velocity": 0.9,
+          "rms": 0.114635009953288,
+          "peak": 0.402752071619034,
+          "release_rms": 0.0
+        },
+        {
+          "note": 108,
+          "velocity": 0.25,
+          "rms": 0.065887541161515,
+          "peak": 0.205964922904968,
+          "release_rms": 0.0
+        },
+        {
+          "note": 108,
+          "velocity": 0.55,
+          "rms": 0.087450736760015,
+          "peak": 0.273371607065201,
+          "release_rms": 0.0
+        },
+        {
+          "note": 108,
+          "velocity": 0.9,
+          "rms": 0.112607801994544,
+          "peak": 0.352012783288956,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.046398500824654,
+      "peak": 0.45415398478508,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "assets/sounds/synth_lead/SynthBassLead 20200522.sfz",
+      "audition_trim_db": 0.855937418454855,
+      "applied_trim_db": 0.855937418454855,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.144062581545146,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "sfz:assets/sounds/synth_lead/SynthBassLead 20200522.sfz",
+      "corrected_phrase_rms_dbfs": -25.813983614455545
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 33,
+          "velocity": 0.25,
+          "rms": 0.064682835702119,
+          "peak": 0.197770237922668,
+          "release_rms": 4.526487197694532e-10
+        },
+        {
+          "note": 33,
+          "velocity": 0.55,
+          "rms": 0.08585220139812,
+          "peak": 0.262495011091232,
+          "release_rms": 0.0
+        },
+        {
+          "note": 33,
+          "velocity": 0.9,
+          "rms": 0.110548850791706,
+          "peak": 0.338007301092148,
+          "release_rms": 0.0
+        },
+        {
+          "note": 71,
+          "velocity": 0.25,
+          "rms": 0.077746911353929,
+          "peak": 0.246700242161751,
+          "release_rms": 0.0
+        },
+        {
+          "note": 71,
+          "velocity": 0.55,
+          "rms": 0.10319175032942,
+          "peak": 0.327438503503799,
+          "release_rms": 0.0
+        },
+        {
+          "note": 71,
+          "velocity": 0.9,
+          "rms": 0.132877052935935,
+          "peak": 0.421633183956146,
+          "release_rms": 0.0
+        },
+        {
+          "note": 108,
+          "velocity": 0.25,
+          "rms": 0.067535472367242,
+          "peak": 0.276040285825729,
+          "release_rms": 0.0
+        },
+        {
+          "note": 108,
+          "velocity": 0.55,
+          "rms": 0.089637991084186,
+          "peak": 0.366380751132965,
+          "release_rms": 0.0
+        },
+        {
+          "note": 108,
+          "velocity": 0.9,
+          "rms": 0.115424266234962,
+          "peak": 0.471777945756912,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.047843381876093,
+      "peak": 0.471777945756912,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "assets/sounds/synth_pad/SynthPadChoir 20200516.sfz",
+      "audition_trim_db": 0.52524729952753,
+      "applied_trim_db": 0.52524729952753,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.47475270047247,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "sfz:assets/sounds/synth_pad/SynthPadChoir 20200516.sfz",
+      "corrected_phrase_rms_dbfs": -25.878315284956173
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 36,
+          "velocity": 0.25,
+          "rms": 0.047380320308008,
+          "peak": 0.255068957805634,
+          "release_rms": 0.0
+        },
+        {
+          "note": 36,
+          "velocity": 0.55,
+          "rms": 0.062887523530611,
+          "peak": 0.338546067476273,
+          "release_rms": 0.0
+        },
+        {
+          "note": 36,
+          "velocity": 0.9,
+          "rms": 0.080977277776498,
+          "peak": 0.435936063528061,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.25,
+          "rms": 0.035561622167435,
+          "peak": 0.285628587007523,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.55,
+          "rms": 0.047200106141184,
+          "peak": 0.379106998443604,
+          "release_rms": 0.0
+        },
+        {
+          "note": 48,
+          "velocity": 0.9,
+          "rms": 0.060778221021008,
+          "peak": 0.4881651699543,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.25,
+          "rms": 0.026161906294998,
+          "peak": 0.292496114969254,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.55,
+          "rms": 0.03472398481817,
+          "peak": 0.38822215795517,
+          "release_rms": 0.0
+        },
+        {
+          "note": 60,
+          "velocity": 0.9,
+          "rms": 0.044713077957466,
+          "peak": 0.49990251660347,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.024619257055113,
+      "peak": 0.49990251660347,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "assets/sounds/timpani/Timpani 20240809.sfz",
+      "audition_trim_db": 0.022293538432931,
+      "applied_trim_db": 0.022293538432931,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.977706461567069,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "sfz:assets/sounds/timpani/Timpani 20240809.sfz",
+      "corrected_phrase_rms_dbfs": -32.15220760317306
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 57,
+          "velocity": 0.25,
+          "rms": 0.060500973895494,
+          "peak": 0.254932641983032,
+          "release_rms": 4.526487197694532e-10
+        },
+        {
+          "note": 57,
+          "velocity": 0.55,
+          "rms": 0.080301542175976,
+          "peak": 0.338365137577057,
+          "release_rms": 0.0
+        },
+        {
+          "note": 57,
+          "velocity": 0.9,
+          "rms": 0.103401668414955,
+          "peak": 0.435703039169312,
+          "release_rms": 0.0
+        },
+        {
+          "note": 71,
+          "velocity": 0.25,
+          "rms": 0.039657349271818,
+          "peak": 0.290667086839676,
+          "release_rms": 4.526487197694532e-10
+        },
+        {
+          "note": 71,
+          "velocity": 0.55,
+          "rms": 0.052636499765265,
+          "peak": 0.385794460773468,
+          "release_rms": 5.828627258688012e-10
+        },
+        {
+          "note": 71,
+          "velocity": 0.9,
+          "rms": 0.067778508760627,
+          "peak": 0.496776431798935,
+          "release_rms": 0.0
+        },
+        {
+          "note": 85,
+          "velocity": 0.25,
+          "rms": 0.053065681407381,
+          "peak": 0.283281832933426,
+          "release_rms": 0.0
+        },
+        {
+          "note": 85,
+          "velocity": 0.55,
+          "rms": 0.070432631971039,
+          "peak": 0.375992298126221,
+          "release_rms": 0.0
+        },
+        {
+          "note": 85,
+          "velocity": 0.9,
+          "rms": 0.090694077174426,
+          "peak": 0.484154403209686,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.034625947597055,
+      "peak": 0.496776431798935,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "assets/sounds/tubular_bells/TubularBells small 20241130.sfz",
+      "audition_trim_db": 0.076780325166792,
+      "applied_trim_db": 0.076780325166792,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.92321967483321,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "sfz:assets/sounds/tubular_bells/TubularBells small 20241130.sfz",
+      "corrected_phrase_rms_dbfs": -29.13518632621152
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 47,
+          "velocity": 0.25,
+          "rms": 0.018045002403996,
+          "peak": 0.206320196390152,
+          "release_rms": 1.997135902487613e-08
+        },
+        {
+          "note": 47,
+          "velocity": 0.55,
+          "rms": 0.023950639599723,
+          "peak": 0.273843169212341,
+          "release_rms": 0.0
+        },
+        {
+          "note": 47,
+          "velocity": 0.9,
+          "rms": 0.030840550734969,
+          "peak": 0.352620005607605,
+          "release_rms": 0.0
+        },
+        {
+          "note": 71,
+          "velocity": 0.25,
+          "rms": 0.026412160594613,
+          "peak": 0.181525483727455,
+          "release_rms": 2.045937070083098e-08
+        },
+        {
+          "note": 71,
+          "velocity": 0.55,
+          "rms": 0.03505614338005,
+          "peak": 0.240933805704117,
+          "release_rms": 2.634494074496092e-08
+        },
+        {
+          "note": 71,
+          "velocity": 0.9,
+          "rms": 0.045140788875107,
+          "peak": 0.310243546962738,
+          "release_rms": 0.0
+        },
+        {
+          "note": 86,
+          "velocity": 0.25,
+          "rms": 0.02614585957815,
+          "peak": 0.139794871211052,
+          "release_rms": 0.0
+        },
+        {
+          "note": 86,
+          "velocity": 0.55,
+          "rms": 0.034702686468414,
+          "peak": 0.185545921325684,
+          "release_rms": 0.0
+        },
+        {
+          "note": 86,
+          "velocity": 0.9,
+          "rms": 0.044685652663189,
+          "peak": 0.238922134041786,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.015618657851557,
+      "peak": 0.352620005607605,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "assets/sounds/ukulele/Ukulele 20260811.sfz",
+      "audition_trim_db": 3.053861039910181,
+      "applied_trim_db": 3.053861039910181,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -5.946138960089819,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "sfz:assets/sounds/ukulele/Ukulele 20260811.sfz",
+      "corrected_phrase_rms_dbfs": -33.07326473636589
+    },
+    {
+      "reference_notes": [
+        {
+          "note": 46,
+          "velocity": 0.25,
+          "rms": 0.026746760289272,
+          "peak": 0.237089484930038,
+          "release_rms": 0.0
+        },
+        {
+          "note": 46,
+          "velocity": 0.55,
+          "rms": 0.035500253796199,
+          "peak": 0.314682424068451,
+          "release_rms": 0.0
+        },
+        {
+          "note": 46,
+          "velocity": 0.9,
+          "rms": 0.044400357674528,
+          "peak": 0.355225890874863,
+          "release_rms": 0.0
+        },
+        {
+          "note": 73,
+          "velocity": 0.25,
+          "rms": 0.059307283684516,
+          "peak": 0.287328034639359,
+          "release_rms": 0.0
+        },
+        {
+          "note": 73,
+          "velocity": 0.55,
+          "rms": 0.078716940876525,
+          "peak": 0.381362676620483,
+          "release_rms": 0.0
+        },
+        {
+          "note": 73,
+          "velocity": 0.9,
+          "rms": 0.075302751813028,
+          "peak": 0.464176177978516,
+          "release_rms": 0.0
+        },
+        {
+          "note": 99,
+          "velocity": 0.25,
+          "rms": 0.038609717799199,
+          "peak": 0.28324082493782,
+          "release_rms": 0.0
+        },
+        {
+          "note": 99,
+          "velocity": 0.55,
+          "rms": 0.05124562553157,
+          "peak": 0.375937819480896,
+          "release_rms": 0.0
+        },
+        {
+          "note": 99,
+          "velocity": 0.9,
+          "rms": 0.057408726927902,
+          "peak": 0.478634297847748,
+          "release_rms": 0.0
+        }
+      ],
+      "rms": 0.025893612233933,
+      "peak": 0.478634297847748,
+      "sample_rate": 44100,
+      "frames": 661500,
+      "seconds": 15.0,
+      "preset": "assets/sounds/xylophone/Xylophone-MediumMallets-20200706.sfz",
+      "audition_trim_db": 0.399923681007365,
+      "applied_trim_db": 0.399923681007365,
+      "bypassed": false,
+      "insertion_trim_db": 0.0,
+      "reference_fader_db": -9.0,
+      "source_to_preview_db": -8.600076318992635,
+      "reference": "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.",
+      "listening_verdict": "pending",
+      "asset_id": "sfz:assets/sounds/xylophone/Xylophone-MediumMallets-20200706.sfz",
+      "corrected_phrase_rms_dbfs": -31.336223518997283
+    }
+  ],
+  "failures": [],
+  "schema": 1,
+  "measured_on": "2026-09-26",
+  "reference_binary_sha256": "1be2946bc598f5775db6f9dd278ad75cbb525f3f6f22bcff3541cdb17f5df618",
+  "measurement_scope": "40 native patches; nine mapped note/velocity windows each. Numerical checks do not grade timbre.",
+  "corrected_phrase_span_db": 14.502359121479813,
+  "listening_review": "Whole-phrase RMS varies with sustain and silence. Fast Pluck Saw through Default Piano span 14.50 dB; review perceived patch jumps by listening, retaining peak headroom and relative dynamics."
+}

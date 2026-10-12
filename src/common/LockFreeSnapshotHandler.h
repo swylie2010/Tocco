@@ -30,17 +30,20 @@ public:
     }
 
     // Main/MCP threads: publish a new snapshot safely across multiple threads
-    void publish(T* newSnapshot) {
-        if (newSnapshot == nullptr) return;
+    bool publish(T* newSnapshot) {
+        if (newSnapshot == nullptr) return false;
         
         const juce::ScopedLock sl(mPublishLock);
+        bool success = false;
         if (mIncomingQueue.push(newSnapshot)) {
             mLatestPublishedSnapshot.store(newSnapshot, std::memory_order_release);
+            success = true;
         } else {
             delete newSnapshot;
         }
         
         reclaimInternal();
+        return success;
     }
 
     // Main thread: reclaim/delete retired snapshots
@@ -93,7 +96,6 @@ public:
             }
             mCurrentAudioSnapshot.store(latest, std::memory_order_release);
         }
-        
         return mCurrentAudioSnapshot.load(std::memory_order_acquire);
     }
 

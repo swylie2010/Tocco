@@ -21,14 +21,61 @@ jobs:
       with:
         python-version: '3.10'
 
+    - name: Run Mechanical Gate - Rule 23 Deadlines
+      run: python tools/check_deadlines.py
+
+    - name: Run Mechanical Gate - Runway Landed Check
+      run: python tools/check_landed.py
+
+    - name: Run Control Harness Catalogue
+      run: python tools/check_control_harness_catalogue.py
+
+    - name: Run Mechanical Gate - Assets Gate
+      run: python tools/check_assets.py
+
+    - name: Run Mechanical Gate - Proof Gate
+      run: python tools/check_proof.py
+
+    # R25 sitting 3 rule 5. Refuses an allocation, a lock or a file operation on
+    # anything reachable from AudioEngine::processBlock. It runs before the build
+    # because it reads source, not binaries, and because the answer is worth having
+    # even when the build is broken.
+    - name: Run Mechanical Gate - Real-Time Source Check
+      run: python tools/check_rt_callgraph.py
+
+    # R26 sitting 1 rule 6. The round-28 ledger: exactly 38 rows, each built or
+    # struck, and every assertion still in its proof file verbatim.
+    - name: Run Mechanical Gate - Round-28 Ledger
+      run: python tools/check_ledger.py
+
+    # R26 sitting 3. Every proof file calls something in src/, includes no .cpp,
+    # and hardcodes no absolute path.
+    - name: Run Mechanical Gate - Proof Files Touch The Program
+      run: python tools/check_proof_files.py
+
+    # R27 sitting 1 (Rule 28). No AudioEngine or MainComponent at block scope in
+    # a test: one engine is ~560 KB of a 1 MB stack, and a frame that does not
+    # fit kills every case registered behind it without saying so.
+    - name: Run Mechanical Gate - Nothing Large On The Stack
+      run: python tools/check_stack_objects.py
+
     - name: Configure CMake
       run: cmake -B build
 
     - name: Build Project (Debug)
       run: cmake --build build --config Debug
 
+    # Through run_suite.ps1, never the binary directly: a bare run reports the cases
+    # it REACHED, and on 2026-09-02 that was 286 of 595 with nothing saying so. The
+    # runner prints "SUITE: executed N of M registered" and exits 2 when they differ,
+    # whatever the pass/fail figures beside it say (Rule 28).
     - name: Run Unit Tests (Debug)
-      run: build/Debug/unit_tests.exe -w NoAssertions
+      shell: pwsh
+      run: pwsh -File tools/run_suite.ps1 -Config Debug
+
+    - name: Run Headless Control Harness Gate
+      shell: pwsh
+      run: pwsh -File run.ps1 build\Debug\unit_tests.exe "[f44]"
 
     - name: Run MCP E2E Tests
       run: python tests/e2e/test_mcp_e2e.py
@@ -43,7 +90,15 @@ jobs:
       run: cmake --build build --config Release
 
     - name: Run Unit Tests (Release)
-      run: build/Release/unit_tests.exe -w NoAssertions
+      shell: pwsh
+      run: pwsh -File tools/run_suite.ps1 -Config Release
+
+    # Rule 27: the counter above is a gate, so CI watches it FAIL as well as pass.
+    # Runs two hidden cases that break on purpose and asserts the count line reports
+    # them by name. A gate only ever seen saying yes is indistinguishable from exit(0).
+    - name: Run Door Fixture - The Suite Counter Can Go Red
+      shell: pwsh
+      run: pwsh -File tests/door/test_run_suite.ps1 -Config Release
 
     # Checks the artifact a user would actually download. A unit test cannot do
     # this: unit_tests links the testing half of the mock seam by design, so it
@@ -94,3 +149,23 @@ jobs:
       run: |
         1..20 | % { build/Debug/unit_tests.exe "[concurrency]" -w NoAssertions --rng-seed time }
 
+  build-rt-verify:
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v3
+
+    - name: Setup Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.10'
+
+    - name: Configure CMake with RT-Verify
+      run: cmake -B build-rt -DTOCCO_RT_VERIFY=ON
+
+    - name: Build Project
+      run: cmake --build build-rt --config Release
+
+    - name: Run Unit Tests with RT-Verify
+      run: build-rt/Release/unit_tests.exe -w NoAssertions

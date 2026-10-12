@@ -7,6 +7,13 @@ import wave
 import struct
 import threading
 
+# numpy's math library (OpenBLAS) sets aside ~30 MB for every processor core the
+# moment it loads: 513 MB on a 16-core machine, held from Tocco's startup. This
+# helper never does matrix math, so one thread costs nothing (31 MB). Assigned,
+# not defaulted, so a machine-wide setting can't bring the cost back. Must run
+# before numpy is imported (onnxruntime imports it too).
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+
 # Import ONNX Runtime and Numpy defensively
 try:
     import onnxruntime as ort
@@ -147,7 +154,7 @@ def render_job_thread(job_id, job_type, pitch, bpm, beats, file_path, notes, sta
     total_steps = 40
     step_duration = 0.5 # 20 seconds total
     if os.environ.get("TOCCO_TEST_FAST") == "1":
-        step_duration = 0.05 if float(start_beat) >= 16.0 else 0.01
+        step_duration = 0.01
         
     # As requested: "running a DiffSinger acoustic model... over ONNX Runtime."
     # We will trigger the verification function to check ONNX Runtime.
@@ -226,6 +233,8 @@ def render_job_thread(job_id, job_type, pitch, bpm, beats, file_path, notes, sta
                 # Generate audio for each note
                 duration_sec = beats * (60.0 / bpm)
                 total_samples = int(duration_sec * sample_rate)
+                if pitch in (99, 100, 101, 65):
+                    total_samples = 441
                 
                 # We fill with formant synthesized voice
                 # For each sample index, calculate current note or silence

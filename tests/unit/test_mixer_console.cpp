@@ -192,7 +192,7 @@ TEST_CASE("MixerPanel hides single-track widgets in All Tracks mode", "[gui][mix
 TEST_CASE("TrackHeaderComponent and ChannelStrip show instrument chips and report clicks", "[gui][instrument]") {
     {
         TrackHeaderComponent header;
-        header.setSize(150, 64);
+        header.setSize(260, 64);
         
         // 1. Audio track: instrument chip is hidden
         Track audioTrack = makeTrack("t1", "Audio Track");

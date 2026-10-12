@@ -2,6 +2,9 @@
  * MixerPanel implementation — see MixerPanel.h. A brushed-metal column that
  * stacks the relocated selected-track controls plus master volume. Interim
  * (M2.5 Task 6); the real metal Mixer view is the deferred second pass.
+ * F33c s1 rule 3: the master strip now carries its own insert list and a
+ * "Master Preset" button. MainComponent owns and wires both; this file gives
+ * them somewhere to be.
  */
 #include <ui/MixerPanel.h>
 #include <ui/MetalLookAndFeel.h>
@@ -16,6 +19,12 @@ MixerPanel::MixerPanel(const Widgets& w) : mW(w) {
     mTitleLabel.setFont(juce::Font(14.0f, juce::Font::bold));
     mTitleLabel.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(mTitleLabel);
+
+    mCpuMeterLabel.setText("CPU: 0%", juce::dontSendNotification);
+    mCpuMeterLabel.setFont(juce::Font(11.0f, juce::Font::bold));
+    mCpuMeterLabel.setColour(juce::Label::textColourId, juce::Colours::lightgrey);
+    mCpuMeterLabel.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(mCpuMeterLabel);
 
     mTrackNameLabel.setFont(juce::Font(12.0f, juce::Font::bold));
     mTrackNameLabel.setJustificationType(juce::Justification::centredLeft);
@@ -47,11 +56,29 @@ MixerPanel::MixerPanel(const Widgets& w) : mW(w) {
     adopt(mW.drummerMeterWarningLabel);
     writeGlobalAppLog("MixerPanel", "Adopt completed");
 
-    if (mW.masterLabel)       addAndMakeVisible(*mW.masterLabel);
-    if (mW.masterSlider)      addAndMakeVisible(*mW.masterSlider);
-    if (mW.masterMuteButton)  addAndMakeVisible(*mW.masterMuteButton);
-    if (mW.masterDimButton)   addAndMakeVisible(*mW.masterDimButton);
-    if (mW.masterOutputCombo) addAndMakeVisible(*mW.masterOutputCombo);
+    if (mW.masterLabel)              addAndMakeVisible(*mW.masterLabel);
+    if (mW.masterSlider)             addAndMakeVisible(*mW.masterSlider);
+    if (mW.masterMuteButton)         addAndMakeVisible(*mW.masterMuteButton);
+    if (mW.masterDimButton)          addAndMakeVisible(*mW.masterDimButton);
+    if (mW.masterMonoButton)         addAndMakeVisible(*mW.masterMonoButton);
+    if (mW.masterClipResetButton)    addAndMakeVisible(*mW.masterClipResetButton);
+    if (mW.masterLoudnessLabel)      addAndMakeVisible(*mW.masterLoudnessLabel);
+    if (mW.referenceLoadButton)       addAndMakeVisible(*mW.referenceLoadButton);
+    if (mW.referenceActiveButton)     addAndMakeVisible(*mW.referenceActiveButton);
+    if (mW.referenceMatchButton)      addAndMakeVisible(*mW.referenceMatchButton);
+    if (mW.masterOutputCombo)        addAndMakeVisible(*mW.masterOutputCombo);
+    if (mW.masterInsertList)         addAndMakeVisible(*mW.masterInsertList);
+    if (mW.masterPresetButton) {
+        // The panel owns how a control READS, MainComponent owns what it does
+        // (rule S3). Naming it here is also what makes the manifest entry
+        // "Master Preset" -> MixerPanel.cpp true rather than approximately true.
+        mW.masterPresetButton->setButtonText("Master Preset");
+        addAndMakeVisible(*mW.masterPresetButton);
+    }
+    mMasterInsertLabel.setText("Master Inserts", juce::dontSendNotification);
+    mMasterInsertLabel.setFont(juce::Font(12.0f));
+    addAndMakeVisible(mMasterInsertLabel);
+    addAndMakeVisible(mMasterEqCurveComponent);
     writeGlobalAppLog("MixerPanel", "Master controls adopt completed");
 
     for (auto* tab : { &mThisTrackTab, &mAllTracksTab }) {
@@ -91,13 +118,23 @@ void MixerPanel::applyMode() {
         // (name/volume/master), then let MainComponent re-derive the
         // per-track-type widget visibility it owns (rule S3).
         mTrackNameLabel.setVisible(true);
-        if (mW.volumeLabel)       mW.volumeLabel->setVisible(true);
-        if (mW.volumeSlider)      mW.volumeSlider->setVisible(true);
-        if (mW.masterLabel)       mW.masterLabel->setVisible(true);
-        if (mW.masterSlider)      mW.masterSlider->setVisible(true);
-        if (mW.masterMuteButton)  mW.masterMuteButton->setVisible(true);
-        if (mW.masterDimButton)   mW.masterDimButton->setVisible(true);
-        if (mW.masterOutputCombo) mW.masterOutputCombo->setVisible(true);
+        if (mW.volumeLabel)            mW.volumeLabel->setVisible(true);
+        if (mW.volumeSlider)           mW.volumeSlider->setVisible(true);
+        if (mW.masterLabel)            mW.masterLabel->setVisible(true);
+        if (mW.masterSlider)           mW.masterSlider->setVisible(true);
+        if (mW.masterMuteButton)       mW.masterMuteButton->setVisible(true);
+        if (mW.masterDimButton)        mW.masterDimButton->setVisible(true);
+        if (mW.masterMonoButton)       mW.masterMonoButton->setVisible(true);
+        if (mW.masterClipResetButton)  mW.masterClipResetButton->setVisible(true);
+        if (mW.masterLoudnessLabel)    mW.masterLoudnessLabel->setVisible(true);
+        if (mW.referenceLoadButton)     mW.referenceLoadButton->setVisible(true);
+        if (mW.referenceActiveButton)   mW.referenceActiveButton->setVisible(true);
+        if (mW.referenceMatchButton)    mW.referenceMatchButton->setVisible(true);
+        if (mW.masterOutputCombo)      mW.masterOutputCombo->setVisible(true);
+        if (mW.masterInsertList)       mW.masterInsertList->setVisible(true);
+        if (mW.masterPresetButton)     mW.masterPresetButton->setVisible(true);
+        mMasterInsertLabel.setVisible(true);
+        mMasterEqCurveComponent.setVisible(true);
         if (onEnterThisTrack) onEnterThisTrack();
     }
 }
@@ -115,9 +152,13 @@ void MixerPanel::hideThisTrackStack() {
         mW.releaseLabel,    mW.releaseSlider,
         mW.editRegionButton,
         mW.masterLabel,     mW.masterSlider,
-        mW.masterMuteButton, mW.masterDimButton, mW.masterOutputCombo,
+        mW.masterMuteButton, mW.masterDimButton, mW.masterMonoButton,
+        mW.masterClipResetButton, mW.masterLoudnessLabel,
+        mW.referenceLoadButton, mW.referenceActiveButton, mW.referenceMatchButton, mW.masterOutputCombo,
+        mW.masterInsertList, mW.masterPresetButton, &mMasterInsertLabel,
         &mPanLabel, &mInsertLabel, &mInputLabel,
-        mPan, mInsertList, mInput
+        mPan, mInsertList, mInput,
+        &mMasterEqCurveComponent
     };
     for (auto* c : stack) if (c) c->setVisible(false);
 }
@@ -146,6 +187,11 @@ void MixerPanel::updateMasterMeter(float rawPeakL, float rawPeakR, int64_t nowMs
     repaint(mMasterMeterArea);
 }
 
+void MixerPanel::updateCpuMeter(double cpuLoadFraction) {
+    int percent = static_cast<int>(std::round(std::clamp(cpuLoadFraction, 0.0, 1.0) * 100.0));
+    mCpuMeterLabel.setText("CPU: " + juce::String(percent) + "%", juce::dontSendNotification);
+}
+
 void MixerPanel::clearMasterClip() {
     mMasterClipLatched = false;
     repaint(mMasterMeterArea);
@@ -166,7 +212,7 @@ void MixerPanel::paint(juce::Graphics& g) {
 
     mTitleLabel.setColour(juce::Label::textColourId, f.glow);
     mTrackNameLabel.setColour(juce::Label::textColourId, f.ink.withAlpha(0.9f));
-    for (auto* l : { &mPanLabel, &mInsertLabel, &mInputLabel }) {
+    for (auto* l : { &mPanLabel, &mInsertLabel, &mInputLabel, &mMasterInsertLabel }) {
         l->setColour(juce::Label::textColourId, f.ink.withAlpha(0.7f));
     }
 
@@ -229,6 +275,30 @@ void MixerPanel::setPerTrackControls(juce::Slider* pan, InsertSlotListComponent*
     resized();
 }
 
+/** How much room the master insert stack needs: its label, the slot list at
+    whatever height its rows ask for, and the preset button under it. Zero when
+    MainComponent has not handed the panel a list -- a headless test, or the
+    All Tracks mode. */
+int MixerPanel::masterInsertStackHeight() const {
+    if (mW.masterInsertList == nullptr || !mW.masterInsertList->isVisible()) return 0;
+    int h = 15 + mW.masterInsertList->getOptimalHeight() + 4;
+    if (mW.masterPresetButton != nullptr && mW.masterPresetButton->isVisible()) h += 22 + 4;
+    return h;
+}
+
+/** Label, slot list, preset button -- top-down, off the top of the master area,
+    so the master's own chain sits directly under the word MASTER. */
+void MixerPanel::layoutMasterInsertStack(juce::Rectangle<int>& masterArea) {
+    if (mW.masterInsertList == nullptr || !mW.masterInsertList->isVisible()) return;
+    mMasterInsertLabel.setBounds(masterArea.removeFromTop(15));
+    mW.masterInsertList->setBounds(masterArea.removeFromTop(mW.masterInsertList->getOptimalHeight()));
+    masterArea.removeFromTop(4);
+    if (mW.masterPresetButton != nullptr && mW.masterPresetButton->isVisible()) {
+        mW.masterPresetButton->setBounds(masterArea.removeFromTop(22));
+        masterArea.removeFromTop(4);
+    }
+}
+
 void MixerPanel::layoutPair(juce::Rectangle<int>& area, juce::Label* label,
                             juce::Component* control, int labelH, int controlH) {
     if (control == nullptr || !control->isVisible()) return;
@@ -241,7 +311,9 @@ void MixerPanel::layoutPair(juce::Rectangle<int>& area, juce::Label* label,
 
 void MixerPanel::resized() {
     auto area = getLocalBounds().reduced(10);
-    mTitleLabel.setBounds(area.removeFromTop(22));
+    auto titleArea = area.removeFromTop(22);
+    mTitleLabel.setBounds(titleArea.removeFromLeft(std::max(0, titleArea.getWidth() - 70)));
+    mCpuMeterLabel.setBounds(titleArea);
 
     // Two-position toggle (This Track | All Tracks) under the title.
     auto tabs = area.removeFromTop(26);
@@ -258,24 +330,61 @@ void MixerPanel::resized() {
     mTrackNameLabel.setBounds(area.removeFromTop(18));
     area.removeFromTop(6);
 
-    // Master volume and routing are pinned to the bottom.
+    // Master volume, EQ curve, reference track & monitoring controls pinned to bottom.
     if (mW.masterSlider != nullptr) {
-        auto masterArea = area.removeFromBottom(115);
+        auto masterArea = area.removeFromBottom(220 + masterInsertStackHeight());
         if (mW.masterLabel) mW.masterLabel->setBounds(masterArea.removeFromTop(18));
 
-        auto topRow = masterArea.removeFromTop(24);
-        int comboW = topRow.getWidth() / 2;
-        if (mW.masterOutputCombo && mW.masterOutputCombo->isVisible()) {
-            mW.masterOutputCombo->setBounds(topRow.removeFromLeft(comboW).reduced(1));
+        layoutMasterInsertStack(masterArea);
+
+        // Master EQ Curve
+        if (mMasterEqCurveComponent.isVisible()) {
+            mMasterEqCurveComponent.setBounds(masterArea.removeFromTop(55).reduced(1));
+            masterArea.removeFromTop(4);
         }
-        int btnW = topRow.getWidth() / 2;
+
+        // Row 1: OutputCombo, Mute, Dim, Mono
+        auto row1 = masterArea.removeFromTop(22);
+        int itemW1 = row1.getWidth() / 4;
+        if (mW.masterOutputCombo && mW.masterOutputCombo->isVisible()) {
+            mW.masterOutputCombo->setBounds(row1.removeFromLeft(itemW1).reduced(1));
+        }
         if (mW.masterMuteButton && mW.masterMuteButton->isVisible()) {
-            mW.masterMuteButton->setBounds(topRow.removeFromLeft(btnW).reduced(1));
+            mW.masterMuteButton->setBounds(row1.removeFromLeft(itemW1).reduced(1));
         }
         if (mW.masterDimButton && mW.masterDimButton->isVisible()) {
-            mW.masterDimButton->setBounds(topRow.reduced(1));
+            mW.masterDimButton->setBounds(row1.removeFromLeft(itemW1).reduced(1));
+        }
+        if (mW.masterMonoButton && mW.masterMonoButton->isVisible()) {
+            mW.masterMonoButton->setBounds(row1.reduced(1));
         }
         masterArea.removeFromTop(4);
+
+        // Row 2: Ref A/B, Match LUFS, Loudness readout, Clip Reset
+        auto row2 = masterArea.removeFromTop(22);
+        int itemW2 = row2.getWidth() / 4;
+        if (mW.referenceActiveButton && mW.referenceActiveButton->isVisible()) {
+            mW.referenceActiveButton->setBounds(row2.removeFromLeft(itemW2).reduced(1));
+        }
+        if (mW.referenceMatchButton && mW.referenceMatchButton->isVisible()) {
+            mW.referenceMatchButton->setBounds(row2.removeFromLeft(itemW2).reduced(1));
+        }
+        if (mW.masterLoudnessLabel && mW.masterLoudnessLabel->isVisible()) {
+            mW.masterLoudnessLabel->setBounds(row2.removeFromLeft(itemW2).reduced(1));
+        }
+        if (mW.masterClipResetButton && mW.masterClipResetButton->isVisible()) {
+            mW.masterClipResetButton->setBounds(row2.reduced(1));
+        }
+        masterArea.removeFromTop(4);
+
+        // Row 3: load a reference song. A row of its own, full width, because
+        // squeezing a fifth control into row 2 would shrink all five -- and the
+        // label has to be readable enough to say what the thing IS to somebody
+        // who has never used a reference track.
+        if (mW.referenceLoadButton && mW.referenceLoadButton->isVisible()) {
+            mW.referenceLoadButton->setBounds(masterArea.removeFromTop(22).reduced(1));
+            masterArea.removeFromTop(4);
+        }
 
         auto sliderAndMeter = masterArea;
         mMasterMeterArea = sliderAndMeter.removeFromRight(14);

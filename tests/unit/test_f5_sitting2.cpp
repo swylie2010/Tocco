@@ -6,11 +6,14 @@
 #include <engine/AudioEngine.h>
 #include <shadow/ShadowState.h>
 
+#include "TestFixtures.h"
+
 using namespace MusiqueBox;
 
 TEST_CASE("F5 Sitting 2 - Rule 25 Domain Parameter Validation & Rejection", "[f5][effect_metadata]") {
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     UndoStack undoStack;
 
     Track track;

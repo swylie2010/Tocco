@@ -6,15 +6,19 @@
 #include <shadow/ShadowState.h>
 #include <ui/MainComponent.h>
 
+#include "TestFixtures.h"
+
 using namespace MusiqueBox;
 
 TEST_CASE("F6 Open The Instrument - Window Lifetime & Focus & Presets", "[f6][plugin_window]") {
     // Standard headless initialization
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     UndoStack undoStack;
 
-    MainComponent mainComp(project, engine, undoStack);
+    auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+    MainComponent& mainComp = *mainCompOwner;
 
     // Track setup
     Track track;

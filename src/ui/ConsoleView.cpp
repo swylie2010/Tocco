@@ -85,6 +85,9 @@ void ConsoleView::rebuild(const std::vector<Track>& tracks,
         strip->onMuteToggled   = [this, id] { if (onMuteToggled) onMuteToggled(id); };
         strip->onSoloToggled   = [this, id] { if (onSoloToggled) onSoloToggled(id); };
         strip->onSelect        = [this, id] { if (onSelect) onSelect(id); };
+        strip->onAutomationModeChanged = [this, id](TrackAutomationMode mode) {
+            if (onAutomationModeChanged) onAutomationModeChanged(id, mode);
+        };
         strip->onInstrumentClick = [this, id, stripPtr = strip.get()] {
             if (onInstrumentClick) onInstrumentClick(id, &stripPtr->instrumentChipForTest());
         };
@@ -102,6 +105,9 @@ void ConsoleView::rebuild(const std::vector<Track>& tracks,
         };
         strip->onSendLevelDragEnded = [this, id](const std::string& targetBusId, float db) {
             if (onSendLevelDragEnded) onSendLevelDragEnded(id, targetBusId, db);
+        };
+        strip->onApplyChannelStripPreset = [this, id](const std::string& presetPath) {
+            if (onApplyChannelStripPreset) onApplyChannelStripPreset(id, presetPath);
         };
         mRow.addAndMakeVisible(*strip);
         mStrips.push_back(std::move(strip));
@@ -123,6 +129,24 @@ void ConsoleView::layoutStrips() {
 void ConsoleView::resized() {
     mViewport.setBounds(getLocalBounds());
     layoutStrips();
+}
+
+void ConsoleView::setVolumeQuietly(const std::string& trackId, float db) {
+    for (auto& strip : mStrips) {
+        if (strip->trackId() == trackId) {
+            strip->setVolumeQuietly(db);
+            break;
+        }
+    }
+}
+
+void ConsoleView::setPanQuietly(const std::string& trackId, float pan) {
+    for (auto& strip : mStrips) {
+        if (strip->trackId() == trackId) {
+            strip->setPanQuietly(pan);
+            break;
+        }
+    }
 }
 
 } // namespace MusiqueBox

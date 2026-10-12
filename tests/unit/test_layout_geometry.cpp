@@ -11,6 +11,8 @@
 #include <ui/TrackHeaderComponent.h>
 #include <ui/MixerPanel.h>
 
+#include "TestFixtures.h"
+
 using namespace MusiqueBox;
 
 // juce::Button::triggerClick() posts an async command message (handled off
@@ -53,12 +55,14 @@ static juce::MouseEvent createMockMouseEvent(float x, float y, juce::Component* 
 }
 
 TEST_CASE("Arrange origin equals left column width", "[gui][layout]") {
-    juce::ScopedJuceInitialiser_GUI guiInit;
+    // Process-lifetime JUCE GUI active
     {
         ProjectState project;
-        AudioEngine engine;
+        auto engineOwner = TestFixtures::makeEngine();
+        AudioEngine& engine = *engineOwner;
         UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
         // Beat 0 must map to the left edge of the arrange area = 230px column.
         REQUIRE(mainComp.getBeatForX(Layout::kLeftColumnW) == 0.0);
@@ -98,14 +102,15 @@ TEST_CASE("TrackHeaderComponent lays out chips and reports clicks", "[gui][layou
         REQUIRE(tile.armBounds().getWidth() == 20);
         REQUIRE(tile.armBounds().getHeight() == 17);
 
-        // UX1: M/S/arm chips grow to 24x20 when tile height >= 60
+        // UX1: M/S/arm chips grow when tile height >= 60 -- to 24x24 since
+        // F51 s1 (2026-09-16), the minimum comfortable target; was 24x20.
         tile.setBounds(0, 0, (int)Layout::kLeftColumnW, (int)Layout::kDefaultTrackH);
         REQUIRE(tile.muteChipBounds().getWidth() == 24);
-        REQUIRE(tile.muteChipBounds().getHeight() == 20);
+        REQUIRE(tile.muteChipBounds().getHeight() == 24);
         REQUIRE(tile.soloChipBounds().getWidth() == 24);
-        REQUIRE(tile.soloChipBounds().getHeight() == 20);
+        REQUIRE(tile.soloChipBounds().getHeight() == 24);
         REQUIRE(tile.armBounds().getWidth() == 24);
-        REQUIRE(tile.armBounds().getHeight() == 20);
+        REQUIRE(tile.armBounds().getHeight() == 24);
     }
     // juce::shutdownJuce_GUI();
 }
@@ -185,9 +190,11 @@ TEST_CASE("Left column stacks track tiles in lockstep with arrange rows", "[gui]
     // juce::initialiseJuce_GUI();
     {
         ProjectState project;
-        AudioEngine engine;
+        auto engineOwner = TestFixtures::makeEngine();
+        AudioEngine& engine = *engineOwner;
         UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
@@ -233,8 +240,9 @@ TEST_CASE("Left column stacks track tiles in lockstep with arrange rows", "[gui]
 TEST_CASE("Ruler scrub maps x to beat at new arrange origin", "[gui][gestures]") {
     // juce::initialiseJuce_GUI();
     {
-        ProjectState project; AudioEngine engine; UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        ProjectState project; auto engineOwner = TestFixtures::makeEngine(); AudioEngine& engine = *engineOwner; UndoStack undoStack(10);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
         mainComp.getDeviceManager().removeAudioCallback(&mainComp);
         float topBar = mainComp.getTopBarHeight();
@@ -247,12 +255,13 @@ TEST_CASE("Ruler scrub maps x to beat at new arrange origin", "[gui][gestures]")
 // Gesture 2: a click on a region at its new screen coords selects it -- proven
 // by Delete removing exactly that region. Region at beat 4 (rx=230+4*15=290),
 // length 4 (rw=60), so x=310 lands inside it; y is inside track 0's row body
-// (yPos(0) = getTopBarHeight()+30).
+// (yPos(0) = arrangeRowsTopY()).
 TEST_CASE("Region select lands on the region at the new origin", "[gui][gestures]") {
     // juce::initialiseJuce_GUI();
     {
-        ProjectState project; AudioEngine engine; UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        ProjectState project; auto engineOwner = TestFixtures::makeEngine(); AudioEngine& engine = *engineOwner; UndoStack undoStack(10);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
         mainComp.getDeviceManager().removeAudioCallback(&mainComp);
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
@@ -261,7 +270,7 @@ TEST_CASE("Region select lands on the region at the new origin", "[gui][gestures
         r.startBeat = 4.0; r.lengthBeats = 4.0;
         track.regions.push_back(r);
 
-        float rowY = mainComp.getTopBarHeight() + 30.0f + 19.0f;
+        float rowY = mainComp.arrangeRowsTopY() + 19.0f;
         mainComp.mouseDown(createMockMouseEvent(310.0f, rowY, &mainComp));
         // The selected region is the one Delete removes.
         REQUIRE(mainComp.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)));
@@ -270,14 +279,43 @@ TEST_CASE("Region select lands on the region at the new origin", "[gui][gestures
     // juce::shutdownJuce_GUI();
 }
 
+// Delete with NOTHING selected must not touch the song. Before 2026-09-16 a
+// click on empty lane made the track active and Delete then removed the whole
+// track (F51 s2 notes §4.1) -- one stray click cost a track. The deliberate
+// route is the track name's right-click menu, and the status line says so.
+TEST_CASE("Delete with no region selected keeps the track and says how to delete one", "[gui][gestures]") {
+    ProjectState project; auto engineOwner = TestFixtures::makeEngine(); AudioEngine& engine = *engineOwner; UndoStack undoStack(10);
+    auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+    MainComponent& mainComp = *mainCompOwner;
+    mainComp.setSize(1280, 720);
+    mainComp.getDeviceManager().removeAudioCallback(&mainComp);
+    mainComp.buttonClicked(&mainComp.getAddTrackButton());
+    Region r; r.id = "rgn_keep"; r.type = RegionType::Midi;
+    r.startBeat = 4.0; r.lengthBeats = 4.0;
+    project.tracks[0].regions.push_back(r);
+
+    // Beat 20 (x = 230 + 20*15 = 530) is empty lane on track 0: the click
+    // selects the track but no region.
+    float rowY = mainComp.arrangeRowsTopY() + 19.0f;
+    mainComp.mouseDown(createMockMouseEvent(530.0f, rowY, &mainComp));
+    const auto undoDepthBefore = undoStack.getUndoSize();
+    REQUIRE(mainComp.keyPressed(juce::KeyPress(juce::KeyPress::deleteKey)));
+
+    REQUIRE(project.tracks.size() == 1);
+    REQUIRE(project.tracks[0].regions.size() == 1);
+    CHECK(undoStack.getUndoSize() == undoDepthBefore);
+    CHECK(mainComp.getFlashMessage().contains("Delete Track"));
+}
+
 // Gesture 3: drag-move drops the clip on the right track and beat at the new
 // origin. Grab region (beat 4, len 4) at its middle (x=320) and drag +30px
 // (=+2 beats) to x=350 -> startBeat becomes 6, still on track 0.
 TEST_CASE("Drag-move clip lands on the right track and beat", "[gui][gestures]") {
     // juce::initialiseJuce_GUI();
     {
-        ProjectState project; AudioEngine engine; UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        ProjectState project; auto engineOwner = TestFixtures::makeEngine(); AudioEngine& engine = *engineOwner; UndoStack undoStack(10);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
         mainComp.getDeviceManager().removeAudioCallback(&mainComp);
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
@@ -286,7 +324,7 @@ TEST_CASE("Drag-move clip lands on the right track and beat", "[gui][gestures]")
         r.startBeat = 4.0; r.lengthBeats = 4.0;
         track.regions.push_back(r);
 
-        float rowY = mainComp.getTopBarHeight() + 30.0f + 19.0f;
+        float rowY = mainComp.arrangeRowsTopY() + 19.0f;
         mainComp.mouseDown(createMockMouseEvent(320.0f, rowY, &mainComp));
         mainComp.mouseDrag(createMockMouseEvent(350.0f, rowY, &mainComp));
         mainComp.mouseUp(createMockMouseEvent(350.0f, rowY, &mainComp));
@@ -305,35 +343,39 @@ TEST_CASE("Drag-move clip lands on the right track and beat", "[gui][gestures]")
 TEST_CASE("Trim-left and trim-right stay region-relative at the new origin", "[gui][gestures]") {
     // juce::initialiseJuce_GUI();
     {
-        ProjectState project; AudioEngine engine; UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        ProjectState project; auto engineOwner = TestFixtures::makeEngine(); AudioEngine& engine = *engineOwner; UndoStack undoStack(10);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
         mainComp.getDeviceManager().removeAudioCallback(&mainComp);
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
-        auto& track = project.tracks[0];
+        // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+        // undo() deserialises the whole project, so a reference held across an undo
+        // dangles. No expected value in this test is changed.
+        auto track = [&]() -> Track& { return project.tracks[0]; };
         Region r; r.id = "rgn_trim"; r.type = RegionType::Midi;
         r.startBeat = 4.0; r.lengthBeats = 8.0;
-        track.regions.push_back(r);
+        track().regions.push_back(r);
 
-        float rowY = mainComp.getTopBarHeight() + 30.0f + 19.0f;
+        float rowY = mainComp.arrangeRowsTopY() + 19.0f;
 
         // Trim-left: grab the left 8px zone (x=293, offset 3) and pull to beat 2.
         mainComp.mouseDown(createMockMouseEvent(293.0f, rowY, &mainComp));
         mainComp.mouseDrag(createMockMouseEvent(260.0f, rowY, &mainComp));
         mainComp.mouseUp(createMockMouseEvent(260.0f, rowY, &mainComp));
-        REQUIRE(track.regions[0].startBeat == 2.0);
-        REQUIRE(track.regions[0].lengthBeats == 10.0);
+        REQUIRE(track().regions[0].startBeat == 2.0);
+        REQUIRE(track().regions[0].lengthBeats == 10.0);
         undoStack.undo(project);
-        REQUIRE(track.regions[0].startBeat == 4.0);
-        REQUIRE(track.regions[0].lengthBeats == 8.0);
+        REQUIRE(track().regions[0].startBeat == 4.0);
+        REQUIRE(track().regions[0].lengthBeats == 8.0);
 
         // Trim-right: grab the right 8px zone (x=407, offset 117 of rw=120) and
         // push the end to beat 14.
         mainComp.mouseDown(createMockMouseEvent(407.0f, rowY, &mainComp));
         mainComp.mouseDrag(createMockMouseEvent(440.0f, rowY, &mainComp));
         mainComp.mouseUp(createMockMouseEvent(440.0f, rowY, &mainComp));
-        REQUIRE(track.regions[0].startBeat == 4.0);
-        REQUIRE(track.regions[0].lengthBeats == 10.0);
+        REQUIRE(track().regions[0].startBeat == 4.0);
+        REQUIRE(track().regions[0].lengthBeats == 10.0);
     }
     // juce::shutdownJuce_GUI();
 }
@@ -345,8 +387,9 @@ TEST_CASE("Trim-left and trim-right stay region-relative at the new origin", "[g
 TEST_CASE("Track-height resize fires only within the arrange band", "[gui][gestures]") {
     // juce::initialiseJuce_GUI();
     {
-        ProjectState project; AudioEngine engine; UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        ProjectState project; auto engineOwner = TestFixtures::makeEngine(); AudioEngine& engine = *engineOwner; UndoStack undoStack(10);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
         mainComp.getDeviceManager().removeAudioCallback(&mainComp);
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
@@ -354,8 +397,8 @@ TEST_CASE("Track-height resize fires only within the arrange band", "[gui][gestu
         REQUIRE(track.rowHeight == Layout::kDefaultTrackH);
 
         // Resize band is the row's last 5px: y=[yPos(0)+kDefaultTrackH-5, yPos(0)+kDefaultTrackH],
-        // yPos(0) = getTopBarHeight()+30.
-        float handleY = mainComp.getTopBarHeight() + 30.0f + Layout::kDefaultTrackH - 2.0f;
+        // yPos(0) follows the ruler and global lanes.
+        float handleY = mainComp.arrangeRowsTopY() + Layout::kDefaultTrackH - 2.0f;
 
         // Left column (x=200): no resize -- that band belongs to the tile.
         mainComp.mouseDown(createMockMouseEvent(200.0f, handleY, &mainComp));
@@ -377,8 +420,9 @@ TEST_CASE("Track-height resize fires only within the arrange band", "[gui][gestu
 TEST_CASE("Add-automation double-click uses the new origin", "[gui][gestures]") {
     // juce::initialiseJuce_GUI();
     {
-        ProjectState project; AudioEngine engine; UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        ProjectState project; auto engineOwner = TestFixtures::makeEngine(); AudioEngine& engine = *engineOwner; UndoStack undoStack(10);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
         mainComp.getDeviceManager().removeAudioCallback(&mainComp);
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
@@ -386,7 +430,7 @@ TEST_CASE("Add-automation double-click uses the new origin", "[gui][gestures]") 
         mainComp.getAutomationButton().setToggleState(true, juce::sendNotification);
         REQUIRE(mainComp.isAutomationModeActive());
 
-        float rowY = mainComp.getTopBarHeight() + 30.0f + 19.0f;
+        float rowY = mainComp.arrangeRowsTopY() + 19.0f;
         mainComp.mouseDoubleClick(createMockMouseEvent(320.0f, rowY, &mainComp));
         REQUIRE(track.automationLanes.size() == 1);
         REQUIRE(track.automationLanes[0].points.size() == 1);
@@ -403,8 +447,9 @@ TEST_CASE("Add-automation double-click uses the new origin", "[gui][gestures]") 
 TEST_CASE("Old painted-header coords no longer arm or open color", "[gui][gestures]") {
     // juce::initialiseJuce_GUI();
     {
-        ProjectState project; AudioEngine engine; UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        ProjectState project; auto engineOwner = TestFixtures::makeEngine(); AudioEngine& engine = *engineOwner; UndoStack undoStack(10);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
         mainComp.getDeviceManager().removeAudioCallback(&mainComp);
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
@@ -438,8 +483,9 @@ TEST_CASE("Old painted-header coords no longer arm or open color", "[gui][gestur
 TEST_CASE("Right column docks Loops by default and swaps to Mixer", "[gui][layout]") {
     // juce::initialiseJuce_GUI();
     {
-        ProjectState project; AudioEngine engine; UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        ProjectState project; auto engineOwner = TestFixtures::makeEngine(); AudioEngine& engine = *engineOwner; UndoStack undoStack(10);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
 
         // (a) Loops is the docked column by default.
@@ -476,8 +522,9 @@ TEST_CASE("Right column docks Loops by default and swaps to Mixer", "[gui][layou
 TEST_CASE("Relocated controls live inside the Mixer panel (G2)", "[gui][layout]") {
     // juce::initialiseJuce_GUI();
     {
-        ProjectState project; AudioEngine engine; UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        ProjectState project; auto engineOwner = TestFixtures::makeEngine(); AudioEngine& engine = *engineOwner; UndoStack undoStack(10);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
 
         auto* panel = mainComp.getMixerPanelForTest();
@@ -507,9 +554,11 @@ TEST_CASE("Mixer panel per-track controls follow track selection", "[gui][layout
     // juce::initialiseJuce_GUI();
     {
         ProjectState project;
-        AudioEngine engine;
+        auto engineOwner = TestFixtures::makeEngine();
+        AudioEngine& engine = *engineOwner;
         UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
@@ -556,6 +605,72 @@ TEST_CASE("Mixer panel per-track controls follow track selection", "[gui][layout
     // juce::shutdownJuce_GUI();
 }
 
+// The same invariant as the test above, reached the way a user actually
+// reaches it: by clicking the track's LANE in the arrange area instead of its
+// tile in the left column.
+//
+// Fix wave 1 routed the tile's onSelect through updateParamsPanel(), which
+// re-runs layoutMixerPanelPerTrack -- and the test above froze that one path.
+// Every arrange-area selection site (MainComponent.cpp mouseDown, region hit,
+// empty-lane click, region drag/trim start) assigned mActiveTrackId and then
+// called only repaint(), which in JUCE schedules a paint and never re-runs
+// layout. So the docked Mixer panel kept showing the PREVIOUSLY selected
+// track's insert list -- and because each list's "+ Add Effect" callback has
+// its destination track id bound at construction (wireInsertList), the next
+// effect added went to the wrong track while the panel looked right.
+//
+// Sowily found this by ear: effects he added after clicking into a second
+// track's lane landed on the first track, and the panel never cleared.
+TEST_CASE("Mixer panel per-track controls follow ARRANGE-AREA track selection", "[gui][layout]") {
+    {
+        ProjectState project;
+        auto engineOwner = TestFixtures::makeEngine();
+        AudioEngine& engine = *engineOwner;
+        UndoStack undoStack(10);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
+        mainComp.setSize(1280, 720);
+        mainComp.buttonClicked(&mainComp.getAddTrackButton());
+        mainComp.buttonClicked(&mainComp.getAddTrackButton());
+        mainComp.timerCallback(); // force the deferred tile rebuild (harness pattern)
+
+        mainComp.buttonClicked(&mainComp.getMixerToggleButtonForTest());
+        REQUIRE(mainComp.mixerPanelVisibleForTest());
+        auto* panel = mainComp.getMixerPanelForTest();
+        REQUIRE(panel != nullptr);
+        REQUIRE(project.tracks.size() == 2);
+
+        auto* fxA = mainComp.insertListForTest(0);
+        auto* fxB = mainComp.insertListForTest(1);
+        REQUIRE(fxA != nullptr);
+        REQUIRE(fxB != nullptr);
+
+        // Start on track A through the known-good tile path.
+        auto* tileA = mainComp.trackHeaderTileForTest(0);
+        REQUIRE(tileA != nullptr);
+        simulateClick(*tileA);
+        REQUIRE(fxA->isVisible());
+        REQUIRE(fxA->getParentComponent() == panel);
+        REQUIRE_FALSE(fxB->isVisible());
+
+        // Now select track B by clicking inside its lane, left of the right
+        // column so the hit lands in the arrange band and not on the panel.
+        const float laneX = mainComp.arrangeRightXForTest() - 40.0f;
+        const float laneY = mainComp.trackRowCentreYForTest(1);
+        mainComp.mouseDown(createMockMouseEvent(laneX, laneY, &mainComp));
+        mainComp.mouseUp(createMockMouseEvent(laneX, laneY, &mainComp));
+
+        REQUIRE(project.tracks[1].id == mainComp.activeTrackIdForTest());
+
+        // RED before the fix: the panel still showed track A's effects list,
+        // whose add-effect callback is bound to track A.
+        REQUIRE(fxB->isVisible());
+        REQUIRE(fxB->getParentComponent() == panel);
+        REQUIRE_FALSE(fxA->isVisible());
+        REQUIRE(panel->trackNameForTest().toStdString() == project.tracks[1].name);
+    }
+}
+
 // Task 7 (M2.5): the toolbar's standalone File button is retired in favour of
 // an always-visible File/Edit/View/Track/Playback/Options/Help menu bar
 // (juce::MenuBarComponent + AppMenuBarModel). This asserts the model exposes
@@ -566,9 +681,11 @@ TEST_CASE("Menu bar present, File button removed", "[gui][layout]") {
     // juce::initialiseJuce_GUI();
     {
         ProjectState project;
-        AudioEngine engine;
+        auto engineOwner = TestFixtures::makeEngine();
+        AudioEngine& engine = *engineOwner;
         UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
 
         auto names = mainComp.menuBarNamesForTest();
@@ -610,9 +727,11 @@ TEST_CASE("Menu bar File -> New is guarded and still resets when confirmed", "[g
     // juce::initialiseJuce_GUI();
     {
         ProjectState project;
-        AudioEngine engine;
+        auto engineOwner = TestFixtures::makeEngine();
+        AudioEngine& engine = *engineOwner;
         UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
 
         // -- Guarded: with unsaved changes present, New must NOT reset
@@ -646,9 +765,11 @@ TEST_CASE("createNewProject resets the project directly, without a guard", "[gui
     // juce::initialiseJuce_GUI();
     {
         ProjectState project;
-        AudioEngine engine;
+        auto engineOwner = TestFixtures::makeEngine();
+        AudioEngine& engine = *engineOwner;
         UndoStack undoStack(10);
-        MainComponent mainComp(project, engine, undoStack);
+        auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+        MainComponent& mainComp = *mainCompOwner;
         mainComp.setSize(1280, 720);
 
         mainComp.buttonClicked(&mainComp.getAddTrackButton());
@@ -663,9 +784,11 @@ TEST_CASE("createNewProject resets the project directly, without a guard", "[gui
 
 TEST_CASE("Toolbar tier chooser prevents overlapping at any window width", "[gui][layout]") {
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     UndoStack undoStack(10);
-    MainComponent mainComp(project, engine, undoStack);
+    auto mainCompOwner = TestFixtures::makeMainComponent(project, engine, undoStack);
+    MainComponent& mainComp = *mainCompOwner;
     
     // Test the chooser with and without the Finish button visible
     for (bool showFinish : { false, true }) {

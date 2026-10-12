@@ -13,6 +13,7 @@ class StreamQueue:
     def __init__(self, stream):
         self.stream = stream
         self.queue = queue.Queue()
+        self.eof_reached = False
         self.thread = threading.Thread(target=self._populate_queue)
         self.thread.daemon = True
         self.thread.start()
@@ -23,6 +24,7 @@ class StreamQueue:
             if line:
                 self.queue.put(line)
             else:
+                self.eof_reached = True
                 self.queue.put(None)
                 break
 
@@ -99,7 +101,9 @@ def _recv_matching_response(proc, req_id, method_name, timeout=10.0):
             if time.monotonic() >= deadline:
                 last_seen = "\n".join(recent_lines[-5:]) if recent_lines else "<no output>"
                 raise HarnessTimeoutError(
-                    f"Timeout of {timeout:.1f}s expired waiting for response to {method_name} (req_id={req_id}). EOF reached."
+                    f"Timeout of {timeout:.1f}s expired waiting for response to {method_name} (req_id={req_id}). "
+                    + ("EOF reached." if getattr(stdout_queue, "eof_reached", False)
+                       else "No response arrived before the deadline.")
                 )
             continue
 

@@ -5,11 +5,14 @@
 #include <engine/AudioEngine.h>
 #include <shadow/ShadowState.h>
 
+#include "TestFixtures.h"
+
 using namespace MusiqueBox;
 
 TEST_CASE("F7 Cycle And Repeat - State, Commands, Validation & Undo/Redo", "[f7][cycle][state]") {
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
 
     SECTION("SetCycleRegionCommand updates state and engine with undo/redo") {
         REQUIRE(project.loopStart == 0.0);
@@ -74,7 +77,8 @@ TEST_CASE("F7 Cycle And Repeat - State, Commands, Validation & Undo/Redo", "[f7]
 
 TEST_CASE("F7 Cycle And Repeat - MIDI Region Looping Rule 25 Test", "[f7][midi_looping][rule25]") {
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
 
     Track track;
     track.id = "trk_midi_1";
@@ -122,7 +126,9 @@ TEST_CASE("F7 Cycle And Repeat - MIDI Region Looping Rule 25 Test", "[f7][midi_l
 
 TEST_CASE("F7 Cycle And Repeat - Milestone R11 Sitting 2 Rule 25 Requirement Tests", "[f7][r11][sitting2]") {
     ProjectState project;
-    AudioEngine engine;
+    project.projectFilePath = "test_project.tocco";
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
 
     SECTION("(a) Exact cycle pass sample count at 120 BPM, 48 kHz, cycle 0->2 beats") {
         // Requirement: at 120 BPM, 48 kHz, cycle 0->2 beats, block 512:
@@ -193,11 +199,13 @@ TEST_CASE("F7 Cycle And Repeat - Milestone R11 Sitting 2 Rule 25 Requirement Tes
         SUCCEED("Engine processed degenerate cycle without stack overflow");
     }
 
-    SECTION("(c) Recording refused while cycle is enabled (Rule 21 & R11 spec)") {
+    SECTION("(c) Recording accepted while cycle is enabled (F20 spec)") {
+        // R30 s1: Record needs an armed track; a MIDI one needs no audio input.
+        Track keys; keys.id = "trk_keys"; keys.name = "Keys"; keys.type = TrackType::Midi; keys.isArmed = true;
+        project.tracks.push_back(keys);
         engine.setCycleEnabled(true);
         ToggleRecordingCommand toggleRec(engine);
-        REQUIRE_FALSE(toggleRec.execute(project));
-        REQUIRE(toggleRec.getErrorMessage() == "Recording during a cycle is not supported yet: disable the cycle (C) or record without it.");
+        REQUIRE(toggleRec.execute(project));
     }
 }
 

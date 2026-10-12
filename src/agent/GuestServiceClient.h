@@ -2,10 +2,12 @@
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 #include <state/StateModels.h>
+#include <engine/JobQueue.h>
 #include <map>
 #include <string>
 #include <vector>
 #include <memory>
+#include <thread>
 
 namespace MusiqueBox {
 
@@ -27,6 +29,12 @@ struct GuestJob {
     std::string sourceMidiRegionId;
     std::string regenerateRegionId;
     double requestBpm{120.0};
+    bool imported{false};
+    std::string projectId;
+    uint64_t sessionGeneration{0};
+    uint64_t sourceRevision{0};
+    std::vector<std::string> affectedIds;
+    std::string outputGeneration;
 };
 
 class GuestServiceClientListener {
@@ -43,7 +51,9 @@ class GuestServiceClient : public juce::Thread {
 public:
     static GuestServiceClient* getActiveInstance();
 
-    GuestServiceClient(ProjectState& project);
+    explicit GuestServiceClient(ProjectState& project,
+                                std::string serviceId = {},
+                                bool registerAsActiveInstance = true);
     ~GuestServiceClient() override;
 
     void addListener(GuestServiceClientListener* listener);
@@ -58,9 +68,20 @@ public:
     void stopGuest();
 
     // Job management
-    std::string submitJob(const std::string& trackId, double startBeat, double lengthBeats, int pitch, const std::string& voice = "", const std::string& sourceMidiTrackId = "", const std::string& sourceMidiRegionId = "");
-    std::string submitRegenerateJob(const std::string& regenerateRegionId, const std::string& trackId, double startBeat, double lengthBeats, const std::string& voice, const std::string& payloadJson);
+    std::string submitJob(const std::string& trackId, double startBeat, double lengthBeats, int pitch, const std::string& voice = "", const std::string& sourceMidiTrackId = "", const std::string& sourceMidiRegionId = "", const ProjectJobContext& context = {});
+    std::string submitRegenerateJob(const std::string& regenerateRegionId, const std::string& trackId, double startBeat, double lengthBeats, const std::string& voice, const std::string& payloadJson, const ProjectJobContext& context = {});
+    std::string submitCapabilityJob(const std::string& serviceId, const std::string& capabilityName, const std::string& trackId, double startBeat, double lengthBeats, const juce::var& payload);
     bool cancelJob(const std::string& jobId);
+    bool markJobImported(const std::string& jobId);
+    bool claimJobImport(const std::string& jobId, const ProjectJobContext& current,
+                        std::string& outReason);
+    
+    // F27 Service capability & quarantine inspection
+    std::vector<std::string> getGuestCapabilities() const;
+    bool isServiceQuarantined(const std::string& serviceId);
+    void quarantineService(const std::string& serviceId, const std::string& reason);
+    void unquarantineService(const std::string& serviceId);
+    std::string getQuarantineReason(const std::string& serviceId) const;
     
     static juce::var createSingingPayload(const ProjectState& project, const std::string& trackId, const std::string& regionId, double startBeat, double lengthBeats, const juce::File& audioFile, int sampleRate = 44100);
     static std::pair<int, int> countTruncatedNotes(const Region& midiRegion, double startBeat, double lengthBeats);
@@ -83,6 +104,7 @@ public:
     void notifyFinished(const std::string& jobId, const std::string& audioFile, const std::string& trackId, double startBeat, double lengthBeats);
 
 private:
+    void joinSpawnThreadWithDeadline();
     void handleProcessExit();
     bool writeToGuest(const juce::var& json);
     
@@ -99,6 +121,7 @@ private:
     void* mChildStd_OUT_Rd{nullptr};
     void* mProcessHandle{nullptr};
     void* mThreadHandle{nullptr};
+    void* mJobObjectHandle{nullptr};
 #else
     int mChildStd_IN_Wr{-1};
     int mChildStd_OUT_Rd{-1};
@@ -121,6 +144,16 @@ private:
     std::vector<std::string> mAvailableVoices;
     std::vector<GuestVoice> mVoicesWithMetadata;
     std::string mModelVersion;
+    // Empty selects the original singing guest.  A non-empty id resolves the
+    // executable from ServiceRegistry, so heavyweight capabilities occupy the
+    // same protocol socket without being hard-coded into the host.
+    std::string mServiceId;
+    bool mRegisteredAsActiveInstance{true};
+
+    std::vector<std::string> mGuestCapabilities;
+    std::map<std::string, bool> mQuarantinedServices;
+    std::map<std::string, std::string> mQuarantineReasons;
+    std::map<std::string, juce::int64> mQuarantineTimestamps;
 
     juce::ListenerList<GuestServiceClientListener> mListeners;
     
@@ -134,6 +167,9 @@ private:
     };
     std::unique_ptr<HeartbeatChecker> mHeartbeatChecker;
     std::shared_ptr<std::atomic<bool>> mAliveToken;
+    std::mutex mSpawnMutex;
+    std::thread mSpawnThread;
+    std::atomic<bool> mSpawnRunning{false};
     
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GuestServiceClient)
 };

@@ -9,8 +9,11 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <memory>
 
+#include "TestFixtures.h"
+
 TEST_CASE("Offline engine renders sine wave to WAV and passes RMS assertion", "[engine]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);
@@ -68,7 +71,8 @@ TEST_CASE("Offline engine renders sine wave to WAV and passes RMS assertion", "[
 }
 
 TEST_CASE("AudioEngine renders MIDI note sound through soft-synth", "[engine][midi]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);
@@ -100,7 +104,8 @@ TEST_CASE("AudioEngine renders MIDI note sound through soft-synth", "[engine][mi
 }
 
 TEST_CASE("AudioEngine stopped state monitoring and master gain fader", "[engine][monitoring][master_gain]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);
@@ -158,7 +163,8 @@ TEST_CASE("AudioEngine stopped state monitoring and master gain fader", "[engine
 }
 
 TEST_CASE("AudioEngine track volume/pan parameter automation application", "[engine][automation]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);
@@ -224,7 +230,8 @@ TEST_CASE("AudioEngine track volume/pan parameter automation application", "[eng
 }
 
 TEST_CASE("SynthVoice note-off decays to silence within release time", "[engine][midi]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);
@@ -290,7 +297,8 @@ TEST_CASE("SynthVoice note-off decays to silence within release time", "[engine]
 }
 
 TEST_CASE("AudioEngine master soft-limiter and PolyBLEP square/saw rendering", "[engine][dsp]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);
@@ -340,7 +348,8 @@ TEST_CASE("AudioEngine master soft-limiter and PolyBLEP square/saw rendering", "
 }
 
 TEST_CASE("Sampled instrument default sound rendering", "[engine][sampled]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
     std::vector<MusiqueBox::AudioEngine::EngineTrackInfo> tracks;
     tracks.push_back({"t_rec", MusiqueBox::TrackType::Midi, true, false, false, 0.0f, 0.0f, 0, {}, 0.004f, 0.1f, 0.65f, 0.15f, 4});
@@ -361,14 +370,16 @@ TEST_CASE("Sampled instrument default sound rendering", "[engine][sampled]") {
 }
 
 TEST_CASE("Sampled instrument malformed SFZ handling", "[engine][sampled]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
     bool success = engine.loadSFZFile("non_existent_file_xyz_123.sfz");
     REQUIRE_FALSE(success);
 }
 
 TEST_CASE("Milestone T6: Metronome time signature accenting and PCM click buffer", "[engine][metronome][t6]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);
@@ -396,7 +407,8 @@ TEST_CASE("Milestone T6: Metronome time signature accenting and PCM click buffer
 }
 
 TEST_CASE("Milestone T6: Quarantine list caching and instant lookup", "[engine][quarantine][t6]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
     
     std::string fakePlugin = "crashed_plugin_test_123.vst3";
@@ -406,7 +418,8 @@ TEST_CASE("Milestone T6: Quarantine list caching and instant lookup", "[engine][
 }
 
 TEST_CASE("T9 Sitting 1: applyTrackDsp operates strictly on live block sample count (A12-1)", "[engine][t9]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);
@@ -457,7 +470,8 @@ TEST_CASE("T9 Sitting 1: applyTrackDsp operates strictly on live block sample co
 }
 
 TEST_CASE("T9 Sitting 1: Metronome accents downbeat in 6/8; 5/8 renders a non-silent click (A12-5, A12-7)", "[engine][metronome][t9]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);
@@ -498,7 +512,8 @@ TEST_CASE("T9 Sitting 1: Metronome accents downbeat in 6/8; 5/8 renders a non-si
 }
 
 TEST_CASE("T9 Sitting 1: Quarantine invalidates cache immediately on live engine (A12-9)", "[engine][quarantine][t9]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
 
     std::string testPluginId = "live_quarantine_test_plugin_" + std::to_string(juce::Time::getMillisecondCounter()) + ".vst3";
@@ -512,7 +527,8 @@ TEST_CASE("T9 Sitting 1: Quarantine invalidates cache immediately on live engine
 }
 
 TEST_CASE("T9R Sitting 1: Rewind after stop resetsCursors and renders notes at beat 0 (A13-1)", "[engine][t9r]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);
@@ -560,7 +576,7 @@ TEST_CASE("T9R Sitting 1: RealTimeTripwire violation handler receives allocation
     static std::atomic<int> violationCount{0};
     violationCount = 0;
 
-    setTripwireViolationHandler([](const char*, std::size_t) {
+    rtSetViolationHandler([](const RtViolationRecord&) {
         violationCount.fetch_add(1, std::memory_order_relaxed);
     });
 
@@ -577,14 +593,15 @@ TEST_CASE("T9R Sitting 1: RealTimeTripwire violation handler receives allocation
     REQUIRE(gRealTimeTripwireActive == false);
     REQUIRE(violationCount.load() > 0);
 
-    setTripwireViolationHandler(nullptr);
+    rtSetViolationHandler(nullptr);
 #else
     SUCCEED("Tripwire allocations disabled in Release mode");
 #endif
 }
 
 TEST_CASE("T9R Sitting 1: applyTrackDsp operates strictly on live block sample count with insert (A12-1)", "[engine][dsp][t9r]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);
@@ -614,7 +631,8 @@ TEST_CASE("T9R Sitting 1: applyTrackDsp operates strictly on live block sample c
 }
 
 TEST_CASE("T9R Sitting 1: Metronome 6/8 renders 3 full bars with downbeat clicks (A13-3, A13-4)", "[engine][metronome][t9r]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);

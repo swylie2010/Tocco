@@ -56,6 +56,7 @@ public:
     void drawComboBox(juce::Graphics& g, int width, int height, bool isDown,
                       int buttonX, int buttonY, int buttonW, int buttonH,
                       juce::ComboBox& box) override;
+    void positionComboBoxText(juce::ComboBox& box, juce::Label& label) override;
     // M2.5 Task 7: the always-visible menu bar is chrome like the toolbar, so
     // it reads from the active Finish too (skin rule S2) instead of falling
     // back to LookAndFeel_V4's default dark-theme menu bar colours.

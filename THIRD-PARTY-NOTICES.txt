@@ -78,8 +78,51 @@ D. Catch2 Test Framework
 E. Signalsmith Stretch Library
 ------------------------------
 * Copyright (c) 2022-2026 Geraint Luff / Signalsmith Audio Ltd.
-* License: MIT License (see Section 3 below)
+* License: MIT License (see MIT LICENSE text above).
 * Website: https://github.com/Signalsmith-Audio/signalsmith-stretch
+
+F. choc (Classy Header-Only Classes)
+------------------------------------
+* Copyright (c) Tracktion Corporation
+* License: ISC License (permissive)
+* Website: https://github.com/Tracktion/choc
+
+G. sfzcore
+----------
+* Copyright (c) sfztools and contributors
+* License: BSD 2-Clause License
+* Website: https://github.com/sfztools/sfzcore
+
+H. Tocco Starter and Diagnostic Loop Libraries
+-----------------------------------------------
+* The 128 legacy diagnostic loops in assets/loops are Tocco-authored generated
+  fixtures. They are labelled FIXTURE in the product and are not represented as
+  human performances.
+* The 48 files named in assets/loops/STARTER_PACK.json are Tocco-authored
+  arrangements rendered from the following already-bundled sample banks. Exact
+  source-file and result hashes are retained in assets/PROVENANCE.json.
+  - ColomboADK FreePats acoustic drum samples: Marcos Guglielmetti; assembled
+    for FreePats by Roberto. GPL-2.0-or-later WITH the bank's sampling exception.
+  - Finger Bass YR: Andrea Biasior / FreePats. CC0-1.0.
+  - Spanish Classical Guitar: Roberto / FreePats. CC0-1.0.
+  - Piano FB: Piotr Barcz / FreePats. CC0-1.0.
+  - Ukulele: Mateusz Dabrowski / FreePats. CC0-1.0.
+* Source terms and creator notes ship beside each bank under assets/sounds/.
+  These arrangements are sample-based works, not newly recorded performances.
+
+I. Tocco SFZ Instrument Sample Packs (12 Playable Presets)
+-----------------------------------------------------------
+* The playable preset manifests are under assets/presets/ and point to their
+  corresponding banks under assets/sounds/. Each bank carries its own creator
+  README and complete licence text; most are CC0-1.0, while ColomboADK uses
+  GPL-2.0-or-later WITH its sampling exception.
+* Audited presets: Accordion, Acoustic Guitar, Acoustic Piano, Bass, Brass,
+  Drum Kit, Electric Bass, Electric Guitar, Electric Piano, Hang, Harp, Strings.
+* Legacy category identifiers retained for compatibility with older manifests:
+  acoustic_piano.sfz, electric_piano.sfz, acoustic_guitar.sfz,
+  electric_guitar.sfz, electric_bass.sfz, synth_lead.sfz, synth_pad.sfz,
+  strings_section.sfz, brass_section.sfz, orchestral_percussion.sfz.
+
 
 ------------------------------------------------------------------------
 2. BUNDLED FONTS (SIL OPEN FONT LICENSE v1.1)
@@ -229,21 +272,297 @@ directory.
 The following sound sets are licensed under the Creative Commons CC0 1.0 
 Universal (CC0 1.0) Public Domain Dedication.
 
-* Acoustic Piano (Old Piano FB): Developed by FreePats.
+* Acoustic Piano (Old Piano FB - PianoFB 20200401.sfz, PianoFB small 20200401.sfz): Developed by FreePats.
   Website: http://freepats.zenvoid.org/Piano/honky-tonk-piano.html#PianoFB
-* Electric Piano (FM Piano 2): Developed by FreePats.
+* Electric Piano (FM Piano 2 - FM-Piano2 20161112.sfz): Developed by FreePats.
   Website: http://freepats.zenvoid.org/ElectricPiano/synthesized-piano.html#FM_Piano2
-* Lately Bass: Developed by FreePats.
+* Acoustic Guitar (AcousticGuitar.sfz): REMOVED 2026-09-10 by F47. It was the
+  synthesised stub described at 7.1.1. Replaced by the Spanish Classical Guitar
+  listed at 7.1.0.
+* Electric Guitar (ElectricGuitar.sfz): REMOVED 2026-09-10 by F47. It was the
+  synthesised stub described at 7.1.1. Replaced by the Electric Guitar FSBS
+  listed at 7.1.0.
+* Lately Bass (LatelyBass 20240409.sfz): Developed by FreePats.
   Website: http://freepats.zenvoid.org/
-* Strings (Synth Strings 1): Developed by FreePats.
+* Strings (Synth Strings 1 - SynthStrings1 20200528.sfz): Developed by FreePats.
   Website: http://freepats.zenvoid.org/Synthesizer/synth-strings.html#SynthStrings1
+* Brass Ensemble (BrassEnsemble.sfz): REMOVED 2026-09-10 by F47. It was the
+  synthesised stub described at 7.1.1. Replaced by Synth Brass 2 at 7.1.2.
+  ** SEE THE CORRECTION AT 7.1.1 -- THIS IS NOT A RECORDED ENSEMBLE. **
+* Church Organ (ChurchOrgan.sfz): Developed for Tocco project (CC0 1.0).
+  ** SEE THE CORRECTION AT 7.1.1 -- THIS IS NOT A RECORDED ORGAN. **
+* Saw Lead (SawLead.sfz): REMOVED 2026-09-10 by F47. Replaced by Synth Bass
+  Lead at 7.1.2.
+  ** SEE THE CORRECTION AT 7.1.1. **
+* Warm Pad (WarmPad.sfz): REMOVED 2026-09-10 by F47. Replaced by Synth Pad
+  Choir at 7.1.2.
+  ** SEE THE CORRECTION AT 7.1.1. **
 
 The CC0 1.0 Universal license text is available at:
 https://creativecommons.org/publicdomain/zero/1.0/legalcode
 
+7.1.0 Recorded instruments added by F47 (CC0 1.0 Universal)
+-----------------------------------------------------------
+Added 2026-09-10 (F47 stage 1). All five are real recordings published by the
+FreePats project. For each one the licence sentence was read from the
+instrument's own page on the day it was retrieved -- not from the filename and
+not from FreePats' general reputation -- and the page quoted below carries it.
+Retrieval date for all five: 2026-09-10. Sowily gave the listening verdict the
+same day ("they all sound good to me") before any of it was installed.
+
+* Spanish Classical Guitar (SpanishClassicalGuitar-20190618.sfz, 48 samples):
+  Developed by FreePats. Released under CC0 1.0.
+  Website: https://freepats.zenvoid.org/Guitar/acoustic-guitar.html
+  Page states: "Published under the terms of the Creative Commons CC0 1.0
+  public domain dedication."
+  ** REPLACES the synthesised stub described at 7.1.1. **
+
+* Electric Guitar FSBS, clean bridge pickup
+  (EGuitarFSBS-clean bridge small 20260807.sfz, 13 samples):
+  Developed by FreePats. Released under CC0 1.0.
+  Website: https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html
+  Page states: "Published under the terms of the Creative Commons CC0 1.0
+  public domain dedication."
+  ** REPLACES the synthesised stub described at 7.1.1. **
+
+* Ukulele (Ukulele 20260811.sfz, 15 samples):
+  Developed by FreePats. Released under CC0 1.0.
+  Website: https://freepats.zenvoid.org/GuitarFamily/ukulele.html
+  Page states: "Published under the terms of the Creative Commons CC0 1.0
+  public domain dedication."
+
+* Button Accordion HN (PRESET Button Accordion HN tuned.sfz, 34 samples):
+  Developed by FreePats, from the work of michael02022. Released under CC0 1.0.
+  Website: https://freepats.zenvoid.org/Organ/accordion.html
+  Page states: "Published under the terms of the Creative Commons CC0 1.0
+  public domain dedication."
+
+* Timpani (Timpani 20240809.sfz, 21 samples):
+  Developed by FreePats from the Versilian Community Sample Library (VCSL),
+  a CC0 sample library created by Versilian Studios LLC. Released under CC0 1.0.
+  Website: https://freepats.zenvoid.org/Percussion/orchestral-percussion.html
+  Page states: "Made with samples of the Versilian Community Sample Library,
+  a CC0 sample library created by Versilian Studios LLC."
+
+7.1.2 Instruments added by F47 batch 2 (CC0 1.0 Universal)
+-----------------------------------------------------------
+Added 2026-09-10. Retrieved 2026-09-10. For every pack below the licence was read
+from the licence file INSIDE the archive, not from the web page it was linked
+from -- a single FreePats page can list packs under different terms, and 7.2's
+drum kit is the proof. Sowily gave the listening verdict ("they are all good")
+before any of it was installed. Credits are reproduced from each pack's own
+readme; where a performer is named, the performer is named here.
+
+RECORDED INSTRUMENTS
+* Finger Bass YR (FingerBassYR 20190930.sfz, 12 samples):
+  Created by Andrea Biasior from a Yamaha RBX bass guitar, sent to FreePats
+  September 2019; edited for FreePats by roberto@zenvoid.org.
+  https://freepats.zenvoid.org/ElectricGuitar/clean-electric-bass.html
+
+* Concert Harp (ConcertHarp-small-20200702.sfz, 22 samples):
+  From the Versilian Community Sample Library (VCSL), created by Versilian
+  Studios LLC. Performer: K. Smith, Boston MA, recorded 2015-01-26 with 2x Rode
+  NT1-A and 2x AT Pro 37. Assembled for FreePats by roberto@zenvoid.org.
+  https://freepats.zenvoid.org/OrchestralStrings/harp.html
+
+* Xylophone, medium mallets (Xylophone-MediumMallets-20200706.sfz, 18 samples):
+  From the Versilian Community Sample Library, created by Versilian Studios LLC.
+  Assembled for FreePats by roberto@zenvoid.org.
+  https://freepats.zenvoid.org/ChromaticPercussion/xylophone.html
+
+* Tubular Bells (TubularBells small 20241130.sfz, 10 samples):
+  From the Versilian Community Sample Library, created by Versilian Studios LLC.
+  Assembled for FreePats by roberto@zenvoid.org.
+  https://freepats.zenvoid.org/ChromaticPercussion/tubular-bells.html
+
+* Hang, D minor (Hang-D-minor 20220330.sfz, 51 samples):
+  Performer: Mar, who let the FreePats project record her hang. Recorded July
+  2017 at the Medialab-Prado auditorium, Madrid, by Gonzalo and Roberto
+  (roberto@zenvoid.org) with a Zoom H1.
+  https://freepats.zenvoid.org/ChromaticPercussion/hang.html
+
+* Ocarina (Ocarina 20241002.sfz, 13 samples):
+  Performed and recorded January 2019 by Xavimart (Javier), from his own
+  instrument collection, with Gonzalo and Roberto, using two Zoom H1 recorders.
+  https://freepats.zenvoid.org/Wind/ocarina.html
+
+* Recorder (Recorder-20201205.sfz, plus the noise-layer variants
+  RecorderN1-20201205.sfz and RecorderN2-20201205.sfz; 34 samples shared
+  between them):
+  A wooden recorder performed and recorded by Eugene Vlaskin, March 2020.
+  https://freepats.zenvoid.org/Wind/recorder.html
+
+SYNTHESISED INSTRUMENTS -- these are synths, and are labelled as synths. They
+replace three of the stubs described at 7.1.1; the objection to those stubs was
+never that they were generated, it was that all six were the SAME generated file
+mapped across the whole keyboard.
+* Synth Brass 2 (SynthBrass2 20240610.sfz, 10 samples):
+  Samples by the Strix SoundFont Team, sent to FreePats June 2018. Emulates the
+  "BRASS 7" patch of the Yamaha DX7, recorded from Dexed, a software synthesizer.
+  https://freepats.zenvoid.org/Synthesizer/synth-brass.html
+  ** REPLACES the Brass Ensemble stub. It is a SYNTH brass, not a recorded
+     ensemble; a recorded brass ensemble under a free licence still does not
+     exist at this source, and is a named missing family under F47 1.4. **
+
+* Synth Pad Choir (SynthPadChoir 20200516.sfz, 12 samples):
+  Samples by Elf of Happy and Love, sent to FreePats April 2020, made with the
+  ZynAddSubFX software synthesizer; edited by roberto@zenvoid.org.
+  https://freepats.zenvoid.org/Synthesizer/synth-pad.html
+  ** REPLACES the Warm Pad stub. **
+
+* Synth Bass Lead (SynthBassLead 20200522.sfz, 18 samples):
+  Samples by Elf of Happy and Love, sent to FreePats April 2020, made with the
+  Surge software synthesizer; edited by roberto@zenvoid.org.
+  https://freepats.zenvoid.org/Synthesizer/synth-lead.html
+  ** REPLACES the Saw Lead stub. **
+
+7.1.3 Orchestral instruments added by F64 (CC0 1.0 Universal)
+-------------------------------------------------------------
+Added 2026-10-11. Retrieved 2026-10-11 from VS Chamber Orchestra 2: Community
+Edition (VSCO 2 CE), https://github.com/sgossner/VSCO-2-CE, SFZ branch at commit
+6dd651d55dde97fd4028699be9d4481f26917891 (2019-01-17). The licence was read from
+the LICENSE file at that commit: CC0 1.0 Universal.
+
+Credits, as the library's README states them: recorded by Sam Gossner and Simon
+Dalzell; sample cutting by Elan Hickler/Soundemote. Versilian Studios.
+VSCO: CE homepage: http://vis.versilstudios.net/vsco-community.html
+
+The library's Readme.txt also ASKS (a request, not a licence term) that the
+samples are not sold directly, that improvements are kept open, and that credit
+is given to Versilian Studios/Sam Gossner and/or Ivy Audio/Simon Dalzell with a
+link to the homepage. Tocco ships them inside instruments, not as a sample
+product, and credits them here.
+
+Changes made: each WAV was converted losslessly to FLAC at its own bit depth, and
+each .sfz's default_path was folded into its sample= lines, by
+tools/f64_content/import_vsco.py. Every file was checked against the library's
+own git fingerprint before conversion; tools/f64_content/vsco_import_manifest.json
+records each one. Key-switch (-KS) instruments were not imported.
+
+RECORDED INSTRUMENTS
+* Violin Section (Sustained, Vibrato) (ViolinEnsSusVib.sfz, 22 samples)
+* Violin Section (Tremolo) (ViolinEnsTrem.sfz, 21 samples)
+* Violin Section (Pizzicato) (ViolinEnsPizz.sfz, 44 samples)
+* Violin Section (Spiccato) (ViolinEnsSpic.sfz, 44 samples)
+* Viola Section (Sustained, Vibrato) (ViolaEnsSusVib.sfz, 26 samples)
+* Viola Section (Pizzicato) (ViolaEnsPizz.sfz, 46 samples)
+* Cello Section (Sustained, Vibrato) (CelloEnsSusVib.sfz, 27 samples)
+* Cello Section (Pizzicato) (CelloEnsPizz.sfz, 52 samples)
+* Cello Section (Tremolo) (CelloEnsTrem.sfz, 25 samples)
+* Solo Violin (Vibrato) (SViolinVib.sfz, 30 samples)
+* Solo Violin (Pizzicato) (SViolinPizz.sfz, 44 samples)
+* Contrabass (Sustained, Vibrato) (ContrabassSusVB.sfz, 26 samples)
+* Contrabass (Pizzicato) (ContrabassPizz.sfz, 40 samples)
+* Trumpet (Sustained) (TrumpetSus.sfz, 20 samples)
+* Trumpet (Staccato) (TrumpetStac.sfz, 66 samples)
+* Trumpet (Straight Mute) (TrumpetStraightMuteSus.sfz, 16 samples)
+* French Horn (Sustained) (FHornSus.sfz, 29 samples)
+* French Horn (Staccato) (FHornStac.sfz, 54 samples)
+* Trombone (Sustained) (TromboneSus.sfz, 31 samples)
+* Trombone (Staccato) (TromboneStac.sfz, 55 samples)
+* Tuba (Sustained) (TubaSus.sfz, 23 samples)
+* Flute (Sustained, Vibrato) (FluteSusVib.sfz, 13 samples)
+* Flute (Staccato) (FluteStac.sfz, 48 samples)
+* Piccolo (Sustained) (PiccoloSus.sfz, 5 samples)
+* Oboe (Sustained, Vibrato) (OboeSusVib.sfz, 18 samples)
+* Clarinet (Sustained) (ClarinetSus.sfz, 33 samples)
+* Clarinet (Staccato) (ClarinetStac.sfz, 64 samples)
+* Bassoon (Sustained) (BassoonSus.sfz, 25 samples)
+* Marimba (Marimba.sfz, 10 samples)
+* Glockenspiel (Glockenspiel.sfz, 6 samples)
+* Pipe Organ (Full) (OrganLoud.sfz, 21 samples)
+* Pipe Organ (Soft) (OrganQuiet.sfz, 21 samples)
+
+  ** These are RECORDED strings, brass and winds. They sit beside, and do not
+     replace, the synthesised Synth Strings 1 and Synth Brass 2 of 7.1.2, which
+     stay labelled as synths. Pipe Organ (Full/Soft) is a recorded organ; the
+     one-sample organ stub of 7.1.1 is unchanged and still labelled as a stub. **
+
+7.1.4 FreePats second batch, added by F64 (CC0 1.0 Universal)
+-------------------------------------------------------------
+Added 2026-10-12, after Sowily heard all eight. Retrieved 2026-10-12 from FreePats,
+https://freepats.zenvoid.org/ (archives on freepats.zenvoid.org and
+github.com/freepats). The licence was read from the cc0.txt, LICENSE.txt or
+readme.txt INSIDE each archive: CC0 1.0 Universal for all eight. Each archive's
+sha256 is in tools/f64_content/freepats_batch2_manifest.json.
+
+Credits, as each pack's readme states them:
+* Upright Piano KW (UprightPianoKW-20220221.sfz, 66 samples) and Upright piano KW
+  (small, bright) (UprightPianoKW-small-bright-20190703.sfz, 26 samples):
+  recorded by Gonzalo and Roberto (roberto@zenvoid.org), January 2017, from a
+  Kawai upright piano. RECORDED.
+* FM Synthesized Piano 1 (FM-Piano1 20190916.sfz, 36 samples): made by Roberto
+  for FreePats, recorded from the Hexter software synthesizer (a model of the
+  Yamaha DX7). SYNTHESISED, labelled as an electric piano.
+* EGuitar Jazz Bridge (2 takes) (EGuitarFSBS-jazz bridge 20260807 (2 takes).sfz,
+  60 samples) and EGuitar Dist1 Bridge (2 takes)
+  (EGuitarFSBS-dist1 bridge 20220911 (2 takes).sfz, 60 samples): FreePats, direct-sampled Fender electric
+  guitar processed through amplifier and effects. The packs name no person.
+  RECORDED.
+* Tenor Saxophone (TenorSaxophone-20200717.sfz, 46 samples): samples from the
+  Versilian Community Sample Library by Versilian Studios LLC, assembled for
+  FreePats. RECORDED.
+* Synth Lead Square (SynthSquare 20200512.sfz, 19 samples) and Sweep Pad
+  (SweepPad 20190813.sfz, 13 samples): made by Roberto for FreePats with
+  ZynAddSubFX/Yoshimi. SYNTHESISED, labelled as synths.
+
+Changes made: each .sfz got a "//+ Category:" line so the picker groups it with
+its siblings. The two guitars record every note four times; Tocco keeps the
+first two takes of each (tools/f64_content/trim_round_robins.py) so each fits
+the player's 600 MB memory budget, and only the samples those files use are
+shipped. Every recorded note and both loudness layers are kept.
+
+NOT FOUND: a steel-string acoustic guitar. FreePats has none, and no
+redistributable alternative was found on 2026-10-12. It is reported missing,
+not replaced by another sound.
+
+7.1.1 Correction: six of the entries above are ONE synthesised file
+-------------------------------------------------------------------
+Added 2026-09-10 (F47), from measurement, not from reading the filenames.
+
+STATUS 2026-09-10, after batch 2: FIVE of the six are REPAIRED. Acoustic Guitar
+and Electric Guitar became recordings (7.1.0); Brass Ensemble, Saw Lead and Warm
+Pad became real multi-sampled SYNTHS (7.1.2). The last three stayed synthesised
+on purpose -- the objection was never that they were generated, it was that all
+six were the SAME generated file mapped lokey=0 hikey=127.
+
+ONE REMAINS: Church Organ (assets/sounds/organ) still holds the stub described
+below. Nothing organ-shaped was in the material Sowily auditioned, and installing
+content he has not heard would spend the listening gate rather than pass it.
+
+Brass is additionally a NAMED MISSING FAMILY under F47 section 1.4: what ships
+now is an honest synth brass, and a recorded brass ensemble under a free licence
+does not exist at this source. Its catalogue offers a tenor saxophone, and a
+saxophone is not a brass ensemble; renaming one to fill the slot would be this
+correction's own fault committed in a new place.
+
+The six sound sets originally listed above as "Developed for Tocco project" --
+Acoustic Guitar, Electric Guitar, Brass Ensemble, Church Organ, Saw Lead and
+Warm Pad -- are not six instruments. Each folder contains a single sample,
+samples/C4.wav, and all six of those files are byte-for-byte identical:
+
+    sha256 28a0c4dd3d277dea...  (assets/sounds/<each of the six>/samples/C4.wav)
+
+Each .sfz maps that one sample across the entire keyboard, lokey=0 hikey=127
+from pitch_keycenter=60, so every note outside middle C is that same file
+resampled -- four octaves down at the bottom of the range, three up at the top.
+
+The file is synthesised, measured by the project's own detector
+(tools/loop_analysis.py against assets/loop_detector_thresholds.json):
+inharmonicity 0.00 cents against a floor of 8.0, harmonic prominence 116.0 dB
+against a ceiling of 60.0, noise fraction 0.0000, high-band roll-off 0.3 dB.
+A recording cannot produce those numbers.
+
+Nothing here is a licensing problem -- the file is the project's own and CC0 is
+correct for it. What was wrong is the description: naming a synthesised tone
+"Acoustic Guitar" and listing it six times as six sound sets. The names are left
+in place, and this correction sits beside them, until F47 replaces the content.
+A synthesised Saw Lead and Warm Pad are honest as SYNTHS; what is not honest is
+that they are the same file as the guitars.
+
 7.2 Drum Kit (GNU GPL v2 or later with Hydrogen Sampling Exception)
 ------------------------------------------------------------------
-* Drum Kit (ColomboADK FreePats): Developed by FreePats.
+* Drum Kit (ColomboADK FreePats - ColomboADK FreePats 20200530.sfz): Developed by FreePats.
   Website: https://freepats.zenvoid.org/
   Copyright: (C) 2006 by Marcos Guglielmetti <marcospcmusica@gmail.com>
   Assembled by: roberto@zenvoid.org for the FreePats project, 2016-2020.
@@ -264,3 +583,94 @@ https://creativecommons.org/publicdomain/zero/1.0/legalcode
   but you are not obligated to do so. If you do not wish to do so, delete this
   exception statement from your version.
 
+7.3 Bundled Loops (CC0 1.0 Universal) -- GENERATED IN THIS REPOSITORY
+--------------------------------------------------------------------
+Corrected 2026-09-10 (F47). This section previously read "Tocco Permissive Loop
+Pack (205 Loops across 10 genres and 8 instrument categories)" and sat under
+THIRD-PARTY notices. No such third-party pack exists and no such pack was ever
+obtained from anyone. What ships is 128 WAV files in assets/loops/, every one of
+them synthesised in this repository by tests/fixtures/build_loop_pack.py. Round 28
+corrected the same false claim in assets/PROVENANCE.json, which had credited the
+files to "Sowily's Tocco Live Session Recordings"; this file was not corrected at
+the same time and carried the third-party framing for a further twelve days.
+
+* assets/loops/ -- 128 generated loops, no third-party rights and no performer.
+  Author: the Tocco project, via tests/fixtures/build_loop_pack.py.
+  Released under Creative Commons CC0 1.0 Universal (CC0 1.0).
+  Website: https://creativecommons.org/publicdomain/zero/1.0/
+  Per-file records, including the generator and its version, are in
+  assets/PROVENANCE.json, which is the authority for this directory.
+
+7.3.1 Detector Corpus (tests/fixtures/loop_corpus/)
+--------------------------------------------------
+F31c sitting 1 builds a labelled corpus that the loop-content detector is proven
+against. Ten of its twenty files are excerpts of the sample packs named in 7.1 and
+7.2 above, decoded to WAV and, for the drum material, laid out on a grid --  the
+audio itself is unaltered, only where each copy starts was chosen:
+
+* recorded_piano_*.wav -- FreePats "Piano FB 20200401" (7.1, CC0 1.0). Recorded by
+  Piotr Barcz from a Francis Bacon player piano with a Zoom H1n.
+  http://freepats.zenvoid.org/Piano/honky-tonk-piano.html#PianoFB
+* recorded_bass_drum.wav, recorded_snare.wav, recorded_closed_hihat.wav,
+  recorded_ride_cymbal.wav, recorded_low_tom.wav -- FreePats "ColomboADK FreePats
+  20200530" (7.2, GNU GPL v2 or later with the Hydrogen sampling exception), from
+  the Colombo Hydrogen Drumkit 1.0, (C) 2006 Marcos Guglielmetti.
+
+The remaining ten (synth_sine_*.wav, synth_stack_*.wav) are generated by
+tests/fixtures/build_loop_corpus.py and carry no third-party rights.
+
+7.4 Windows Media Foundation MP3 Audio Encoder (Microsoft Windows Native API)
+-----------------------------------------------------------------------------
+* MP3 Export Pipeline: Utilizes Windows Media Foundation (IMFTransform / IMFSinkWriter)
+  native MP3 Encoding API provided by Microsoft Windows OS.
+  Royalty-free native system API provided by Microsoft Corporation.
+
+------------------------------------------------------------------------
+8. OPTIONAL LOCAL STEM-SEPARATION RUNTIME (NOT BUNDLED)
+------------------------------------------------------------------------
+Tocco can invoke Demucs 4 with the named htdemucs architecture through the
+offline `guest/stem_separator.py` service. Demucs source code is published by
+Meta Research under the MIT License:
+https://github.com/facebookresearch/demucs
+
+Neither Demucs, PyTorch, nor htdemucs model weights are distributed with Tocco.
+The repository did not establish a redistribution licence for the pretrained
+weights during F46, so they are deliberately excluded. A user who separately
+installs the runtime and supplies weights must verify that their use is lawful,
+set TOCCO_DEMUCS_MODEL to the local weight file, and set
+TOCCO_DEMUCS_MODEL_SHA256 to its expected SHA-256. Tocco performs no model
+download and refuses a missing or mismatched checksum by name.
+
+
+
+------------------------------------------------------------------------
+9. THIRD-PARTY AUDIO PLUGINS (NOT BUNDLED, NOT CLAIMED)
+------------------------------------------------------------------------
+Added 2026-09-11.
+
+Tocco HOSTS plugins. It does not ship any.
+
+On Windows Tocco loads VST3 (.vst3) and CLAP (.clap) plugins that the USER has
+installed, found by scanning each format's standard system locations (Options ->
+Plugin Manager -> Scan All Plugins). Nothing in this repository, and nothing in
+a packaged Tocco build, contains a third-party plugin binary.
+
+This section exists because that was briefly untrue. Three installers --
+Dexed 1.0.1, Helm 0.9.0 and Surge XT 1.3.4, about 205 MB -- were committed to
+the repository's local history in commit c8e3a03 as convenient test material.
+All three are other people's GPLv3 programs. Distributing a GPLv3 binary
+obliges the distributor to also offer that program's corresponding source, and
+none of the three was named anywhere in this file: Tocco was carrying them
+without crediting them.
+
+They never left this machine. publish.ps1 builds the public commit from a
+whitelist that does not include Plugins/, the pre-push hook blocks the same
+path, and the published remote was verified not to contain the commit. They are
+now untracked and .gitignored as well, so the mistake cannot be repeated by
+accident. The files remain on the developer's disk as test material, which is
+ordinary use and carries no distribution obligation.
+
+If you want these plugins, get them from their authors:
+* Dexed     -- https://github.com/asb2m10/dexed          (GPLv3)
+* Helm      -- https://tytel.org/helm/                   (GPLv3)
+* Surge XT  -- https://surge-synthesizer.github.io/       (GPLv3)

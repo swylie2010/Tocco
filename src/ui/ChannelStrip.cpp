@@ -1,6 +1,7 @@
 #include <ui/ChannelStrip.h>
 #include <ui/MetalLookAndFeel.h>
 #include <ui/Finish.h>
+#include <state/CommandVocabulary.h>
 
 namespace MusiqueBox {
 
@@ -48,6 +49,27 @@ ChannelStrip::ChannelStrip() {
     mSolo.onClick = [this] { if (onSoloToggled) onSoloToggled(); };
     mSolo.getProperties().set("metalStyle", "chip");
     addAndMakeVisible(mSolo);
+
+    mAutomationModeBtn.setClickingTogglesState(false);
+    mAutomationModeBtn.setTooltip("Automation mode (Read, Touch, Latch, Write)");
+    mAutomationModeBtn.getProperties().set("metalStyle", "chip");
+    mAutomationModeBtn.onClick = [this] {
+        juce::PopupMenu menu;
+        menu.addItem(1, "Read", true, mAutomationMode == TrackAutomationMode::Read);
+        menu.addItem(2, "Touch", true, mAutomationMode == TrackAutomationMode::Touch);
+        menu.addItem(3, "Latch", true, mAutomationMode == TrackAutomationMode::Latch);
+        menu.addItem(4, "Write", true, mAutomationMode == TrackAutomationMode::Write);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&mAutomationModeBtn), [this](int result) {
+            if (result >= 1 && result <= 4) {
+                TrackAutomationMode newMode = TrackAutomationMode::Read;
+                if (result == 2) newMode = TrackAutomationMode::Touch;
+                else if (result == 3) newMode = TrackAutomationMode::Latch;
+                else if (result == 4) newMode = TrackAutomationMode::Write;
+                if (onAutomationModeChanged) onAutomationModeChanged(newMode);
+            }
+        });
+    };
+    addAndMakeVisible(mAutomationModeBtn);
 
     mInstrumentChip.setClickingTogglesState(false);
     mInstrumentChip.getProperties().set("metalStyle", "chip");
@@ -132,6 +154,37 @@ void ChannelStrip::updateOutputSelectorItems() {
     mOutputSelector.setSelectedId(selectId, juce::dontSendNotification);
 }
 
+static juce::Colour getAutomationModeColour(TrackAutomationMode mode) {
+    switch (mode) {
+        case TrackAutomationMode::Touch: return juce::Colour(0xff22c55e); // green
+        case TrackAutomationMode::Latch: return juce::Colour(0xfff97316); // orange
+        case TrackAutomationMode::Write: return juce::Colour(0xffef4444); // red
+        case TrackAutomationMode::Read:
+        default:                         return juce::Colour(0xff888888); // grey
+    }
+}
+
+void ChannelStrip::setAutomationModeQuietly(TrackAutomationMode mode, bool isRecording) {
+    mAutomationMode = mode;
+    mIsRecordingGesture = isRecording;
+    juce::String text = trackAutomationModeToString(mode);
+    if (isRecording) {
+        text = juce::String::charToString(0x25cf) + " " + text;
+    }
+    mAutomationModeBtn.setButtonText(text);
+    mAutomationModeBtn.setColour(juce::TextButton::buttonColourId, getAutomationModeColour(mode));
+    mAutomationModeBtn.setColour(juce::TextButton::textColourOffId, juce::Colours::white);
+    repaint();
+}
+
+void ChannelStrip::setVolumeQuietly(float db) {
+    mFader.setValue(db, juce::dontSendNotification);
+}
+
+void ChannelStrip::setPanQuietly(float pan) {
+    mPan.setValue(pan, juce::dontSendNotification);
+}
+
 void ChannelStrip::updateSendTargetItems() {
     mSendTargetSelector.clear(juce::dontSendNotification);
     int id = 1;
@@ -182,7 +235,7 @@ void ChannelStrip::setTrack(const Track& t, const std::string& instrumentName) {
     bool nameChanged = (mInstrumentChip.getButtonText().toStdString() != resolvedName);
 
     if (mTrackId != t.id || mName != juce::String(t.name) || mColorHex != t.colorHex ||
-        mMuted != t.isMuted || mSoloed != t.isSoloed || mType != t.type ||
+        mMuted != t.isMuted || mSoloed != t.isSoloed || mType != t.type || mAutomationMode != t.automationMode ||
         mFader.getValue() != t.volumeDb || mPan.getValue() != t.pan || mOutputTrackId != t.outputTrackId || nameChanged) {
         
         mTrackId = t.id;
@@ -192,6 +245,8 @@ void ChannelStrip::setTrack(const Track& t, const std::string& instrumentName) {
         mMuted = t.isMuted;
         mSoloed = t.isSoloed;
         mOutputTrackId = t.outputTrackId;
+        mActiveChannelStripPreset = t.activeChannelStripPreset;
+        setAutomationModeQuietly(t.automationMode);
         mFader.setValue(t.volumeDb, juce::dontSendNotification);
         mPan.setValue(t.pan, juce::dontSendNotification);
         mMute.setToggleState(t.isMuted, juce::dontSendNotification);
@@ -398,6 +453,9 @@ void ChannelStrip::resized() {
         mSendRotary.setVisible(false);
     }
 
+    auto autoBtnArea = area.removeFromBottom(16);
+    mAutomationModeBtn.setBounds(autoBtnArea.reduced(1));
+
     auto buttons = area.removeFromBottom(22);
     mMute.setBounds(buttons.removeFromLeft(buttons.getWidth() / 2).reduced(1));
     mSolo.setBounds(buttons.reduced(1));
@@ -412,6 +470,32 @@ void ChannelStrip::resized() {
 }
 
 void ChannelStrip::mouseDown(const juce::MouseEvent& e) {
+    if (e.mods.isPopupMenu()) {
+        juce::PopupMenu menu;
+        menu.addItem(1, "Rename Track...");
+
+        juce::PopupMenu presetSubMenu;
+        auto presets = getAvailableChannelStripPresets();
+        for (size_t i = 0; i < presets.size(); ++i) {
+            bool isCurrent = (!mActiveChannelStripPreset.empty() &&
+                              (presets[i].name == mActiveChannelStripPreset || 
+                               presets[i].filename == mActiveChannelStripPreset ||
+                               presets[i].file.getFileNameWithoutExtension().toStdString() == mActiveChannelStripPreset));
+            presetSubMenu.addItem(100 + static_cast<int>(i), juce::String(presets[i].name), true, isCurrent);
+        }
+        menu.addSubMenu("Channel Strip", presetSubMenu);
+
+        auto renameCb = [this] { startInlineRenaming(); };
+        auto presetCb = onApplyChannelStripPreset;
+
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [renameCb, presetCb, presets](int result) {
+            if (result == 1) { renameCb(); }
+            else if (result >= 100 && result < 100 + static_cast<int>(presets.size())) {
+                if (presetCb) presetCb(presets[static_cast<size_t>(result - 100)].filename);
+            }
+        });
+        return;
+    }
     if (e.getNumberOfClicks() >= 2 && e.position.y <= 24) {
         startInlineRenaming();
         return;

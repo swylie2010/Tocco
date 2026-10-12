@@ -7,6 +7,16 @@ param (
 # Runs unit tests and e2e integration tests for both Debug and Release configs.
 # Excludes manual/slow tests by default to serve as a fast and reliable CI gate.
 
+$PSScriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$preflight = Join-Path $PSScriptRoot "preflight.ps1"
+if (Test-Path $preflight) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $preflight -TargetCommand "run_tests"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "[run_tests] Preflight checks failed! Aborting test run."
+        exit $LASTEXITCODE
+    }
+}
+
 $CMakePath = Get-Command cmake -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
 if (-not $CMakePath) {
     $CMakePath = "C:\Users\user\.platformio\packages\tool-cmake\bin\cmake.exe"
@@ -67,14 +77,20 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+# Through tools/run_suite.ps1, never the binary directly (R27, Rule 28). A bare run
+# reports the cases it REACHED: on 2026-09-02 it printed an ordinary summary over 286
+# of 595 registered cases and nothing said the other 309 had never run. The runner
+# shards the suite so one bad case costs its own shard, and ends with the count line.
 Write-Host "Running Debug unit tests..."
-$env:TOCCO_NO_STDOUT_REDIRECT = "1"
-& build/Debug/unit_tests.exe -w NoAssertions
-$env:TOCCO_NO_STDOUT_REDIRECT = $null
-
-if ($LASTEXITCODE -ne 0) {
+& pwsh -NoProfile -File "$PSScriptRoot/tools/run_suite.ps1" -Config Debug
+$suiteExit = $LASTEXITCODE
+if ($suiteExit -eq 2) {
+    Write-Error "Debug suite: EXECUTED < REGISTERED. Part of the suite never ran - read the SUITE line above. This is red whatever the pass/fail figures say (Rule 28)."
+    exit $suiteExit
+}
+if ($suiteExit -ne 0) {
     Write-Error "Debug unit tests failed!"
-    exit $LASTEXITCODE
+    exit $suiteExit
 }
 
 # --- E2E INTEGRATION TESTING ---
@@ -129,10 +145,22 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "Running Release unit tests..."
-& build/Release/unit_tests.exe -w NoAssertions
-
-if ($LASTEXITCODE -ne 0) {
+& pwsh -NoProfile -File "$PSScriptRoot/tools/run_suite.ps1" -Config Release
+$suiteExit = $LASTEXITCODE
+if ($suiteExit -eq 2) {
+    Write-Error "Release suite: EXECUTED < REGISTERED. Part of the suite never ran - read the SUITE line above. This is red whatever the pass/fail figures say (Rule 28)."
+    exit $suiteExit
+}
+if ($suiteExit -ne 0) {
     Write-Error "Release unit tests failed!"
+    exit $suiteExit
+}
+
+# Rule 27: watch the counter fail, not just pass.
+Write-Host "Running the run_suite door fixture..."
+& pwsh -NoProfile -File "$PSScriptRoot/tests/door/test_run_suite.ps1" -Config Release
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "The suite counter's own door fixture failed - the instrument every other proof is read through is not trustworthy."
     exit $LASTEXITCODE
 }
 

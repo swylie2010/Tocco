@@ -8,6 +8,8 @@
 #include <cmath>
 #include <vector>
 
+#include "TestFixtures.h"
+
 using namespace MusiqueBox;
 
 static juce::AudioBuffer<float> createTestSineBuffer(int numChannels, int numSamples, double sampleRate, float frequency) {
@@ -21,7 +23,7 @@ static juce::AudioBuffer<float> createTestSineBuffer(int numChannels, int numSam
     return buf;
 }
 
-static juce::File createTempWavFile(const juce::String& filename) {
+static juce::File createTempWavFile(const juce::String& filename, int numSamples = 44100) {
     juce::File tempDir = juce::File::getCurrentWorkingDirectory().getChildFile("tests").getChildFile("temp");
     if (!tempDir.exists()) tempDir.createDirectory();
     juce::File wavFile = tempDir.getChildFile(filename);
@@ -31,8 +33,8 @@ static juce::File createTempWavFile(const juce::String& filename) {
     std::unique_ptr<juce::AudioFormatWriter> writer(
         wavFormat.createWriterFor(new juce::FileOutputStream(wavFile), 44100.0, 1, 16, {}, 0));
     if (writer) {
-        juce::AudioBuffer<float> buf = createTestSineBuffer(1, 44100, 44100.0, 440.0f);
-        writer->writeFromAudioSampleBuffer(buf, 0, 44100);
+        juce::AudioBuffer<float> buf = createTestSineBuffer(1, numSamples, 44100.0, 440.0f);
+        writer->writeFromAudioSampleBuffer(buf, 0, numSamples);
         writer.reset();
     }
     return wavFile;
@@ -51,9 +53,14 @@ TEST_CASE("F3b §2.1: Cache invalidation, LRU eviction, and stretch derivation i
     }
 
     SECTION("Repeated tempo changes reuse cached buffer (100 -> 120 -> 100 -> 120)") {
-        juce::File tempFile = createTempWavFile("cache_test.wav");
+        // Four beats at the declared source tempo of 100 BPM is 2.4 seconds.
+        // Keep the fixture's audio duration consistent with its region metadata;
+        // otherwise the duration-aware stretcher correctly repairs the mismatch
+        // even before the project tempo changes.
+        juce::File tempFile = createTempWavFile("cache_test.wav", 105840);
 
-        AudioEngine engine;
+        auto engineOwner = TestFixtures::makeEngine();
+        AudioEngine& engine = *engineOwner;
         engine.prepareToPlay(44100.0, 512);
         engine.setBpm(100.0);
 
@@ -117,7 +124,8 @@ TEST_CASE("F3b §2.1: Cache invalidation, LRU eviction, and stretch derivation i
 
     SECTION("Cache LRU eviction bounds memory at kMaxStretchCacheEntries without disturbing live snapshot") {
         juce::File tempFile = createTempWavFile("evict_test.wav");
-        AudioEngine engine;
+        auto engineOwner = TestFixtures::makeEngine();
+        AudioEngine& engine = *engineOwner;
         engine.prepareToPlay(44100.0, 512);
 
         // Create 25 distinct tempos to overflow 20-entry cache
@@ -141,7 +149,8 @@ TEST_CASE("F3b §2.1: Cache invalidation, LRU eviction, and stretch derivation i
 }
 
 TEST_CASE("F3b §2.2: Looped regions, loopBpmPolicy, and ClearLoopTempoCommand", "[stretch][f3b][loop]") {
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
     engine.setBpm(120.0);
 

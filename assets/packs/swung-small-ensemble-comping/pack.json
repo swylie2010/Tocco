@@ -1,0 +1,435 @@
+{
+  "$comment": "A Tocco style pack: data only. Written from docs/style-packs/AUTHORING.md and the checker, with no change to Tocco's code.",
+  "schema": "tocco.style-pack.1",
+  "id": "tocco.swung-small-ensemble-comping",
+  "version": "1.0.0",
+  "name": "Swung Small-Ensemble Comping",
+  "description": "Re-plays a chords part the way a pianist or guitarist in a small band might accompany a melody: short swung chord stabs with space between them, kept below the melody. Option A uses a classic two-stab rhythm; option B pushes the last stab of each bar ahead into the next chord. One simple approach to comping, not a summary of any whole style.",
+  "creator": "Tocco project (written with Claude, F55)",
+  "license": "CC0-1.0",
+  "source": "Written for Tocco F55 on 2026-10-03 from general comping rhythms (a two-stab 'Charleston' figure, anticipations, triplet swing); no recording, score or corpus was used.",
+  "operation_api": {
+    "min": 1,
+    "below": 2
+  },
+  "tuning": {
+    "system": "12-tet",
+    "period": "2:1"
+  },
+  "meter": [
+    4,
+    4
+  ],
+  "sounds_for": [
+    "acoustic_piano",
+    "electric_piano"
+  ],
+  "roles": {
+    "accompaniment": {
+      "song_roles": [
+        "harmony"
+      ],
+      "edits": true,
+      "required": true
+    },
+    "lead": {
+      "song_roles": [
+        "melody"
+      ],
+      "edits": false,
+      "required": false
+    }
+  },
+  "limits": {
+    "max_notes": 512,
+    "max_onsets_per_bar": 8,
+    "max_range_beats": 64
+  },
+  "seed": 11,
+  "parameters": [
+    {
+      "id": "swing",
+      "question": "How much swing",
+      "measures": "offbeat_position",
+      "default": "triplet",
+      "help": "How late the 'and' between beats lands. More swing = more lilt.",
+      "choices": [
+        {
+          "id": "straight",
+          "label": "None (straight)",
+          "value": 0.5
+        },
+        {
+          "id": "light",
+          "label": "Light swing",
+          "value": 0.58
+        },
+        {
+          "id": "triplet",
+          "label": "Swung (triplet feel)",
+          "value": 0.667
+        },
+        {
+          "id": "hard",
+          "label": "Hard swing",
+          "value": 0.72
+        }
+      ]
+    },
+    {
+      "id": "busy",
+      "question": "How often the chords play (option A)",
+      "measures": "onset_count",
+      "default": "charleston",
+      "help": "Sparse leaves the most room for the melody.",
+      "choices": [
+        {
+          "id": "sparse",
+          "label": "Once a bar",
+          "value": [
+            0
+          ]
+        },
+        {
+          "id": "charleston",
+          "label": "Twice a bar (on 1, and the 'and' of 2)",
+          "value": [
+            0,
+            1.5
+          ]
+        },
+        {
+          "id": "busy",
+          "label": "Busy (five stabs a bar)",
+          "value": [
+            0,
+            1,
+            1.5,
+            2.5,
+            3.5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "voices",
+      "question": "How full each chord is",
+      "measures": "notes_per_onset",
+      "default": "three",
+      "help": "Fewer notes sound lighter and leave space; four sounds fuller.",
+      "choices": [
+        {
+          "id": "two",
+          "label": "Two notes",
+          "value": 2
+        },
+        {
+          "id": "three",
+          "label": "Three notes",
+          "value": 3
+        },
+        {
+          "id": "four",
+          "label": "Four notes",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "id": "register",
+      "question": "Where the chords sit",
+      "measures": "mean_pitch",
+      "default": "middle",
+      "help": "Lower is warmer and darker; higher is brighter.",
+      "choices": [
+        {
+          "id": "low",
+          "label": "Low",
+          "value": {
+            "low": 36,
+            "high": 59
+          }
+        },
+        {
+          "id": "middle",
+          "label": "Middle",
+          "value": {
+            "low": 41,
+            "high": 64
+          }
+        },
+        {
+          "id": "high",
+          "label": "High",
+          "value": {
+            "low": 48,
+            "high": 72
+          }
+        }
+      ]
+    },
+    {
+      "id": "length",
+      "question": "How long each stab rings",
+      "measures": "mean_length",
+      "default": "medium",
+      "help": "Short is crisp; long lets the chords overlap the melody's phrases.",
+      "choices": [
+        {
+          "id": "short",
+          "label": "Short",
+          "value": 0.35
+        },
+        {
+          "id": "medium",
+          "label": "Medium",
+          "value": 0.6
+        },
+        {
+          "id": "long",
+          "label": "Long",
+          "value": 0.9
+        }
+      ]
+    },
+    {
+      "id": "feel",
+      "question": "Steady or human",
+      "measures": "velocity_spread",
+      "default": "steady",
+      "help": "Human adds small, repeatable loudness differences (same seed, same result).",
+      "choices": [
+        {
+          "id": "steady",
+          "label": "Steady",
+          "value": 0.0
+        },
+        {
+          "id": "human",
+          "label": "A little human",
+          "value": 0.07
+        }
+      ]
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "A",
+      "label": "On the beat and just after: a light, swinging two-stab figure. Usually relaxed.",
+      "differences": {
+        "role": "accompaniment that answers the melody and leaves it space",
+        "density": "sparse to busy, as you choose (two stabs a bar by default)",
+        "register": "the register you choose, kept below the melody",
+        "rhythm": "swung: the 'and' of a beat lands late",
+        "voicing": "close chords thinned to the number of notes you choose"
+      },
+      "steps": [
+        {
+          "id": "voiced",
+          "op": "voice_chords",
+          "input": "passage",
+          "args": {
+            "strategy": "close_position",
+            "register": {
+              "param": "register"
+            }
+          }
+        },
+        {
+          "id": "thinned",
+          "op": "keep_voices",
+          "input": "voiced",
+          "args": {
+            "count": {
+              "param": "voices"
+            }
+          }
+        },
+        {
+          "id": "comped",
+          "op": "strike_pattern",
+          "input": "thinned",
+          "args": {
+            "onsets": {
+              "param": "busy"
+            },
+            "gate": {
+              "param": "length"
+            },
+            "swing_position": {
+              "param": "swing"
+            },
+            "accents": [
+              0.85,
+              0.7
+            ]
+          }
+        },
+        {
+          "id": "under",
+          "op": "stay_below_role",
+          "input": "comped",
+          "args": {
+            "role": "lead"
+          }
+        },
+        {
+          "id": "felt",
+          "op": "vary_velocity",
+          "input": "under",
+          "args": {
+            "amount": {
+              "param": "feel"
+            }
+          }
+        }
+      ],
+      "output": "felt",
+      "checks": [
+        {
+          "check": "onsets_on_grid",
+          "grid": 0.5,
+          "swing_position": {
+            "param": "swing"
+          }
+        },
+        {
+          "check": "register_within",
+          "register": {
+            "param": "register"
+          }
+        },
+        {
+          "check": "stay_below_role",
+          "role": "lead"
+        },
+        {
+          "check": "max_notes_per_onset",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "label": "Pushes: the last stab of each bar arrives early with the next chord. Usually more forward-moving.",
+      "differences": {
+        "role": "accompaniment that leans into each new chord",
+        "density": "three stabs a bar",
+        "register": "the register you choose, kept below the melody",
+        "rhythm": "swung, avoiding beat 1; the stab before each bar line anticipates the next chord",
+        "voicing": "open (spread) chords, moved by whole octaves into the register you choose, then thinned to the number of notes you choose"
+      },
+      "steps": [
+        {
+          "id": "spread",
+          "op": "voice_chords",
+          "input": "passage",
+          "args": {
+            "strategy": "open_position"
+          }
+        },
+        {
+          "id": "placed",
+          "op": "fold_into_register",
+          "input": "spread",
+          "args": {
+            "register": {
+              "param": "register"
+            }
+          }
+        },
+        {
+          "id": "thinned",
+          "op": "keep_voices",
+          "input": "placed",
+          "args": {
+            "count": {
+              "param": "voices"
+            }
+          }
+        },
+        {
+          "id": "pushed",
+          "op": "strike_pattern",
+          "input": "thinned",
+          "args": {
+            "onsets": [
+              1,
+              2.5,
+              3.5
+            ],
+            "gate": {
+              "param": "length"
+            },
+            "swing_position": {
+              "param": "swing"
+            },
+            "anticipate": 0.5,
+            "accents": [
+              0.7,
+              0.75,
+              0.9
+            ]
+          }
+        },
+        {
+          "id": "under",
+          "op": "stay_below_role",
+          "input": "pushed",
+          "args": {
+            "role": "lead"
+          }
+        },
+        {
+          "id": "felt",
+          "op": "vary_velocity",
+          "input": "under",
+          "args": {
+            "amount": {
+              "param": "feel"
+            }
+          }
+        }
+      ],
+      "output": "felt",
+      "checks": [
+        {
+          "check": "onsets_on_grid",
+          "grid": 0.5,
+          "swing_position": {
+            "param": "swing"
+          }
+        },
+        {
+          "check": "register_within",
+          "register": {
+            "param": "register"
+          }
+        },
+        {
+          "check": "stay_below_role",
+          "role": "lead"
+        },
+        {
+          "check": "max_notes_per_onset",
+          "count": 4
+        },
+        {
+          "check": "onsets_per_bar_between",
+          "min": 2,
+          "max": 3
+        }
+      ]
+    }
+  ],
+  "guidance": "guidance.md",
+  "demonstration": {
+    "input": "demo_input.json",
+    "expected": "demo_expected.json"
+  },
+  "files": {
+    "demo_expected.json": "29dbd40264fc22968a9c9ef107ee33e63411861c756806ebfee60df9bbeeae58",
+    "demo_input.json": "49d3c9f5c4bf38a5f01031d060453f0c31c37884d1be80ff021feb230984d6f3",
+    "guidance.md": "d6b5943f6c449541bf4da67fff5c0a4aefd79da670811ec39ada4b21b915bc38"
+  }
+}

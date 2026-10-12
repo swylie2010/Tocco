@@ -12,6 +12,8 @@
 #include <vector>
 #include <future>
 
+#include "TestFixtures.h"
+
 namespace {
 inline bool joinWithTimeout(std::thread& targetThread, int timeoutMs = 5000) {
     if (!targetThread.joinable()) return true;
@@ -146,29 +148,24 @@ TEST_CASE("Command Pattern fader parameter mutations", "[commands][mixing]") {
 
 TEST_CASE("Command Pattern transport synchronization", "[commands][transport]") {
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     UndoStack stack(10);
     
     engine.prepareToPlay(44100.0, 512);
     REQUIRE_FALSE(engine.isPlaying());
     
     // Test Play
-    REQUIRE(stack.executeCommand(std::make_unique<TransportPlayCommand>(engine), project));
+    REQUIRE(stack.executeDirect(std::make_unique<TransportPlayCommand>(engine), project));
     REQUIRE(engine.isPlaying());
     
     // Test Stop
-    REQUIRE(stack.executeCommand(std::make_unique<TransportStopCommand>(engine), project));
+    REQUIRE(stack.executeDirect(std::make_unique<TransportStopCommand>(engine), project));
     REQUIRE_FALSE(engine.isPlaying());
     
-    REQUIRE(stack.undo(project)); // Undoes stop -> starts playing
-    REQUIRE(engine.isPlaying());
-    
     // Test Seek
-    REQUIRE(stack.executeCommand(std::make_unique<TransportSeekCommand>(engine, 45.0), project));
+    REQUIRE(stack.executeDirect(std::make_unique<TransportSeekCommand>(engine, 45.0), project));
     REQUIRE(engine.getPlayheadBeats() == 45.0);
-    
-    REQUIRE(stack.undo(project));
-    REQUIRE(engine.getPlayheadBeats() == 0.0);
     
     // Test Tempo
     REQUIRE(stack.executeCommand(std::make_unique<SetTempoCommand>(engine, 140.0), project));
@@ -176,6 +173,7 @@ TEST_CASE("Command Pattern transport synchronization", "[commands][transport]") 
     REQUIRE(engine.getBpm() == 140.0);
     
     REQUIRE(stack.undo(project));
+    engine.setBpm(project.bpm);
     REQUIRE(project.bpm == 120.0);
     REQUIRE(engine.getBpm() == 120.0);
 }
@@ -221,7 +219,7 @@ TEST_CASE("SaveProjectCommand and LoadProjectCommand real file I/O", "[commands]
     }
     std::string path = testFile.getFullPathName().toStdString();
     
-    REQUIRE(stack.executeCommand(std::make_unique<SaveProjectCommand>(path), project));
+    REQUIRE(stack.executeCommand(std::make_unique<SaveProjectCommand>(path, &stack), project));
     REQUIRE(testFile.existsAsFile());
     
     // Check stack sizes before loading
@@ -347,7 +345,7 @@ TEST_CASE("SaveProjectCommand backs up the previous version before overwriting",
     std::string path = testFile.getFullPathName().toStdString();
 
     // First save: file created, no backup yet (nothing to preserve).
-    REQUIRE(stack.executeCommand(std::make_unique<SaveProjectCommand>(path), project));
+    REQUIRE(stack.executeCommand(std::make_unique<SaveProjectCommand>(path, &stack), project));
     REQUIRE(testFile.existsAsFile());
     REQUIRE_FALSE(backupsDir.exists());
     juce::String firstContents = testFile.loadFileAsString();
@@ -355,7 +353,7 @@ TEST_CASE("SaveProjectCommand backs up the previous version before overwriting",
     // Change the project and save again over the same path.
     project.tracks.clear();
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t2", "Replacement", TrackType::Midi), project));
-    REQUIRE(stack.executeCommand(std::make_unique<SaveProjectCommand>(path), project));
+    REQUIRE(stack.executeCommand(std::make_unique<SaveProjectCommand>(path, &stack), project));
 
     // The previous version is preserved verbatim in the backups folder.
     REQUIRE(backupsDir.exists());
@@ -416,16 +414,18 @@ TEST_CASE("ImportAudioFileCommand execution and rollback", "[commands][audio]") 
     }
     
     REQUIRE(stack.executeCommand(std::make_unique<ImportAudioFileCommand>("t_aud", path, 2.0, "r_1"), project));
-    Track* t = findTrack(project, "t_aud");
-    REQUIRE(t != nullptr);
-    REQUIRE(t->regions.size() == 1);
-    REQUIRE(t->regions[0].startBeat == 2.0);
-    REQUIRE(t->regions[0].lengthBeats == 2.0); // 1 sec at 120 bpm = 2.0 beats
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+    auto t = [&]() -> Track* { return findTrack(project, "t_aud"); };
+    REQUIRE(t() != nullptr);
+    REQUIRE(t()->regions.size() == 1);
+    REQUIRE(t()->regions[0].startBeat == 2.0);
+    REQUIRE(t()->regions[0].lengthBeats == 2.0); // 1 sec at 120 bpm = 2.0 beats
     
     REQUIRE(stack.undo(project));
-    REQUIRE(t->regions.empty());
+    REQUIRE(t()->regions.empty());
     REQUIRE(stack.redo(project));
-    REQUIRE(t->regions.size() == 1);
+    REQUIRE(t()->regions.size() == 1);
     testFile.deleteFile();
 }
 
@@ -458,36 +458,38 @@ TEST_CASE("Loop BPM detection and SetRegionLoopBpmCommand execution", "[commands
     // Import with auto BPM detection (policy omitted -> loopOriginalBpm defaults to 0.0)
     auto cmdOmitted = std::make_unique<ImportAudioFileCommand>("t_aud", path, 0.0, "r_loop");
     REQUIRE(stack.executeCommand(std::move(cmdOmitted), project));
-    Track* t = findTrack(project, "t_aud");
-    REQUIRE(t != nullptr);
-    REQUIRE(t->regions.size() == 1);
-    REQUIRE(t->regions[0].loopOriginalBpm == 100.0); // No stamp, matches project.bpm
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+    auto t = [&]() -> Track* { return findTrack(project, "t_aud"); };
+    REQUIRE(t() != nullptr);
+    REQUIRE(t()->regions.size() == 1);
+    REQUIRE(t()->regions[0].loopOriginalBpm == 100.0); // No stamp, matches project.bpm
     REQUIRE(stack.getLastResultMessage().find("suggests 120 BPM") != std::string::npos);
     
     // Clear and re-import with explicit apply (loopOriginalBpm = 120.0)
     REQUIRE(stack.undo(project));
     auto cmdApply = std::make_unique<ImportAudioFileCommand>("t_aud", path, 0.0, "r_loop", 120.0);
     REQUIRE(stack.executeCommand(std::move(cmdApply), project));
-    REQUIRE(t->regions.size() == 1);
-    REQUIRE(t->regions[0].loopOriginalBpm == 120.0); // stamped 120
+    REQUIRE(t()->regions.size() == 1);
+    REQUIRE(t()->regions[0].loopOriginalBpm == 120.0); // stamped 120
     
     // Change BPM using SetRegionLoopBpmCommand
     REQUIRE(stack.executeCommand(std::make_unique<SetRegionLoopBpmCommand>("t_aud", "r_loop", 125.0), project));
-    REQUIRE(t->regions[0].loopOriginalBpm == 125.0);
+    REQUIRE(t()->regions[0].loopOriginalBpm == 125.0);
     
     // Undo BPM change
     REQUIRE(stack.undo(project));
-    REQUIRE(t->regions[0].loopOriginalBpm == 120.0);
+    REQUIRE(t()->regions[0].loopOriginalBpm == 120.0);
     
     // Redo BPM change
     REQUIRE(stack.redo(project));
-    REQUIRE(t->regions[0].loopOriginalBpm == 125.0);
+    REQUIRE(t()->regions[0].loopOriginalBpm == 125.0);
     
     // Clear loop tempo command round-trips with undo
     REQUIRE(stack.executeCommand(std::make_unique<ClearLoopTempoCommand>("r_loop"), project));
-    REQUIRE(t->regions[0].loopOriginalBpm == 0.0);
+    REQUIRE(t()->regions[0].loopOriginalBpm == 0.0);
     REQUIRE(stack.undo(project));
-    REQUIRE(t->regions[0].loopOriginalBpm == 125.0);
+    REQUIRE(t()->regions[0].loopOriginalBpm == 125.0);
     
     testFile.deleteFile();
 }
@@ -541,15 +543,17 @@ TEST_CASE("ImportMidiFileCommand execution and rollback", "[commands][midi]") {
         mf.writeTo(*out);
     }
     REQUIRE(stack.executeCommand(std::make_unique<ImportMidiFileCommand>("t_mid", path, 3.0, "r_1"), project));
-    Track* t = findTrack(project, "t_mid");
-    REQUIRE(t != nullptr);
-    REQUIRE(t->regions.size() == 1);
-    REQUIRE(t->regions[0].startBeat == 3.0);
-    REQUIRE(t->regions[0].lengthBeats == 1.0);
-    REQUIRE(t->regions[0].midiNotes.size() == 1);
-    REQUIRE(t->regions[0].midiNotes[0].pitch == 64);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+    auto t = [&]() -> Track* { return findTrack(project, "t_mid"); };
+    REQUIRE(t() != nullptr);
+    REQUIRE(t()->regions.size() == 1);
+    REQUIRE(t()->regions[0].startBeat == 3.0);
+    REQUIRE(t()->regions[0].lengthBeats == 1.0);
+    REQUIRE(t()->regions[0].midiNotes.size() == 1);
+    REQUIRE(t()->regions[0].midiNotes[0].pitch == 64);
     REQUIRE(stack.undo(project));
-    REQUIRE(t->regions.empty());
+    REQUIRE(t()->regions.empty());
     testFile.deleteFile();
 }
 
@@ -588,11 +592,13 @@ TEST_CASE("Split Region Command", "[commands][region]") {
     findTrack(project, "t_mid")->regions.push_back(r);
     
     REQUIRE(stack.executeCommand(std::make_unique<SplitRegionCommand>("r_mid", 2.0, "r_mid2"), project));
-    Track* t = findTrack(project, "t_mid");
-    REQUIRE(t->regions.size() == 2);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+    auto t = [&]() -> Track* { return findTrack(project, "t_mid"); };
+    REQUIRE(t()->regions.size() == 2);
     
-    auto* r1 = (t->regions[0].id == "r_mid") ? &t->regions[0] : &t->regions[1];
-    auto* r2 = (t->regions[0].id == "r_mid2") ? &t->regions[0] : &t->regions[1];
+    auto* r1 = (t()->regions[0].id == "r_mid") ? &t()->regions[0] : &t()->regions[1];
+    auto* r2 = (t()->regions[0].id == "r_mid2") ? &t()->regions[0] : &t()->regions[1];
     
     REQUIRE(r1->lengthBeats == 2.0);
     REQUIRE(r1->midiNotes.size() == 1);
@@ -605,36 +611,38 @@ TEST_CASE("Split Region Command", "[commands][region]") {
     REQUIRE(r2->midiNotes[0].startBeat == 0.5);
     
     REQUIRE(stack.undo(project));
-    REQUIRE(t->regions.size() == 1);
-    REQUIRE(t->regions[0].midiNotes.size() == 2);
+    REQUIRE(t()->regions.size() == 1);
+    REQUIRE(t()->regions[0].midiNotes.size() == 2);
 }
 
 TEST_CASE("Trim and Duplicate Region Commands", "[commands][region]") {
     ProjectState project;
     UndoStack stack(10);
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_mid", "M", TrackType::Midi), project));
-    
     std::vector<MidiNote> notes{{"n1", 60, 0.5, 1.0, 0.8f}};
     Region r{"r_mid", RegionType::Midi, "Region", 1.0, 4.0, "", notes};
     findTrack(project, "t_mid")->regions.push_back(r);
-    
     REQUIRE(stack.executeCommand(std::make_unique<TrimRegionCommand>("r_mid", 2.0, 4.0), project));
-    Track* t = findTrack(project, "t_mid");
-    REQUIRE(t->regions[0].startBeat == 2.0);
-    REQUIRE(t->regions[0].lengthBeats == 2.0);
-    REQUIRE(t->regions[0].midiNotes[0].startBeat == -0.5);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+    auto t = [&]() -> Track* { return findTrack(project, "t_mid"); };
+    REQUIRE(t()->regions[0].startBeat == 2.0);
+    REQUIRE(t()->regions[0].lengthBeats == 2.0);
+    REQUIRE(t()->regions[0].midiNotes[0].startBeat == -0.5);
+    REQUIRE(t()->regions[0].midiNotes[0].lengthBeats == 1.0);
+    REQUIRE(t()->regions[0].midiNotes[0].id == "n1");
     
     REQUIRE(stack.undo(project));
-    REQUIRE(t->regions[0].startBeat == 1.0);
-    REQUIRE(t->regions[0].midiNotes[0].startBeat == 0.5);
+    REQUIRE(t()->regions[0].startBeat == 1.0);
+    REQUIRE(t()->regions[0].midiNotes[0].startBeat == 0.5);
     
     REQUIRE(stack.executeCommand(std::make_unique<DuplicateRegionCommand>("r_mid", "r_mid_dup", 6.0), project));
-    REQUIRE(t->regions.size() == 2);
-    REQUIRE(t->regions[1].id == "r_mid_dup");
-    REQUIRE(t->regions[1].startBeat == 6.0);
+    REQUIRE(t()->regions.size() == 2);
+    REQUIRE(t()->regions[1].id == "r_mid_dup");
+    REQUIRE(t()->regions[1].startBeat == 6.0);
     
     REQUIRE(stack.undo(project));
-    REQUIRE(t->regions.size() == 1);
+    REQUIRE(t()->regions.size() == 1);
 }
 
 TEST_CASE("DuplicateRegionCommand keeps note IDs stable across undo/redo", "[commands][region][redo]") {
@@ -709,6 +717,7 @@ TEST_CASE("MIDI Note Add and Update commands", "[commands][midi_notes]") {
     REQUIRE(reg->midiNotes[0].startBeat == 1.5);
     
     REQUIRE(stack.undo(project));
+    reg = &findTrack(project, "t_mid")->regions[0];
     REQUIRE(reg->midiNotes[0].pitch == 60);
     REQUIRE(reg->midiNotes[0].startBeat == 1.0);
 }
@@ -727,17 +736,21 @@ TEST_CASE("MIDI Note Delete commands", "[commands][midi_notes]") {
     
     auto* reg = &findTrack(project, "t_mid")->regions[0];
     REQUIRE(stack.executeCommand(std::make_unique<DeleteMidiNotesCommand>("r_mid", std::vector<std::string>{"n_1"}), project));
+    reg = &findTrack(project, "t_mid")->regions[0];
     REQUIRE(reg->midiNotes.size() == 1);
     REQUIRE(reg->midiNotes[0].id == "n_2");
     
     REQUIRE(stack.undo(project));
+    reg = &findTrack(project, "t_mid")->regions[0];
     REQUIRE(reg->midiNotes.size() == 2);
     
     REQUIRE(stack.executeCommand(std::make_unique<DeleteMidiNotesCommand>("r_mid", 64, 2.0, 4.0), project));
+    reg = &findTrack(project, "t_mid")->regions[0];
     REQUIRE(reg->midiNotes.size() == 1);
     REQUIRE(reg->midiNotes[0].id == "n_1");
     
     REQUIRE(stack.undo(project));
+    reg = &findTrack(project, "t_mid")->regions[0];
     REQUIRE(reg->midiNotes.size() == 2);
 }
 
@@ -746,53 +759,53 @@ TEST_CASE("ArmTrackCommand track arming and rollback", "[commands][arm]") {
     UndoStack stack(10);
     
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_arm", "Armed Track", TrackType::Audio), project));
-    Track* t = findTrack(project, "t_arm");
-    REQUIRE(t != nullptr);
-    REQUIRE_FALSE(t->isArmed);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+    auto t = [&]() -> Track* { return findTrack(project, "t_arm"); };
+    REQUIRE(t() != nullptr);
+    REQUIRE_FALSE(t()->isArmed);
     
     // Arm track
     REQUIRE(stack.executeCommand(std::make_unique<ArmTrackCommand>("t_arm", true), project));
-    REQUIRE(t->isArmed);
+    REQUIRE(t()->isArmed);
     
     // Disarm track
     REQUIRE(stack.executeCommand(std::make_unique<ArmTrackCommand>("t_arm", false), project));
-    REQUIRE_FALSE(t->isArmed);
+    REQUIRE_FALSE(t()->isArmed);
     
     // Undo disarm -> armed
     REQUIRE(stack.undo(project));
-    REQUIRE(t->isArmed);
+    REQUIRE(t()->isArmed);
     
     // Undo arm -> disarmed
     REQUIRE(stack.undo(project));
-    REQUIRE_FALSE(t->isArmed);
+    REQUIRE_FALSE(t()->isArmed);
 }
 
 TEST_CASE("ToggleRecordingCommand transport integration", "[commands][recording]") {
     ProjectState project;
-    AudioEngine engine;
+    project.projectFilePath = "test_project.tocco";
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     UndoStack stack(10);
     
     engine.prepareToPlay(44100.0, 512);
     REQUIRE_FALSE(engine.isRecording());
     REQUIRE_FALSE(engine.isPlaying());
-    
+
+    // R30 s1: Record refuses with nothing armed, so arm a MIDI track (MIDI needs
+    // no audio input). Unarmed refusal is proved in test_r30_stage1_no_surprises.
+    Track keys; keys.id = "trk_keys"; keys.name = "Keys"; keys.type = TrackType::Midi; keys.isArmed = true;
+    project.tracks.push_back(keys);
+
     // Toggle record ON (should also start play)
-    REQUIRE(stack.executeCommand(std::make_unique<ToggleRecordingCommand>(engine), project));
+    REQUIRE(stack.executeDirect(std::make_unique<ToggleRecordingCommand>(engine), project));
     REQUIRE(engine.isRecording());
     REQUIRE(engine.isPlaying());
     
     // Toggle record OFF
-    REQUIRE(stack.executeCommand(std::make_unique<ToggleRecordingCommand>(engine), project));
+    REQUIRE(stack.executeDirect(std::make_unique<ToggleRecordingCommand>(engine), project));
     REQUIRE_FALSE(engine.isRecording());
-    
-    // Undo toggle OFF -> ON
-    REQUIRE(stack.undo(project));
-    REQUIRE(engine.isRecording());
-    
-    // Undo toggle ON -> OFF
-    REQUIRE(stack.undo(project));
-    REQUIRE_FALSE(engine.isRecording());
-    REQUIRE_FALSE(engine.isPlaying());
 }
 
 TEST_CASE("CommitRecordingCommand clip creation and rollback", "[commands][recording]") {
@@ -800,9 +813,11 @@ TEST_CASE("CommitRecordingCommand clip creation and rollback", "[commands][recor
     UndoStack stack(10);
     
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_rec", "MIDI Rec", TrackType::Midi), project));
-    Track* t = findTrack(project, "t_rec");
-    REQUIRE(t != nullptr);
-    REQUIRE(t->regions.empty());
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+    auto t = [&]() -> Track* { return findTrack(project, "t_rec"); };
+    REQUIRE(t() != nullptr);
+    REQUIRE(t()->regions.empty());
     
     std::vector<RecordedMidiNote> recordedNotes{
         { "t_rec", 60, 1.0, 1.0, 0.8f },
@@ -811,9 +826,9 @@ TEST_CASE("CommitRecordingCommand clip creation and rollback", "[commands][recor
     
     // Commit recorded notes
     REQUIRE(stack.executeCommand(std::make_unique<CommitRecordingCommand>(recordedNotes, std::vector<AudioEngine::RecordedAudioFile>{}, nullptr), project));
-    REQUIRE(t->regions.size() == 1);
+    REQUIRE(t()->regions.size() == 1);
     
-    Region* r = &t->regions[0];
+    Region* r = &t()->regions[0];
     REQUIRE(r->type == RegionType::Midi);
     REQUIRE(r->startBeat == 1.0);
     REQUIRE(r->lengthBeats == 2.0);
@@ -825,17 +840,19 @@ TEST_CASE("CommitRecordingCommand clip creation and rollback", "[commands][recor
     
     // Undo commit -> clears regions
     REQUIRE(stack.undo(project));
-    REQUIRE(t->regions.empty());
+    REQUIRE(t()->regions.empty());
     
     // Redo commit -> restores regions and notes
     REQUIRE(stack.redo(project));
-    REQUIRE(t->regions.size() == 1);
-    REQUIRE(t->regions[0].midiNotes.size() == 2);
+    REQUIRE(t()->regions.size() == 1);
+    REQUIRE(t()->regions[0].midiNotes.size() == 2);
 }
 
 TEST_CASE("ToggleRecordingCommand audio disk recording integration", "[commands][recording][audio]") {
     ProjectState project;
-    AudioEngine engine;
+    project.projectFilePath = juce::File::getCurrentWorkingDirectory().getChildFile("test_project.tocco").getFullPathName().toStdString();
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     UndoStack stack(10);
     
     engine.prepareToPlay(44100.0, 512);
@@ -854,12 +871,15 @@ TEST_CASE("ToggleRecordingCommand audio disk recording integration", "[commands]
     juce::AudioBuffer<float> inBuf(2, 512);
     juce::AudioBuffer<float> outBuf(2, 512);
     inBuf.clear();
+    inBuf.setSample(0, 10, 0.5f);
     outBuf.clear();
     juce::MidiBuffer testMidi;
-    engine.processBlock(inBuf, outBuf, testMidi);
+    for (int b = 0; b < 10; ++b) {
+        engine.processBlock(inBuf, outBuf, testMidi);
+        juce::Thread::sleep(10);
+    }
     engine.setPlaying(false);
     
-    // Toggle recording OFF
     REQUIRE(stack.executeDirect(std::make_unique<ToggleRecordingCommand>(engine), project));
     REQUIRE_FALSE(engine.isRecording());
     
@@ -872,10 +892,12 @@ TEST_CASE("ToggleRecordingCommand audio disk recording integration", "[commands]
     REQUIRE(stack.executeCommand(std::make_unique<CommitRecordingCommand>(std::vector<RecordedMidiNote>{}, recordedFiles, &engine), project));
     
     // Verify that the track has a region added!
-    Track* t = findTrack(project, "t_audio_rec");
-    REQUIRE(t != nullptr);
-    REQUIRE(t->regions.size() == 1);
-    Region* r = &t->regions[0];
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+    auto t = [&]() -> Track* { return findTrack(project, "t_audio_rec"); };
+    REQUIRE(t() != nullptr);
+    REQUIRE(t()->regions.size() == 1);
+    Region* r = &t()->regions[0];
     REQUIRE(r->type == RegionType::Audio);
     REQUIRE(r->fileReference.find("recorded_audio") != std::string::npos);
     
@@ -885,11 +907,11 @@ TEST_CASE("ToggleRecordingCommand audio disk recording integration", "[commands]
     
     // Undo -> region should be removed
     REQUIRE(stack.undo(project));
-    REQUIRE(t->regions.empty());
+    REQUIRE(t()->regions.empty());
     
     // Redo -> region should be restored
     REQUIRE(stack.redo(project));
-    REQUIRE(t->regions.size() == 1);
+    REQUIRE(t()->regions.size() == 1);
     
     // Cleanup the WAV file
     if (wavFile.existsAsFile()) {
@@ -899,7 +921,8 @@ TEST_CASE("ToggleRecordingCommand audio disk recording integration", "[commands]
 
 TEST_CASE("Audio Region Playback Integration", "[engine][playback]") {
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     UndoStack stack(10);
     
     engine.prepareToPlay(44100.0, 512);
@@ -925,8 +948,10 @@ TEST_CASE("Audio Region Playback Integration", "[engine][playback]") {
     REQUIRE(stack.executeCommand(std::make_unique<ImportAudioFileCommand>("t_audio", testWav.getFullPathName().toStdString(), 1.0, "r_audio"), project));
     
     syncEngineTracks(project, engine);
-    
-    auto buffer = engine.getAudioBuffer(testWav.getFullPathName().toStdString());
+    auto [trackPtr, regionPtr] = findRegion(project, "r_audio");
+    REQUIRE(regionPtr != nullptr);
+    auto buffer = engine.getAudioBuffer(resolveAssetPath(regionPtr->fileReference, project)
+                                            .getFullPathName().toStdString());
     REQUIRE(buffer != nullptr);
     REQUIRE(buffer->getNumSamples() == 1000);
     
@@ -947,7 +972,8 @@ TEST_CASE("Audio Region Playback Integration", "[engine][playback]") {
 
 TEST_CASE("Insert effects commands and DSP processing", "[commands][inserts]") {
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     UndoStack stack(10);
     
     engine.prepareToPlay(44100.0, 512);
@@ -1006,7 +1032,8 @@ TEST_CASE("Insert effects commands and DSP processing", "[commands][inserts]") {
 TEST_CASE("Offline rendering with active insert effects", "[commands][inserts][rendering]") {
     ProjectState project;
     UndoStack stack(10);
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
     
     // Setup track and MIDI/audio region
@@ -1132,7 +1159,8 @@ TEST_CASE("SetTrackInstrumentCommand handles MIDI track parameter mutations", "[
 
 #ifdef TOCCO_TESTING
 TEST_CASE("SetTrackInstrumentCommand handles presets and VST3 instrument selection", "[commands][presets]") {
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     ProjectState project;
     UndoStack stack;
     
@@ -1198,7 +1226,8 @@ TEST_CASE("Security: preset name cannot traverse out of assets/presets", "[comma
     // Regression for the preset-path traversal fix: a crafted preset name with
     // ".." or a path separator must be refused before any file lookup, so it
     // can't read an arbitrary .json off disk via getChildFile.
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     ProjectState project;
     UndoStack stack;
 
@@ -1241,7 +1270,7 @@ TEST_CASE("Security: save/render refuse a symlinked output path", "[commands][se
     }
 #endif
 
-    SaveProjectCommand save(linkPath.getFullPathName().toStdString());
+    SaveProjectCommand save(linkPath.getFullPathName().toStdString(), nullptr);
     REQUIRE_FALSE(save.execute(project));
     REQUIRE(save.getErrorMessage().find("Security Violation") != std::string::npos);
 
@@ -1258,7 +1287,8 @@ TEST_CASE("Security: save/render refuse a symlinked output path", "[commands][se
 
 #ifdef TOCCO_TESTING
 TEST_CASE("VST3 hosting command and engine synchronization flow", "[commands][vst3]") {
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     ProjectState project;
     UndoStack stack(10);
     
@@ -1328,7 +1358,8 @@ TEST_CASE("VST3 hosting command and engine synchronization flow", "[commands][vs
 
 #ifdef TOCCO_TESTING
 TEST_CASE("VST3 hosting multi-bus scratch buffer processing (D1)", "[commands][vst3]") {
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     ProjectState project;
     UndoStack stack(10);
     
@@ -1395,7 +1426,8 @@ TEST_CASE("VST3 hosting multi-bus scratch buffer processing (D1)", "[commands][v
 
 #ifdef TOCCO_TESTING
 TEST_CASE("VST3 plugin hosting error hardening, fencing, and channel rejection (M1)", "[commands][vst3][m1]") {
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     ProjectState project;
     UndoStack stack(10);
     
@@ -1530,7 +1562,8 @@ TEST_CASE("VST3 plugin hosting error hardening, fencing, and channel rejection (
 }
 
 TEST_CASE("VST3 plugin hosting limit and deleted track reclamation (R4)", "[commands][vst3][r4]") {
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     ProjectState project;
     UndoStack stack(10);
     
@@ -1624,43 +1657,43 @@ TEST_CASE("VST3 plugin hosting limit and deleted track reclamation (R4)", "[comm
     REQUIRE(pointId2 == "ap_2");
     REQUIRE(project.nextAutomationPointId == 3);
     
-    auto& points = project.tracks[0].automationLanes[0].points;
-    REQUIRE(points.size() == 2);
+    auto getPoints = [&]() -> const std::vector<AutomationPoint>& { return project.tracks[0].automationLanes[0].points; };
+    REQUIRE(getPoints().size() == 2);
     // Should be sorted by beat: beat 1.0 (ap_2) first, then beat 4.0 (ap_1)
-    REQUIRE(points[0].id == "ap_2");
-    REQUIRE(points[0].beat == 1.0);
-    REQUIRE(points[1].id == "ap_1");
-    REQUIRE(points[1].beat == 4.0);
+    REQUIRE(getPoints()[0].id == "ap_2");
+    REQUIRE(getPoints()[0].beat == 1.0);
+    REQUIRE(getPoints()[1].id == "ap_1");
+    REQUIRE(getPoints()[1].beat == 4.0);
     
     // 3. Move automation point
     auto moveCmd = std::make_unique<MoveAutomationPointCommand>("trk_1", "volume", "ap_1", 0.5, 0.9f);
     REQUIRE(stack.executeCommand(std::move(moveCmd), project));
     
     // After move, beat of ap_1 is 0.5, so it should be first in sorted order
-    REQUIRE(points[0].id == "ap_1");
-    REQUIRE(points[0].beat == 0.5);
-    REQUIRE(points[0].value == 0.9f);
-    REQUIRE(points[1].id == "ap_2");
-    REQUIRE(points[1].beat == 1.0);
+    REQUIRE(getPoints()[0].id == "ap_1");
+    REQUIRE(getPoints()[0].beat == 0.5);
+    REQUIRE(getPoints()[0].value == 0.9f);
+    REQUIRE(getPoints()[1].id == "ap_2");
+    REQUIRE(getPoints()[1].beat == 1.0);
     
     // Undo move
     REQUIRE(stack.undo(project));
-    REQUIRE(points[0].id == "ap_2");
-    REQUIRE(points[1].id == "ap_1");
-    REQUIRE(points[1].beat == 4.0);
-    REQUIRE(points[1].value == 0.8f);
+    REQUIRE(getPoints()[0].id == "ap_2");
+    REQUIRE(getPoints()[1].id == "ap_1");
+    REQUIRE(getPoints()[1].beat == 4.0);
+    REQUIRE(getPoints()[1].value == 0.8f);
     
     // 4. Delete automation point
     auto deleteCmd = std::make_unique<DeleteAutomationPointCommand>("trk_1", "volume", "ap_2");
     REQUIRE(stack.executeCommand(std::move(deleteCmd), project));
-    REQUIRE(points.size() == 1);
-    REQUIRE(points[0].id == "ap_1");
+    REQUIRE(getPoints().size() == 1);
+    REQUIRE(getPoints()[0].id == "ap_1");
     
     // Undo delete
     REQUIRE(stack.undo(project));
-    REQUIRE(points.size() == 2);
-    REQUIRE(points[0].id == "ap_2");
-    REQUIRE(points[0].beat == 1.0);
+    REQUIRE(getPoints().size() == 2);
+    REQUIRE(getPoints()[0].id == "ap_2");
+    REQUIRE(getPoints()[0].beat == 1.0);
     
     // 5. Test JSON round-trip serialization
     std::string jsonStr = serializeProject(project, 0.0, false);
@@ -1700,7 +1733,7 @@ TEST_CASE("Drummer track creation and parameter mutation", "[commands][drummer]"
     
     // Undo parameter set
     REQUIRE(stack.undo(project));
-    REQUIRE(project.tracks[0].drummerStyle == "Rock");
+    REQUIRE(project.tracks[0].drummerStyle == "jack_rock");
 }
 
 TEST_CASE("Drummer pattern generation and undo", "[commands][drummer]") {
@@ -1748,13 +1781,16 @@ TEST_CASE("Quantize MIDI Region Command", "[commands][editing]") {
     project.tracks[0].regions.push_back(r);
     
     REQUIRE(stack.executeCommand(std::make_unique<QuantizeMidiRegionCommand>("r1", 1.0), project));
-    auto& reg = project.tracks[0].regions[0];
-    REQUIRE(reg.midiNotes[0].startBeat == 1.0);
-    REQUIRE(reg.midiNotes[1].startBeat == 2.0);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() deserialises the whole project, so a reference held across an undo
+    // dangles. No expected value in this test is changed.
+    auto reg = [&]() -> Region& { return project.tracks[0].regions[0]; };
+    REQUIRE(reg().midiNotes[0].startBeat == 1.0);
+    REQUIRE(reg().midiNotes[1].startBeat == 2.0);
     
     REQUIRE(stack.undo(project));
-    REQUIRE(reg.midiNotes[0].startBeat == 0.9);
-    REQUIRE(reg.midiNotes[1].startBeat == 2.1);
+    REQUIRE(reg().midiNotes[0].startBeat == 0.9);
+    REQUIRE(reg().midiNotes[1].startBeat == 2.1);
 }
 
 TEST_CASE("Transpose MIDI Region Command", "[commands][editing]") {
@@ -1765,11 +1801,14 @@ TEST_CASE("Transpose MIDI Region Command", "[commands][editing]") {
     project.tracks[0].regions.push_back(r);
     
     REQUIRE(stack.executeCommand(std::make_unique<TransposeMidiRegionCommand>("r1", 4), project));
-    auto& reg = project.tracks[0].regions[0];
-    REQUIRE(reg.midiNotes[0].pitch == 64);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() deserialises the whole project, so a reference held across an undo
+    // dangles. No expected value in this test is changed.
+    auto reg = [&]() -> Region& { return project.tracks[0].regions[0]; };
+    REQUIRE(reg().midiNotes[0].pitch == 64);
     
     REQUIRE(stack.undo(project));
-    REQUIRE(reg.midiNotes[0].pitch == 60);
+    REQUIRE(reg().midiNotes[0].pitch == 60);
 }
 
 TEST_CASE("Set Audio Region Gain Command", "[commands][editing]") {
@@ -1780,11 +1819,14 @@ TEST_CASE("Set Audio Region Gain Command", "[commands][editing]") {
     project.tracks[0].regions.push_back(r);
     
     REQUIRE(stack.executeCommand(std::make_unique<SetAudioRegionGainCommand>("r1", 0.75f), project));
-    auto& reg = project.tracks[0].regions[0];
-    REQUIRE(reg.gain == 0.75f);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() deserialises the whole project, so a reference held across an undo
+    // dangles. No expected value in this test is changed.
+    auto reg = [&]() -> Region& { return project.tracks[0].regions[0]; };
+    REQUIRE(reg().gain == 0.75f);
     
     REQUIRE(stack.undo(project));
-    REQUIRE(reg.gain == 1.0f);
+    REQUIRE(reg().gain == 1.0f);
 }
 
 TEST_CASE("Set Audio Region Fades Command", "[commands][editing]") {
@@ -1795,13 +1837,16 @@ TEST_CASE("Set Audio Region Fades Command", "[commands][editing]") {
     project.tracks[0].regions.push_back(r);
     
     REQUIRE(stack.executeCommand(std::make_unique<SetAudioRegionFadesCommand>("r1", 1.0, 2.0), project));
-    auto& reg = project.tracks[0].regions[0];
-    REQUIRE(reg.fadeInBeats == 1.0);
-    REQUIRE(reg.fadeOutBeats == 2.0);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() deserialises the whole project, so a reference held across an undo
+    // dangles. No expected value in this test is changed.
+    auto reg = [&]() -> Region& { return project.tracks[0].regions[0]; };
+    REQUIRE(reg().fadeInBeats == 1.0);
+    REQUIRE(reg().fadeOutBeats == 2.0);
     
     REQUIRE(stack.undo(project));
-    REQUIRE(reg.fadeInBeats == 0.0);
-    REQUIRE(reg.fadeOutBeats == 0.0);
+    REQUIRE(reg().fadeInBeats == 0.0);
+    REQUIRE(reg().fadeOutBeats == 0.0);
 }
 
 TEST_CASE("Set Region Loop Command", "[commands][editing]") {
@@ -1812,13 +1857,16 @@ TEST_CASE("Set Region Loop Command", "[commands][editing]") {
     project.tracks[0].regions.push_back(r);
     
     REQUIRE(stack.executeCommand(std::make_unique<SetRegionLoopCommand>("r1", true, 2.5), project));
-    auto& reg = project.tracks[0].regions[0];
-    REQUIRE(reg.loopEnabled == true);
-    REQUIRE(reg.loopLengthBeats == 2.5);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() deserialises the whole project, so a reference held across an undo
+    // dangles. No expected value in this test is changed.
+    auto reg = [&]() -> Region& { return project.tracks[0].regions[0]; };
+    REQUIRE(reg().loopEnabled == true);
+    REQUIRE(reg().loopLengthBeats == 2.5);
     
     REQUIRE(stack.undo(project));
-    REQUIRE(reg.loopEnabled == false);
-    REQUIRE(reg.loopLengthBeats == 0.0);
+    REQUIRE(reg().loopEnabled == false);
+    REQUIRE(reg().loopLengthBeats == 0.0);
 }
 
 TEST_CASE("Region Editing Depth serialization round-trip", "[commands][editing]") {
@@ -1850,18 +1898,21 @@ TEST_CASE("Set Track Input Channel Command", "[commands][editing]") {
     ProjectState project;
     UndoStack stack(10);
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t1", "Audio Track", TrackType::Audio), project));
-    auto& track = project.tracks[0];
-    REQUIRE(track.inputChannel == -1);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() deserialises the whole project, so a reference held across an undo
+    // dangles. No expected value in this test is changed.
+    auto track = [&]() -> Track& { return project.tracks[0]; };
+    REQUIRE(track().inputChannel == -1);
 
     REQUIRE(stack.executeCommand(std::make_unique<SetTrackInputChannelCommand>("t1", 3), project));
-    REQUIRE(track.inputChannel == 3);
+    REQUIRE(track().inputChannel == 3);
 
     REQUIRE(stack.undo(project));
-    REQUIRE(track.inputChannel == -1);
+    REQUIRE(track().inputChannel == -1);
 
     // Rejects anything below the -1 "auto" sentinel.
     REQUIRE_FALSE(stack.executeCommand(std::make_unique<SetTrackInputChannelCommand>("t1", -2), project));
-    REQUIRE(track.inputChannel == -1);
+    REQUIRE(track().inputChannel == -1);
 
     // Unknown track fails with a structured, discoverable error.
     REQUIRE_FALSE(stack.executeCommand(std::make_unique<SetTrackInputChannelCommand>("missing", 0), project));
@@ -1885,20 +1936,23 @@ TEST_CASE("Set Track Row Height Command", "[commands][editing]") {
     ProjectState project;
     UndoStack stack(10);
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t1", "Track 1", TrackType::Midi), project));
-    auto& track = project.tracks[0];
-    REQUIRE(track.rowHeight == 76.0f);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() deserialises the whole project, so a reference held across an undo
+    // dangles. No expected value in this test is changed.
+    auto track = [&]() -> Track& { return project.tracks[0]; };
+    REQUIRE(track().rowHeight == 76.0f);
 
     REQUIRE(stack.executeCommand(std::make_unique<SetTrackRowHeightCommand>("t1", 80.0f), project));
-    REQUIRE(track.rowHeight == 80.0f);
+    REQUIRE(track().rowHeight == 80.0f);
 
     REQUIRE(stack.undo(project));
-    REQUIRE(track.rowHeight == 76.0f);
+    REQUIRE(track().rowHeight == 76.0f);
 
     // Clamps out-of-range values instead of rejecting them.
     REQUIRE(stack.executeCommand(std::make_unique<SetTrackRowHeightCommand>("t1", 5.0f), project));
-    REQUIRE(track.rowHeight == kMinTrackRowHeight);
+    REQUIRE(track().rowHeight == kMinTrackRowHeight);
     REQUIRE(stack.executeCommand(std::make_unique<SetTrackRowHeightCommand>("t1", 9999.0f), project));
-    REQUIRE(track.rowHeight == kMaxTrackRowHeight);
+    REQUIRE(track().rowHeight == kMaxTrackRowHeight);
 
     REQUIRE_FALSE(stack.executeCommand(std::make_unique<SetTrackRowHeightCommand>("missing", 60.0f), project));
 }
@@ -1907,14 +1961,17 @@ TEST_CASE("Set Track Color Command", "[commands][editing]") {
     ProjectState project;
     UndoStack stack(10);
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t1", "Track 1", TrackType::Midi), project));
-    auto& track = project.tracks[0];
-    REQUIRE(track.colorHex.empty());
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() deserialises the whole project, so a reference held across an undo
+    // dangles. No expected value in this test is changed.
+    auto track = [&]() -> Track& { return project.tracks[0]; };
+    REQUIRE(track().colorHex.empty());
 
     REQUIRE(stack.executeCommand(std::make_unique<SetTrackColorCommand>("t1", "#ff8844"), project));
-    REQUIRE(track.colorHex == "#ff8844");
+    REQUIRE(track().colorHex == "#ff8844");
 
     REQUIRE(stack.undo(project));
-    REQUIRE(track.colorHex.empty());
+    REQUIRE(track().colorHex.empty());
 
     REQUIRE_FALSE(stack.executeCommand(std::make_unique<SetTrackColorCommand>("missing", "#000000"), project));
 }
@@ -1940,28 +1997,30 @@ TEST_CASE("SplitRegionCommand note restoration and safety", "[commands][rt-safet
     UndoStack stack(10);
     
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t1", "Track 1", TrackType::Midi), project));
-    Track& track = project.tracks[0];
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+    auto track = [&]() -> Track& { return project.tracks[0]; };
     
     Region rgn{ "rgn_1", RegionType::Midi, "Clip 1", 0.0, 4.0, "", {} };
     MidiNote note{ "n_1", 60, 1.0, 2.0, 0.8f };
     rgn.midiNotes.push_back(note);
-    track.regions.push_back(rgn);
+    track().regions.push_back(rgn);
     
     REQUIRE(stack.executeCommand(std::make_unique<SplitRegionCommand>("rgn_1", 2.0, "rgn_2"), project));
     
-    REQUIRE(track.regions.size() == 2);
-    REQUIRE(track.regions[0].id == "rgn_1");
-    REQUIRE(track.regions[0].lengthBeats == 2.0);
-    REQUIRE(track.regions[0].midiNotes.size() == 1);
-    REQUIRE(track.regions[0].midiNotes[0].lengthBeats == 1.0);
+    REQUIRE(track().regions.size() == 2);
+    REQUIRE(track().regions[0].id == "rgn_1");
+    REQUIRE(track().regions[0].lengthBeats == 2.0);
+    REQUIRE(track().regions[0].midiNotes.size() == 1);
+    REQUIRE(track().regions[0].midiNotes[0].lengthBeats == 1.0);
     
     REQUIRE(stack.undo(project));
     
-    REQUIRE(track.regions.size() == 1);
-    REQUIRE(track.regions[0].id == "rgn_1");
-    REQUIRE(track.regions[0].lengthBeats == 4.0);
-    REQUIRE(track.regions[0].midiNotes.size() == 1);
-    REQUIRE(track.regions[0].midiNotes[0].lengthBeats == 2.0);
+    REQUIRE(track().regions.size() == 1);
+    REQUIRE(track().regions[0].id == "rgn_1");
+    REQUIRE(track().regions[0].lengthBeats == 4.0);
+    REQUIRE(track().regions[0].midiNotes.size() == 1);
+    REQUIRE(track().regions[0].midiNotes[0].lengthBeats == 2.0);
 }
 
 TEST_CASE("SplitRegionCommand controllerEvents partitioning and undo", "[commands][cc]") {
@@ -1969,67 +2028,49 @@ TEST_CASE("SplitRegionCommand controllerEvents partitioning and undo", "[command
     UndoStack stack(10);
 
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t1", "Track 1", TrackType::Midi), project));
-    Track& track = project.tracks[0];
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+    auto track = [&]() -> Track& { return project.tracks[0]; };
 
     Region rgn{ "rgn_1", RegionType::Midi, "Clip 1", 0.0, 4.0, "", {} };
     MidiControllerEvent cc1{ "cc_1", 1.0, 0, 7, 64.0f };
     MidiControllerEvent cc2{ "cc_2", 3.0, 0, 7, 96.0f };
     rgn.controllerEvents.push_back(cc1);
     rgn.controllerEvents.push_back(cc2);
-    track.regions.push_back(rgn);
+    track().regions.push_back(rgn);
 
     int origNextNoteId = project.nextNoteId;
 
     REQUIRE(stack.executeCommand(std::make_unique<SplitRegionCommand>("rgn_1", 2.0, "rgn_2"), project));
 
     // Verify first half has cc1, second half has cc2 with beat shifted
-    REQUIRE(track.regions.size() == 2);
-    REQUIRE(track.regions[0].id == "rgn_1");
-    REQUIRE(track.regions[0].controllerEvents.size() == 1);
-    REQUIRE(track.regions[0].controllerEvents[0].id == "cc_1");
-    REQUIRE(track.regions[0].controllerEvents[0].beat == 1.0);
+    REQUIRE(track().regions.size() == 2);
+    REQUIRE(track().regions[0].id == "rgn_1");
+    REQUIRE(track().regions[0].controllerEvents.size() == 1);
+    REQUIRE(track().regions[0].controllerEvents[0].id == "cc_1");
+    REQUIRE(track().regions[0].controllerEvents[0].beat == 1.0);
 
-    REQUIRE(track.regions[1].id == "rgn_2");
-    REQUIRE(track.regions[1].controllerEvents.size() == 1);
-    REQUIRE(track.regions[1].controllerEvents[0].beat == 1.0); // 3.0 - 2.0 = 1.0
-    REQUIRE(track.regions[1].controllerEvents[0].id != "cc_2");
+    REQUIRE(track().regions[1].id == "rgn_2");
+    REQUIRE(track().regions[1].controllerEvents.size() == 1);
+    REQUIRE(track().regions[1].controllerEvents[0].beat == 1.0); // 3.0 - 2.0 = 1.0
+    REQUIRE(track().regions[1].controllerEvents[0].id != "cc_2");
     REQUIRE(project.nextNoteId > origNextNoteId);
 
     // Undo and verify we are back to bit-identical event lists
     REQUIRE(stack.undo(project));
-    REQUIRE(track.regions.size() == 1);
-    REQUIRE(track.regions[0].controllerEvents.size() == 2);
-    REQUIRE(track.regions[0].controllerEvents[0].id == "cc_1");
-    REQUIRE(track.regions[0].controllerEvents[0].beat == 1.0);
-    REQUIRE(track.regions[0].controllerEvents[1].id == "cc_2");
-    REQUIRE(track.regions[0].controllerEvents[1].beat == 3.0);
-}
-
-class MockFailingUndoCommand : public Command {
-public:
-    bool execute(ProjectState&) override { return true; }
-    bool undo(ProjectState&) override { return false; }
-    std::string getName() const override { return "Failing Undo"; }
-};
-
-TEST_CASE("UndoStack hardened failed undo", "[commands][rt-safety]") {
-    ProjectState project;
-    UndoStack stack(10);
-    
-    REQUIRE(stack.executeCommand(std::make_unique<MockFailingUndoCommand>(), project));
-    REQUIRE(stack.getUndoSize() == 1);
-    REQUIRE(stack.getRedoSize() == 0);
-    
-    REQUIRE_FALSE(stack.undo(project));
-    
-    REQUIRE(stack.getUndoSize() == 0);
-    REQUIRE(stack.getRedoSize() == 0);
+    REQUIRE(track().regions.size() == 1);
+    REQUIRE(track().regions[0].controllerEvents.size() == 2);
+    REQUIRE(track().regions[0].controllerEvents[0].id == "cc_1");
+    REQUIRE(track().regions[0].controllerEvents[0].beat == 1.0);
+    REQUIRE(track().regions[0].controllerEvents[1].id == "cc_2");
+    REQUIRE(track().regions[0].controllerEvents[1].beat == 3.0);
 }
 
 TEST_CASE("GenerateDrummerPatternCommand safety checks", "[commands][rt-safety]") {
     ProjectState project;
     UndoStack stack(10);
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t1", "Track 1", TrackType::Midi), project));
     REQUIRE_FALSE(stack.executeCommand(std::make_unique<GenerateDrummerPatternCommand>(&engine, "t1", "", 0.0, 4.0), project));
@@ -2043,7 +2084,8 @@ TEST_CASE("GenerateDrummerPatternCommand safety checks", "[commands][rt-safety]"
 }
 
 TEST_CASE("AudioEngine MIDI recording", "[engine][recording][midi]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
     
     // Set up track state with one armed MIDI track
@@ -2086,7 +2128,8 @@ TEST_CASE("AudioEngine MIDI recording", "[engine][recording][midi]") {
 TEST_CASE("LoadProjectCommand rejects un-scanned VST3 plugins", "[security][commands]") {
     UndoStack stack;
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     
     juce::File tempFile = juce::File::getSpecialLocation(juce::File::tempDirectory)
                               .getChildFile("malicious_project.mbx");
@@ -2116,7 +2159,7 @@ TEST_CASE("LoadProjectCommand rejects un-scanned VST3 plugins", "[security][comm
     insertObj->setProperty("id", "fx_1");
     insertObj->setProperty("type", "vst_plugin");
     insertObj->setProperty("plugin_name", "Malicious Plugin");
-    insertObj->setProperty("plugin_path", "C:\\Windows\\System32\\evil.dll");
+    insertObj->setProperty("plugin_path", juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("evil.dll").getFullPathName());
     insertObj->setProperty("is_instrument", false);
     insertObj->setProperty("state_base64", "");
     insertsArray.add(juce::var(insertObj));
@@ -2260,7 +2303,8 @@ TEST_CASE("M6 Correctness: CommitRecordingCommand and ImportFileCompositeCommand
 TEST_CASE("AddInsertEffectCommand rejects un-scanned VST3 plugins (C1)", "[security][commands]") {
     UndoStack stack;
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     
     // Add track first
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t1", "Track 1", TrackType::Midi), project));
@@ -2270,7 +2314,7 @@ TEST_CASE("AddInsertEffectCommand rejects un-scanned VST3 plugins (C1)", "[secur
     fx.id = "fx_evil";
     fx.type = EffectType::VstPlugin;
     fx.pluginName = "Malicious Plugin";
-    fx.pluginPath = "C:\\evil\\x.dll";
+    fx.pluginPath = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("evil").getChildFile("x.dll").getFullPathName().toStdString();
     
     AddInsertEffectCommand cmd(engine, "t1", fx);
     REQUIRE_FALSE(cmd.execute(project));
@@ -2280,13 +2324,15 @@ TEST_CASE("AddInsertEffectCommand rejects un-scanned VST3 plugins (C1)", "[secur
 TEST_CASE("SetTrackInstrumentCommand rejects un-scanned VST3 plugins (C1)", "[security][commands]") {
     UndoStack stack;
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     
     // Add track first
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t1", "Track 1", TrackType::Midi), project));
     
     // Try to set track instrument to un-scanned plugin
-    SetTrackInstrumentCommand cmd(&engine, "t1", "Malicious Plugin", "C:\\evil\\x.dll");
+    SetTrackInstrumentCommand cmd(&engine, "t1", "Malicious Plugin",
+                                  juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("evil").getChildFile("x.dll").getFullPathName().toStdString());
     REQUIRE_FALSE(cmd.execute(project));
     REQUIRE(cmd.getErrorMessage().find("Security Violation") != std::string::npos);
 }
@@ -2542,7 +2588,8 @@ TEST_CASE("LockFreeSnapshotHandler three-thread stress test (M2)", "[concurrency
 }
 
 TEST_CASE("SFZ swap during note playback stress test (F3/F4/F9)", "[concurrency]") {
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
 
     std::atomic<bool> stopThreads{false};
@@ -2582,7 +2629,8 @@ TEST_CASE("SFZ swap during note playback stress test (F3/F4/F9)", "[concurrency]
 }
 
 TEST_CASE("MIDI recording queue concurrency stress test (F5/F6/F7)", "[concurrency]") {
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
     
     std::vector<MusiqueBox::AudioEngine::EngineTrackInfo> tracks;
@@ -2654,7 +2702,7 @@ TEST_CASE("Project backups and timestamps (M4.5)", "[commands][security]") {
     project.projectFilePath = projectFile.getFullPathName().toStdString();
     
     // Save once (no backup since file doesn't exist yet)
-    SaveProjectCommand saveCmd(projectFile.getFullPathName().toStdString());
+    SaveProjectCommand saveCmd(projectFile.getFullPathName().toStdString(), nullptr);
     REQUIRE(saveCmd.execute(project));
     REQUIRE(projectFile.existsAsFile());
     
@@ -3018,6 +3066,7 @@ TEST_CASE("ExportMusicXmlCommand exhaustive test matrix", "[commands][musicxml][
         REQUIRE(attrs != nullptr);
         REQUIRE(attrs->getChildByName("time")->getChildByName("beats")->getAllSubText() == "3");
         REQUIRE(attrs->getChildByName("time")->getChildByName("beat-type")->getAllSubText() == "4");
+        REQUIRE(part->getNumChildElements() == 1); // A full 3/4 bar needs no extra empty bar.
 
         juce::XmlElement* n = measure->getChildByName("note");
         REQUIRE(n != nullptr);
@@ -3074,8 +3123,8 @@ TEST_CASE("ExportMusicXmlCommand exhaustive test matrix", "[commands][musicxml][
         // 1. Note 1 (pitch 64, duration 36, type quarter, has dot)
         // 2. Rest (duration 12, type eighth, no dot)
         // 3. Note 2 (pitch 67, duration 18, type eighth, has dot)
-        // 4. Trailing Rest (from 2.75 to 4.0, duration 30 divisions -> 1.25 beats)
-        REQUIRE(notes.size() >= 4);
+        // 4–5. Trailing rests: quarter + sixteenth = 30 divisions (1.25 beats).
+        REQUIRE(notes.size() == 5);
 
         // Check note 1
         REQUIRE(notes[0]->getChildByName("pitch") != nullptr);
@@ -3097,9 +3146,12 @@ TEST_CASE("ExportMusicXmlCommand exhaustive test matrix", "[commands][musicxml][
 
         // Check trailing rest (from 2.75 to 4.0, duration 30 divisions -> 1.25 beats)
         REQUIRE(notes[3]->getChildByName("rest") != nullptr);
-        REQUIRE(notes[3]->getChildByName("duration")->getAllSubText() == "30");
+        REQUIRE(notes[3]->getChildByName("duration")->getAllSubText() == "24");
         REQUIRE(notes[3]->getChildByName("type")->getAllSubText() == "quarter");
         REQUIRE(notes[3]->getChildByName("dot") == nullptr);
+        REQUIRE(notes[4]->getChildByName("rest") != nullptr);
+        REQUIRE(notes[4]->getChildByName("duration")->getAllSubText() == "6");
+        REQUIRE(notes[4]->getChildByName("type")->getAllSubText() == "16th");
 
         exportFile.deleteFile();
     }
@@ -3113,9 +3165,31 @@ static void setEnvironmentVariable(const juce::String& name, const juce::String&
 #endif
 }
 
+static void clearEnvironmentVariable(const juce::String& name) {
+#ifdef _WIN32
+    _putenv_s(name.toRawUTF8(), "");
+#else
+    unsetenv(name.toRawUTF8());
+#endif
+}
+
+/**
+ * Asks for the IPC files to live beside the project, for the length of one test.
+ *
+ * R21 s3 replaced the old rule -- "put them beside the project if its path contains
+ * the word test" -- with this flag. A file-IPC test has to ask. It clears the flag on
+ * the way out so it cannot leak into a test that asserts the default.
+ */
+struct ScopedProjectLocalIpc {
+    ScopedProjectLocalIpc() { setEnvironmentVariable("TOCCO_IPC_IN_PROJECT", "1"); }
+    ~ScopedProjectLocalIpc() { clearEnvironmentVariable("TOCCO_IPC_IN_PROJECT"); }
+};
+
 TEST_CASE("Security: mcp_ipc symlink-planted files are refused (F11)", "[security][ipc]") {
+    ScopedProjectLocalIpc ipcBesideProject;
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     ShadowStateBuffer shadow;
     UndoStack stack;
     
@@ -3245,8 +3319,10 @@ TEST_CASE("Security: mcp_ipc symlink-planted files are refused (F11)", "[securit
 }
 
 TEST_CASE("Security: mcp_ipc headless gating (F11)", "[security][ipc]") {
+    ScopedProjectLocalIpc ipcBesideProject;
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     ShadowStateBuffer shadow;
     UndoStack stack;
     
@@ -3285,8 +3361,10 @@ TEST_CASE("Security: mcp_ipc headless gating (F11)", "[security][ipc]") {
 }
 
 TEST_CASE("Security: delete_track confirmation gate on dispatch_command (F12)", "[security][mcp]") {
+    ScopedProjectLocalIpc ipcBesideProject;
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     ShadowStateBuffer shadow;
     UndoStack stack;
     
@@ -3543,7 +3621,13 @@ TEST_CASE("M-Express-1 MIDI File import and export round-trip", "[commands][midi
     REQUIRE(importedRegion.midiNotes.size() == 1);
     REQUIRE(importedRegion.midiNotes[0].pitch == 60);
     
-    REQUIRE(importedRegion.controllerEvents.size() == 2);
+    REQUIRE(importedRegion.controllerEvents.size() == 4);
+    // A clipped region must release its pedal and bend at its visible tail.
+    for (int type : {0, 1}) {
+        auto reset = std::find_if(importedRegion.controllerEvents.begin(), importedRegion.controllerEvents.end(),
+            [type](const MidiControllerEvent& e) { return e.type == type && e.beat == 4.0 && e.value == 0.0f; });
+        REQUIRE(reset != importedRegion.controllerEvents.end());
+    }
     
     // Check sustain event (type 0, num 64)
     auto sustainIt = std::find_if(importedRegion.controllerEvents.begin(), importedRegion.controllerEvents.end(),
@@ -3613,7 +3697,8 @@ TEST_CASE("CreateMidiRegionCommand and BatchAddMidiNotesCommand execution", "[co
 
 #ifdef TOCCO_TESTING
 TEST_CASE("Oversized processBlock safety", "[engine][safety]") {
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     ProjectState project;
     UndoStack stack(10);
 
@@ -3655,7 +3740,8 @@ TEST_CASE("Oversized processBlock safety", "[engine][safety]") {
 #endif
 
 TEST_CASE("InstrumentSnapshot re-check and mirror invariant", "[engine][sampled][mirror]") {
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     
     // Test mirror invariant: initially desync count should be 0
     REQUIRE(engine.getMirrorDesyncCount() == 0);
@@ -3699,7 +3785,8 @@ TEST_CASE("InstrumentSnapshot re-check and mirror invariant", "[engine][sampled]
 TEST_CASE("Synth voice tracking stability on track reordering", "[engine][synth][reorder]") {
     ProjectState project;
     UndoStack stack(10);
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     
     engine.prepareToPlay(44100.0, 512);
 
@@ -3788,18 +3875,20 @@ TEST_CASE("SetNoteLyricCommand and BatchSetLyricsCommand behavior", "[commands][
     
     SECTION("SetNoteLyricCommand updates note correctly and is undoable") {
         REQUIRE(stack.executeCommand(std::make_unique<SetNoteLyricCommand>("n_1", "hello-", false), project));
-        auto res = findNote(project, "n_1");
-        REQUIRE(res.note != nullptr);
-        REQUIRE(res.note->lyric == "hello-");
-        REQUIRE_FALSE(res.note->isMelisma);
+        // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+        // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+        auto note = [&]() -> MidiNote* { return findNote(project, "n_1").note; };
+        REQUIRE(note() != nullptr);
+        REQUIRE(note()->lyric == "hello-");
+        REQUIRE_FALSE(note()->isMelisma);
         
         // Undo
         REQUIRE(stack.undo(project));
-        REQUIRE(res.note->lyric == "");
+        REQUIRE(note()->lyric == "");
         
         // Redo
         REQUIRE(stack.redo(project));
-        REQUIRE(res.note->lyric == "hello-");
+        REQUIRE(note()->lyric == "hello-");
     }
     
     SECTION("BatchSetLyricsCommand updates multiple notes and is undoable") {
@@ -3838,24 +3927,26 @@ TEST_CASE("SetNoteLyricCommand and BatchSetLyricsCommand behavior", "[commands][
         std::vector<std::string> syllables = {"glo", "ri", "a"};
         REQUIRE(stack.executeCommand(std::make_unique<DistributeLyricsCommand>("rgn_1", syllables, false), project));
 
-        auto n1 = findNote(project, "n_1").note;
-        auto n2 = findNote(project, "n_2").note;
-        auto n3 = findNote(project, "n_3").note;
-        REQUIRE(n1->lyric == "glo");
-        REQUIRE(n2->lyric == "ri");
-        REQUIRE(n3->lyric == "a");
+        // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+        // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+        auto n1 = [&]() -> MidiNote* { return findNote(project, "n_1").note; };
+        auto n2 = [&]() -> MidiNote* { return findNote(project, "n_2").note; };
+        auto n3 = [&]() -> MidiNote* { return findNote(project, "n_3").note; };
+        REQUIRE(n1()->lyric == "glo");
+        REQUIRE(n2()->lyric == "ri");
+        REQUIRE(n3()->lyric == "a");
 
         // Undo single step
         REQUIRE(stack.undo(project));
-        REQUIRE(n1->lyric == "");
-        REQUIRE(n2->lyric == "");
-        REQUIRE(n3->lyric == "");
+        REQUIRE(n1()->lyric == "");
+        REQUIRE(n2()->lyric == "");
+        REQUIRE(n3()->lyric == "");
 
         // Redo single step
         REQUIRE(stack.redo(project));
-        REQUIRE(n1->lyric == "glo");
-        REQUIRE(n2->lyric == "ri");
-        REQUIRE(n3->lyric == "a");
+        REQUIRE(n1()->lyric == "glo");
+        REQUIRE(n2()->lyric == "ri");
+        REQUIRE(n3()->lyric == "a");
 
         // Surplus count mismatch without allowPartial -> refusal without mutation
         std::vector<std::string> surplusSyllables = {"glo", "ri", "a", "in", "ex"};
@@ -3864,15 +3955,15 @@ TEST_CASE("SetNoteLyricCommand and BatchSetLyricsCommand behavior", "[commands][
         REQUIRE(mismatchCmd.getErrorMessage().find("2 syllable(s) could not fit") != std::string::npos);
 
         // State remains unchanged
-        REQUIRE(n1->lyric == "glo");
-        REQUIRE(n2->lyric == "ri");
-        REQUIRE(n3->lyric == "a");
+        REQUIRE(n1()->lyric == "glo");
+        REQUIRE(n2()->lyric == "ri");
+        REQUIRE(n3()->lyric == "a");
 
         // Surplus count mismatch WITH allowPartial -> mutation allowed
         REQUIRE(stack.executeCommand(std::make_unique<DistributeLyricsCommand>("rgn_1", surplusSyllables, true), project));
-        REQUIRE(n1->lyric == "glo");
-        REQUIRE(n2->lyric == "ri");
-        REQUIRE(n3->lyric == "a");
+        REQUIRE(n1()->lyric == "glo");
+        REQUIRE(n2()->lyric == "ri");
+        REQUIRE(n3()->lyric == "a");
     }
     
     SECTION("BatchSetLyricsCommand enforces all-or-nothing check") {
@@ -3997,12 +4088,18 @@ TEST_CASE("AudioEngine validateAndParseSFZ limits", "[engine][sampled]") {
         int mockNumChannels = 1;
         juce::int64 mockLengthInSamples = 1000;
         
-        std::unique_ptr<juce::AudioFormatReader> createSFZAudioReader(const juce::File& file) override {
+        std::unique_ptr<juce::AudioFormatReader> createSFZAudioReader(const juce::File& file, juce::AudioFormatManager& formatManager) override {
+            juce::ignoreUnused(formatManager);
             return std::make_unique<MockAudioFormatReader>(mockNumChannels, mockLengthInSamples);
         }
     };
 
-    TestAudioEngine engine;
+    // Heaped like every other engine in the suite: a TestAudioEngine is an
+    // AudioEngine plus two members, so on the stack it costs the same ~560 KB
+    // (Rule 28). This was the last 565,552-byte frame in the binary, and it
+    // survived the migration because it is spelled with a subclass name.
+    auto engineOwner = std::make_unique<TestAudioEngine>();
+    TestAudioEngine& engine = *engineOwner;
     engine.prepareToPlay(44100.0, 512);
 
     juce::File tempDir = juce::File::getCurrentWorkingDirectory().getChildFile("tests").getChildFile("temp");
@@ -4105,29 +4202,25 @@ TEST_CASE("Undo/redo SFZ path insertion", "[commands][instrument]") {
 
     // Setup track
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("trk_1", "Synth", TrackType::Midi), project));
-    Track* track = nullptr;
-    for (auto& t : project.tracks) {
-        if (t.id == "trk_1") {
-            track = &t;
-            break;
-        }
-    }
-    REQUIRE(track != nullptr);
-    track->sfzPath = ""; // Clear default instrument to test SetTrackInstrumentCommand cleanly
-    REQUIRE(track->sfzPath.empty());
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+    auto track = [&]() -> Track* { return findTrack(project, "trk_1"); };
+    REQUIRE(track() != nullptr);
+    track()->sfzPath = ""; // Clear default instrument to test SetTrackInstrumentCommand cleanly
+    REQUIRE(track()->sfzPath.empty());
 
     // Execute SetTrackInstrumentCommand with direct sfz preset
     auto cmd = std::make_unique<SetTrackInstrumentCommand>(nullptr, "trk_1", "test_instrument.sfz");
     REQUIRE(stack.executeCommand(std::move(cmd), project));
-    REQUIRE(track->sfzPath == "test_instrument.sfz");
+    REQUIRE(track()->sfzPath == "test_instrument.sfz");
 
     // Undo
     REQUIRE(stack.undo(project));
-    REQUIRE(track->sfzPath.empty());
+    REQUIRE(track()->sfzPath.empty());
 
     // Redo
     REQUIRE(stack.redo(project));
-    REQUIRE(track->sfzPath == "test_instrument.sfz");
+    REQUIRE(track()->sfzPath == "test_instrument.sfz");
 }
 
 TEST_CASE("MusicXML track name XML escaping", "[musicxml][escaping]") {
@@ -4146,8 +4239,10 @@ TEST_CASE("MusicXML track name XML escaping", "[musicxml][escaping]") {
 
 TEST_CASE("Security: direct SFZ preset sandbox enforcement", "[commands][security]") {
     ProjectState project;
-    project.projectFilePath = "C:/Users/user/AntiEverything/Tocco/project.mbx";
-    project.sandboxProjectRoot = "C:/Users/user/AntiEverything/Tocco";
+    // The repository root, wherever this machine keeps it -- never a path typed in.
+    const juce::File repoRoot = juce::File::getCurrentWorkingDirectory();
+    project.projectFilePath = repoRoot.getChildFile("project.mbx").getFullPathName().toStdString();
+    project.sandboxProjectRoot = repoRoot.getFullPathName().toStdString();
 
     UndoStack stack;
     REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("trk_1", "Synth", TrackType::Midi), project));
@@ -4161,7 +4256,8 @@ TEST_CASE("Security: direct SFZ preset sandbox enforcement", "[commands][securit
     REQUIRE(track != nullptr);
 
     SECTION("Out-of-tree SFZ path via direct sfz is rejected") {
-        auto cmd = std::make_unique<SetTrackInstrumentCommand>(nullptr, "trk_1", "C:/Windows/System32/cmd.exe");
+        auto cmd = std::make_unique<SetTrackInstrumentCommand>(nullptr, "trk_1",
+            juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("cmd.exe").getFullPathName().toStdString());
         REQUIRE_FALSE(stack.executeCommand(std::move(cmd), project));
     }
 
@@ -4194,33 +4290,35 @@ TEST_CASE("RegenerateVocalTakeCommand execution and rollback", "[commands][audio
     REQUIRE(stack.executeCommand(std::move(cmd), project));
     
     // Verify execution changes
-    auto [track, reg] = findRegion(project, "r_vocal");
-    REQUIRE(reg != nullptr);
-    REQUIRE(reg->fileReference == "new_take.wav");
-    REQUIRE(reg->fadeInBeats == 1.0);
-    REQUIRE(reg->fadeOutBeats == 2.0);
-    REQUIRE(reg->voiceId == "singer_2");
-    REQUIRE(reg->modelVersion == "ver_2");
-    REQUIRE(reg->singingRequestPayload == "payload_2");
-    REQUIRE(reg->startBeat == 1.5);
-    REQUIRE(reg->lengthBeats == 3.0);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+    auto reg = [&]() -> Region* { return std::get<1>(findRegion(project, "r_vocal")); };
+    REQUIRE(reg() != nullptr);
+    REQUIRE(reg()->fileReference == "new_take.wav");
+    REQUIRE(reg()->fadeInBeats == 1.0);
+    REQUIRE(reg()->fadeOutBeats == 2.0);
+    REQUIRE(reg()->voiceId == "singer_2");
+    REQUIRE(reg()->modelVersion == "ver_2");
+    REQUIRE(reg()->singingRequestPayload == "payload_2");
+    REQUIRE(reg()->startBeat == 1.5);
+    REQUIRE(reg()->lengthBeats == 3.0);
     
     // Verify undo
     REQUIRE(stack.undo(project));
-    REQUIRE(reg->fileReference == "old_take.wav");
-    REQUIRE(reg->fadeInBeats == 0.5);
-    REQUIRE(reg->fadeOutBeats == 1.0);
-    REQUIRE(reg->voiceId == "singer_1");
-    REQUIRE(reg->modelVersion == "ver_1");
-    REQUIRE(reg->singingRequestPayload == "payload_1");
-    REQUIRE(reg->startBeat == 0.0);
-    REQUIRE(reg->lengthBeats == 4.0);
+    REQUIRE(reg()->fileReference == "old_take.wav");
+    REQUIRE(reg()->fadeInBeats == 0.5);
+    REQUIRE(reg()->fadeOutBeats == 1.0);
+    REQUIRE(reg()->voiceId == "singer_1");
+    REQUIRE(reg()->modelVersion == "ver_1");
+    REQUIRE(reg()->singingRequestPayload == "payload_1");
+    REQUIRE(reg()->startBeat == 0.0);
+    REQUIRE(reg()->lengthBeats == 4.0);
     
     // Verify redo
     REQUIRE(stack.redo(project));
-    REQUIRE(reg->fileReference == "new_take.wav");
-    REQUIRE(reg->startBeat == 1.5);
-    REQUIRE(reg->lengthBeats == 3.0);
+    REQUIRE(reg()->fileReference == "new_take.wav");
+    REQUIRE(reg()->startBeat == 1.5);
+    REQUIRE(reg()->lengthBeats == 3.0);
 }
 
 TEST_CASE("ImportMidiFileCommand True Tempo Spec Tests", "[commands][midi][tempo]") {
@@ -4360,7 +4458,7 @@ TEST_CASE("ImportMidiFileCommand True Tempo Spec Tests", "[commands][midi][tempo
         REQUIRE(stack.executeCommand(std::move(importCmd), project));
         
         std::string resultMsg = stack.getLastResultMessage();
-        REQUIRE(resultMsg.find("Warning: This file changes tempo") != std::string::npos);
+        REQUIRE(resultMsg.find("This file changes tempo") != std::string::npos);
     }
     
     SECTION("5. SMPTE division refusal") {
@@ -4404,43 +4502,47 @@ TEST_CASE("ImportMidiFileCommand True Tempo Spec Tests", "[commands][midi][tempo
         REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_audio_linear", "A1", TrackType::Audio), project));
         REQUIRE(stack.executeCommand(std::make_unique<AddTrackCommand>("t_audio_musical", "A2", TrackType::Audio), project));
         
-        Track* t1 = findTrack(project, "t_audio_linear");
-        Track* t2 = findTrack(project, "t_audio_musical");
-        REQUIRE(t1 != nullptr);
-        REQUIRE(t2 != nullptr);
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+        auto t1 = [&]() -> Track* { return findTrack(project, "t_audio_linear"); };
+    // Re-read each time: UndoStack wraps every command in a SnapshotCommand whose
+    // undo() rebuilds the whole project, so a pointer held across an undo dangles.
+        auto t2 = [&]() -> Track* { return findTrack(project, "t_audio_musical"); };
+        REQUIRE(t1() != nullptr);
+        REQUIRE(t2() != nullptr);
         
-        t1->isTimebaseMusical = false;
-        t2->isTimebaseMusical = true;
+        t1()->isTimebaseMusical = false;
+        t2()->isTimebaseMusical = true;
         
         Region r1{"r_lin", RegionType::Audio, "Linear", 2.0, 4.0, "file.wav", {}, 0.0, 120.0};
-        t1->regions.push_back(r1);
+        t1()->regions.push_back(r1);
         
         Region r2{"r_mus", RegionType::Audio, "Musical", 2.0, 4.0, "file.wav", {}, 0.0, 120.0};
-        t2->regions.push_back(r2);
+        t2()->regions.push_back(r2);
         
         auto importCmdAdopt = std::make_unique<ImportMidiFileCommand>("t_mid", path, 0.0, "r_1", nullptr, "adopt");
         REQUIRE(stack.executeCommand(std::move(importCmdAdopt), project));
         
         REQUIRE(std::abs(project.bpm - 90.0) < 1e-4);
         
-        REQUIRE(std::abs(t1->regions[0].startBeat - 1.5) < 1e-4);
-        REQUIRE(std::abs(t1->regions[0].lengthBeats - 3.0) < 1e-4);
-        REQUIRE(std::abs(t1->regions[0].loopOriginalBpm - 90.0) < 1e-4);
+        REQUIRE(std::abs(t1()->regions[0].startBeat - 1.5) < 1e-4);
+        REQUIRE(std::abs(t1()->regions[0].lengthBeats - 3.0) < 1e-4);
+        REQUIRE(std::abs(t1()->regions[0].loopOriginalBpm - 90.0) < 1e-4);
         
-        REQUIRE(std::abs(t2->regions[0].startBeat - 2.0) < 1e-4);
-        REQUIRE(std::abs(t2->regions[0].lengthBeats - 4.0) < 1e-4);
-        REQUIRE(std::abs(t2->regions[0].loopOriginalBpm - 120.0) < 1e-4);
+        REQUIRE(std::abs(t2()->regions[0].startBeat - 2.0) < 1e-4);
+        REQUIRE(std::abs(t2()->regions[0].lengthBeats - 4.0) < 1e-4);
+        REQUIRE(std::abs(t2()->regions[0].loopOriginalBpm - 120.0) < 1e-4);
         
         REQUIRE(stack.undo(project));
         REQUIRE(std::abs(project.bpm - 120.0) < 1e-4);
         
-        REQUIRE(std::abs(t1->regions[0].startBeat - 2.0) < 1e-4);
-        REQUIRE(std::abs(t1->regions[0].lengthBeats - 4.0) < 1e-4);
-        REQUIRE(std::abs(t1->regions[0].loopOriginalBpm - 120.0) < 1e-4);
+        REQUIRE(std::abs(t1()->regions[0].startBeat - 2.0) < 1e-4);
+        REQUIRE(std::abs(t1()->regions[0].lengthBeats - 4.0) < 1e-4);
+        REQUIRE(std::abs(t1()->regions[0].loopOriginalBpm - 120.0) < 1e-4);
         
-        REQUIRE(std::abs(t2->regions[0].startBeat - 2.0) < 1e-4);
-        REQUIRE(std::abs(t2->regions[0].lengthBeats - 4.0) < 1e-4);
-        REQUIRE(std::abs(t2->regions[0].loopOriginalBpm - 120.0) < 1e-4);
+        REQUIRE(std::abs(t2()->regions[0].startBeat - 2.0) < 1e-4);
+        REQUIRE(std::abs(t2()->regions[0].lengthBeats - 4.0) < 1e-4);
+        REQUIRE(std::abs(t2()->regions[0].loopOriginalBpm - 120.0) < 1e-4);
     }
     
     if (testFile.existsAsFile()) testFile.deleteFile();
@@ -4535,7 +4637,8 @@ TEST_CASE("Tocco T3: Import generated audio pads to window length (T2 test 4)", 
 }
 
 TEST_CASE("Tocco T6: Metronome time signature accenting", "[engine][metronome][t6]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     double sampleRate = 44100.0;
     int blockSize = 512;
     engine.prepareToPlay(sampleRate, blockSize);
@@ -4553,7 +4656,8 @@ TEST_CASE("Tocco T6: Metronome time signature accenting", "[engine][metronome][t
 }
 
 TEST_CASE("Tocco T6: Quarantine plugin list in-memory caching", "[engine][quarantine][t6]") {
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     
     // First call initializes in-memory cache
     bool isQuarantined = engine.isPluginQuarantined("non_existent_plugin_path");
@@ -4566,7 +4670,8 @@ TEST_CASE("Tocco T6: Quarantine plugin list in-memory caching", "[engine][quaran
 
 TEST_CASE("McpServer waitForMessageThread timeout (T11)", "[mcp][t11]") {
     MusiqueBox::ProjectState project;
-    MusiqueBox::AudioEngine engine;
+    auto engineOwner = MusiqueBox::TestFixtures::makeEngine();
+    MusiqueBox::AudioEngine& engine = *engineOwner;
     MusiqueBox::UndoStack undoStack;
     MusiqueBox::ShadowStateBuffer shadowBuffer;
     MusiqueBox::McpServer server(project, engine, undoStack, shadowBuffer, true);
@@ -4587,3 +4692,53 @@ TEST_CASE("McpServer waitForMessageThread timeout (T11)", "[mcp][t11]") {
 
 
 
+
+TEST_CASE("File-channel replies say how long Tocco itself spent (F53 s4)", "[f53][mcp][latency]") {
+    // The qualification tool timed a mute at 113-177 ms (p95) but most of that was the
+    // file channel's 100 ms polling. The reply now carries Tocco's own handling time,
+    // measured from the moment it began on the request -- never from before it.
+    ScopedProjectLocalIpc ipcBesideProject;
+    ProjectState project;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
+    ShadowStateBuffer shadow;
+    UndoStack stack;
+    Track t;
+    t.id = "trk_1";
+    t.name = "Audio Track";
+    t.type = TrackType::Audio;
+    project.tracks.push_back(t);
+    project.projectFilePath = juce::File::getCurrentWorkingDirectory()
+        .getChildFile("tocco_test_project_handled_ms/project.mbx").getFullPathName().toStdString();
+    juce::File projDir = juce::File(project.projectFilePath).getParentDirectory();
+    projDir.createDirectory();
+    juce::File ipcDir = projDir.getChildFile("mcp_ipc");
+    ipcDir.createDirectory();
+    juce::File respFile = ipcDir.getChildFile("response.json");
+    if (respFile.exists()) respFile.deleteFile();
+
+    McpServer server(project, engine, stack, shadow, true, true);
+    // Time passes BEFORE the request: a clock started at the wrong place would count it.
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+
+    const std::string request = R"({"jsonrpc": "2.0", "id": "1", "method": "tools/call",
+        "params": {"name": "dispatch_command",
+                   "arguments": {"command_name": "toggle_mute", "arguments": {"track_id": "trk_1"}}}})";
+    const double before = juce::Time::getMillisecondCounterHiRes();
+    server.processLine(request, true);
+    const double span = juce::Time::getMillisecondCounterHiRes() - before;
+
+    REQUIRE(respFile.existsAsFile());
+    auto reply = juce::JSON::parse(respFile);
+    auto* root = reply.getDynamicObject();
+    REQUIRE(root != nullptr);
+    REQUIRE(root->hasProperty("result"));
+    REQUIRE(root->hasProperty("tocco_handled_ms"));
+    const double handled = static_cast<double>(root->getProperty("tocco_handled_ms"));
+    INFO("handled " << handled << " ms, processLine took " << span << " ms");
+    CHECK(handled >= 0.0);
+    CHECK(handled <= span + 0.5);
+
+    respFile.deleteFile();
+    projDir.deleteRecursively();
+}

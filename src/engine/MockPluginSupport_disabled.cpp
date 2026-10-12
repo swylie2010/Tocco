@@ -41,4 +41,13 @@ void setLastProcessSamples(std::string_view name, int samples) {
     juce::ignoreUnused(name, samples);
 }
 
+int getMockPluginLatency(std::string_view name) {
+    juce::ignoreUnused(name);
+    return 0;
+}
+
+void setMockPluginLatency(std::string_view name, int latencySamples) {
+    juce::ignoreUnused(name, latencySamples);
+}
+
 } // namespace MusiqueBox::MockPlugins

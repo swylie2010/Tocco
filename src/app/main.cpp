@@ -9,10 +9,14 @@
 #include <engine/AudioEngine.h>
 #include <agent/McpServer.h>
 #include <agent/GuestServiceClient.h>
+#include <agent/ServiceRegistry.h>
 #include <state/UndoStack.h>
+#include <state/PathUtils.h>
+#include <engine/JobQueue.h>
 #include <shadow/ShadowStateBuffer.h>
 #include <ui/MainComponent.h>
 #include <ui/MetalLookAndFeel.h>
+#include <ui/ControlCheckProcess.h>
 
 #if JUCE_WINDOWS
 #include <windows.h>
@@ -26,6 +30,9 @@ static void sehTranslator(unsigned int u, EXCEPTION_POINTERS*) {
 #endif
 
 #include <common/AppLogger.h>
+#include <common/AppPaths.h>
+#include <state/ProjectFilePolicy.h>
+#include <common/RealTimeTripwireReporter.h>
 
 class MainWindow : public juce::DocumentWindow {
 public:
@@ -68,6 +75,9 @@ public:
 class ToccoApplication : public juce::JUCEApplication {
 public:
     ToccoApplication() {
+#ifdef TOCCO_TESTING
+        MusiqueBox::configureIsolatedTestDataRoot("ToccoE2E");
+#endif
 #if JUCE_WINDOWS
         OleInitialize(NULL);
 #endif
@@ -82,6 +92,24 @@ public:
     bool moreThanOneInstanceAllowed() override { return true; }
 
     void initialise(const juce::String& commandLine) override {
+        // F51 s2: "Check My Controls" starts this program as a hidden test copy.
+        // It must switch its app data to the run's own folder before anything
+        // below reads it, and it builds no window, server or guest.
+        auto controlCheck = MusiqueBox::parseControlCheckChildArgs(getCommandLineParameterArray());
+        if (controlCheck.requested) {
+            runControlCheckChild(controlCheck);
+            return;
+        }
+        std::string dataRootError;
+        if (!MusiqueBox::ensureToccoApplicationDataDirectory(dataRootError)) {
+            std::cerr << "ENVIRONMENT REFUSED: " << dataRootError << std::endl;
+            quit();
+            return;
+        }
+        MusiqueBox::gIsHeadlessTesting = false;
+        // F53 s4: tempo-fitted copies left on disk by a Tocco that crashed are deleted
+        // now (never a running Tocco's -- the test copy may be open beside this one).
+        MusiqueBox::DiskRender::sweepLeftovers();
 #if JUCE_WINDOWS
         _set_se_translator(sehTranslator);
 #endif
@@ -92,9 +120,16 @@ public:
         bool headless = false;
         bool enableFileIpc = false;
         std::string projectRootPath;
+        std::string openPath;
 
         for (int i = 0; i < args.size(); ++i) {
             auto arg = args[i];
+            if (arg == "--scan-single-plugin" && i + 2 < args.size()) {
+                juce::String pluginPath = args[i + 1];
+                juce::String outputXmlPath = args[i + 2];
+                int code = MusiqueBox::AudioEngine::performSinglePluginScan(pluginPath, outputXmlPath);
+                std::exit(code);
+            }
             if (arg == "--headless" || arg == "--mcp") {
                 headless = true;
             }
@@ -104,17 +139,24 @@ public:
             if (arg == "--project-root" && i + 1 < args.size()) {
                 projectRootPath = args[i + 1].toStdString();
             }
+            if (MusiqueBox::isSupportedProjectFile(juce::File(arg))) {
+                openPath = arg.toStdString();
+            }
         }
+        MusiqueBox::gIsHeadlessTesting = headless;
 
         while (projectRootPath.find('"') != std::string::npos) {
             projectRootPath.erase(projectRootPath.find('"'), 1);
         }
+
 
         mProject = std::make_unique<MusiqueBox::ProjectState>();
 
         juce::File sandboxDir;
         if (!projectRootPath.empty()) {
             sandboxDir = juce::File(projectRootPath);
+        } else if (MusiqueBox::hasToccoApplicationDataOverride()) {
+            sandboxDir = MusiqueBox::toccoApplicationDataDirectory().getChildFile("projects");
         } else {
             sandboxDir = juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Tocco");
         }
@@ -122,6 +164,13 @@ public:
             sandboxDir.createDirectory();
         }
         mProject->sandboxProjectRoot = sandboxDir.getFullPathName().toStdString();
+
+        // The tripwire records real-time violations into a lock-free ring and does
+        // no work on the audio thread. Somebody off that thread has to read the
+        // ring, or the violations sit there unseen -- which is the shape of the
+        // failure R25 exists to fix. Started before the engine so the very first
+        // callback is already being watched.
+        MusiqueBox::RealTimeTripwireReporter::start();
 
         logMessage("Starting Tocco Application... (headless=" + std::string(headless ? "true" : "false") + ")");
 
@@ -138,6 +187,10 @@ public:
         logMessage("Allocating UndoStack & ShadowStateBuffer...");
         mUndoStack = std::make_unique<MusiqueBox::UndoStack>(100);
         mShadowBuffer = std::make_unique<MusiqueBox::ShadowStateBuffer>();
+
+        logMessage("Scanning ServiceRegistry directory...");
+        bool serviceRegOk = MusiqueBox::ServiceRegistry::getInstance().scanDefaultServicesDirectory();
+        logMessage("ServiceRegistry scan result: " + std::string(serviceRegOk ? "true" : "false"));
 
         logMessage("Starting GuestServiceClient...");
         mGuestClient = std::make_unique<MusiqueBox::GuestServiceClient>(*mProject);
@@ -163,9 +216,7 @@ public:
                 mMcpServer = std::make_unique<MusiqueBox::McpServer>(*mProject, *mEngine, *mUndoStack, *mShadowBuffer, false, enableFileIpc);
                 logMessage("GUI McpServer constructed. Calling prepareToPlay...");
                 mEngine->prepareToPlay(44100.0, 512);
-                logMessage("prepareToPlay completed. Starting McpServer thread...");
-                mMcpServer->startServer();
-                logMessage("McpServer thread started.");
+                logMessage("prepareToPlay completed. McpServer thread starts once the window is up.");
             } catch (const std::exception& ex) {
                 logMessage("EXCEPTIONAL ERROR in McpServer init: " + std::string(ex.what()));
                 quit();
@@ -186,6 +237,33 @@ public:
                 mMainWindow->setVisible(true);
                 logMessage("setVisible(true) done.");
                 mMainWindow->toFront(true);
+                if (!openPath.empty() && juce::File(openPath).existsAsFile()) {
+                    if (auto* mainComp = dynamic_cast<MusiqueBox::MainComponent*>(mMainWindow->getContentComponent())) {
+                        logMessage("Auto-loading command line project file: " + openPath);
+                        mainComp->openProjectFile(openPath);
+                    }
+                } else if (auto* mainComp = dynamic_cast<MusiqueBox::MainComponent*>(mMainWindow->getContentComponent())) {
+                    mainComp->offerSessionRestore();
+                }
+                if (auto* mainComp = dynamic_cast<MusiqueBox::MainComponent*>(mMainWindow->getContentComponent())) {
+                    // F59 s1: an agent edit never lands on top of a half-finished drag.
+                    juce::Component::SafePointer<MusiqueBox::MainComponent> safeMain(mainComp);
+                    mMcpServer->onBeforeAgentEdit = [safeMain] {
+                        if (safeMain != nullptr) safeMain->cancelArrangeGesture();
+                    };
+                }
+                // F53 Q11: open the control channel only now. Every command is answered
+                // on this (message) thread, which is busy until startup is over --
+                // the window, the audio device, session restore, and whatever they
+                // queued. Started earlier, the server published its token and took
+                // requests that then waited behind all of it with their 10 s clock
+                // running; a cold first launch ran out of time (run 25). Queued last,
+                // so it runs after everything startup queued, once the loop is free.
+                juce::MessageManager::callAsync([this]() {
+                    if (mMcpServer == nullptr) return;
+                    mMcpServer->startServer();
+                    logMessage("McpServer thread started.");
+                });
                 logMessage("initialise completed cleanly! Entering JUCE message loop...");
             } catch (const std::exception& ex) {
                 logMessage("EXCEPTIONAL ERROR creating MainWindow inside initialise: " + std::string(ex.what()));
@@ -199,6 +277,26 @@ public:
 
     void shutdown() override {
         logMessage("shutdown entered");
+        // Stopped before the engine goes away, so the last violations of the run
+        // are folded and written rather than lost with the process.
+        MusiqueBox::RealTimeTripwireReporter::stop();
+
+        if (mProject) {
+            if (mMainWindow) {
+                if (auto* mainComp = dynamic_cast<MusiqueBox::MainComponent*>(mMainWindow->getContentComponent())) {
+                    mainComp->saveSessionState();
+                }
+            }
+            std::string projPath = mProject->projectFilePath;
+            std::string jobPath = MusiqueBox::getProjectJobQueueFile(projPath);
+            MusiqueBox::JobQueue::getSharedJobQueue().saveToFile(jobPath);
+
+            if (mUndoStack) {
+                std::string undoPath = MusiqueBox::getProjectUndoHistoryFile(projPath);
+                mUndoStack->saveToFile(undoPath, *mProject);
+            }
+        }
+
         mMainWindow.reset();
         mMcpServer.reset();
         mGuestClient.reset();
@@ -213,6 +311,29 @@ public:
     void systemRequestedQuit() override {
         logMessage("systemRequestedQuit entered");
         quit();
+    }
+
+    /** The hidden test copy: its own data folder, headless audio, one runner, then quit. */
+    void runControlCheckChild(MusiqueBox::ControlCheckChildArgs args) {
+        std::string dataRootError;
+        if (!MusiqueBox::useControlCheckDataRoot(args)
+            || !MusiqueBox::ensureToccoApplicationDataDirectory(dataRootError)) {
+            setApplicationReturnValue(4);
+            quit();
+            return;
+        }
+#ifndef TOCCO_TESTING
+        // Cutting a production route on purpose is a test instrument only.
+        args.plantedCase.clear();
+#endif
+        MusiqueBox::gIsHeadlessTesting = true;
+        juce::LookAndFeel::setDefaultLookAndFeel(&mGlobalLnf);
+        MusiqueBox::startControlCheckChild(args, [](int exitCode) {
+            if (auto* app = juce::JUCEApplicationBase::getInstance()) {
+                app->setApplicationReturnValue(exitCode);
+                app->quit();
+            }
+        });
     }
 
     void logMessage(const std::string& msg) {

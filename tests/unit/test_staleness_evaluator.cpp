@@ -215,7 +215,7 @@ TEST_CASE("evaluateStaleness unit tests", "[staleness]") {
 
         // Change stored payload's filePath property
         juce::var parsed = juce::JSON::parse(vocalReg.singingRequestPayload);
-        parsed.getDynamicObject()->setProperty("filePath", "C:/different/path/audio.wav");
+        parsed.getDynamicObject()->setProperty("filePath", juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("different").getChildFile("audio.wav").getFullPathName());
         vocalReg.singingRequestPayload = juce::JSON::toString(parsed).toStdString();
 
         auto res = evaluateStaleness(proj, vocalReg);

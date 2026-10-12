@@ -1,0 +1,14 @@
+{
+  "id": "mateo_latin",
+  "displayName": "Mateo (Latin Percussion)",
+  "genre": "latin",
+  "kit": "bossa_percussion_kit",
+  "swingAmount": 0.2,
+  "pushPull": 0.015,
+  "kickDensity": 0.5,
+  "snareDensity": 0.6,
+  "hihatDensity": 0.85,
+  "ghostNoteProb": 0.35,
+  "accentBoost": 0.2,
+  "velocityVar": 0.15
+}

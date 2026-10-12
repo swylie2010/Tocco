@@ -49,4 +49,7 @@ void setLastProcessChannels(std::string_view name, int channels);
 int lastProcessSamples(std::string_view name);
 void setLastProcessSamples(std::string_view name, int samples);
 
+int getMockPluginLatency(std::string_view name);
+void setMockPluginLatency(std::string_view name, int latencySamples);
+
 } // namespace MusiqueBox::MockPlugins

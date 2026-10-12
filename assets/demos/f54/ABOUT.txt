@@ -1,0 +1,24 @@
+F54 demonstration songs
+=======================
+
+F54 Conventional 8 Bars.tocco
+  Keys: one four-note chord per bar, C - Am - F - G, twice (8 bars).
+  Pulse: four bars of eighth notes on C2; beats 1 and 3 of each bar are
+  accents (velocity 1.0).
+  Try: right-click the Keys region > Explore musical options > Voicings >
+  Find options. Or right-click the Pulse region > Rhythm, density 0.5,
+  "Protect notes at velocity at least" 0.95 > Find options.
+  Pick an option, Send to review, hear Original and Option, then Keep or Reject.
+
+F54 Thirteen Steps of 3-1.tocco
+  One line of eight sustained notes tuned to 13 equal divisions of a 3:1
+  period (13-ED3), step 0 = 220 Hz, steps 0 2 4 6 9 11 13 9.
+  Step k sounds at 220 x 3^(k/13) Hz. Step 13 is 660 Hz: the period here is
+  3:1, not the octave. This is a defined mathematical tuning; it makes no
+  claim to represent any musical tradition.
+  The pitches are exact (MIDI key + cents) and survive save, reopen, Undo and
+  audio export. A MIDI-file export says out loud that a MIDI file can only
+  hold whole piano keys.
+
+Both songs are written by the hidden unit test "[.f54-write-demos]" from the
+fixtures in tests/unit/f54_fixtures.h.

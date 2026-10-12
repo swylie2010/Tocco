@@ -1,0 +1,5 @@
+{
+  "$comment": "What the demonstration must produce with default choices and seed 11. Filled in from Tocco's own run.",
+  "A": {"notes": 256, "notes_sha256": "50b71e8f617c8a6ca2d28aa8e5f0aba82acd34d5048a6097e60ec5ae93a40181"},
+  "B": {"notes": 96, "notes_sha256": "b245217d3f58855600618721540746ce1ae9cd242458ea43d42c2a81526300dc"}
+}

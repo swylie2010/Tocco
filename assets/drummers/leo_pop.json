@@ -1,0 +1,14 @@
+{
+  "id": "leo_pop",
+  "displayName": "Leo (Funky Pop)",
+  "genre": "pop",
+  "kit": "pop_tight_kit",
+  "swingAmount": 0.15,
+  "pushPull": 0.0,
+  "kickDensity": 0.6,
+  "snareDensity": 0.7,
+  "hihatDensity": 0.8,
+  "ghostNoteProb": 0.3,
+  "accentBoost": 0.15,
+  "velocityVar": 0.12
+}

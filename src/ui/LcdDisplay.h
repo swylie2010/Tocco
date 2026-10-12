@@ -22,6 +22,15 @@ public:
     std::function<void()> onBpmClicked;
 
     void mouseDown(const juce::MouseEvent& event) override;
+    void resized() override { placeBpmControl(); }
+
+    /** The tempo control lives ON the BPM digits (drag them, like other DAWs'
+        tempo displays). The LCD keeps it exactly over the BPM field in every
+        layout; it does not own it. */
+    void setBpmControl(juce::Component* control) { mBpmControl = control; placeBpmControl(); }
+
+    /** Where the BPM digits are painted, in this component's coordinates. */
+    juce::Rectangle<float> bpmArea() const;
 
     /** Store the transport values to show. Cheap: the parent already
         repaints every frame, so no repaint() is triggered here. */
@@ -39,6 +48,7 @@ public:
     void setShowSig(bool show) {
         if (mShowSig != show) {
             mShowSig = show;
+            placeBpmControl();
             repaint();
         }
     }
@@ -46,6 +56,7 @@ public:
     void setShowBpmOnly(bool bpmOnly) {
         if (mShowBpmOnly != bpmOnly) {
             mShowBpmOnly = bpmOnly;
+            placeBpmControl();
             repaint();
         }
     }
@@ -60,6 +71,7 @@ private:
         juce::Image cachedImage;
     };
 
+    void placeBpmControl();
     void drawWell(juce::Graphics& g, juce::Rectangle<float> r);
     void drawField(juce::Graphics& g, juce::Rectangle<float> area,
                    const juce::String& label, const juce::String& value,
@@ -71,6 +83,7 @@ private:
     juce::String mKey{ "C" };
     bool mShowSig{ true };
     bool mShowBpmOnly{ false };
+    juce::Component* mBpmControl{ nullptr };
 
     CachedField mPosCache;
     CachedField mBpmCache;

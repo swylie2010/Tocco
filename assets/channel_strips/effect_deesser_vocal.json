@@ -1,0 +1,1 @@
+{"name":"De-Esser — Vocal","preset_kind":"insert","inserts":[{"type":"DeEsser","parameters":{"freq":6500.0,"threshold":-24.0,"amount":60.0}}]}

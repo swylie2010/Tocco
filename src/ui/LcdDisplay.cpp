@@ -78,25 +78,33 @@ void LcdDisplay::paint(juce::Graphics& g) {
     juce::String pos = juce::String(mBar) + "." + juce::String(mBeat) + "."
                        + juce::String(mTick).paddedLeft('0', 3);
                        
-    if (mShowBpmOnly) {
-        // One field: BPM readout only
-        drawField(g, inner, "BPM", juce::String(mBpm, 1), f.glow, mBpmCache);
-    } else if (mShowSig) {
-        // Four fields: BAR.BEAT.TICK | BPM | SIG | KEY
-        drawField(g, inner.removeFromLeft(inner.getWidth() * 0.40f), "Bar.Beat.Tick",
-                  pos, f.glow, mPosCache);
-        drawField(g, inner.removeFromLeft(inner.getWidth() * 0.45f), "BPM",
-                  juce::String(mBpm, 1), f.glow, mBpmCache);
-        drawField(g, inner.removeFromLeft(inner.getWidth() * 0.50f), "Sig",
-                  mSig, f.glow, mSigCache);
-        drawField(g, inner, "Key", mKey, f.glow, mKeyCache);
-    } else {
-        // Two fields: BAR.BEAT.TICK | BPM
-        drawField(g, inner.removeFromLeft(inner.getWidth() * 0.65f), "Bar.Beat.Tick",
-                  pos, f.glow, mPosCache);
-        drawField(g, inner, "BPM",
-                  juce::String(mBpm, 1), f.glow, mBpmCache);
+    // The BPM field's rectangle comes from bpmArea() so the tempo control laid
+    // over the digits and the digits themselves can never drift apart.
+    const auto bpm = bpmArea();
+    drawField(g, bpm, "BPM", juce::String(mBpm, 1), f.glow, mBpmCache);
+    if (mShowBpmOnly) return;
+    // Bar.Beat.Tick fills everything left of BPM.
+    drawField(g, inner.withRight(bpm.getX()), "Bar.Beat.Tick", pos, f.glow, mPosCache);
+    if (mShowSig) {
+        auto rest = inner.withLeft(bpm.getRight());
+        drawField(g, rest.removeFromLeft(rest.getWidth() * 0.50f), "Sig", mSig, f.glow, mSigCache);
+        drawField(g, rest, "Key", mKey, f.glow, mKeyCache);
     }
+}
+
+juce::Rectangle<float> LcdDisplay::bpmArea() const {
+    auto inner = getLocalBounds().toFloat().reduced(8.0f, 4.0f);
+    if (mShowBpmOnly) return inner;                     // one field: BPM only
+    if (mShowSig) {                                     // BAR.BEAT.TICK | BPM | SIG | KEY
+        inner.removeFromLeft(inner.getWidth() * 0.40f);
+        return inner.removeFromLeft(inner.getWidth() * 0.45f);
+    }
+    inner.removeFromLeft(inner.getWidth() * 0.65f);     // BAR.BEAT.TICK | BPM
+    return inner;
+}
+
+void LcdDisplay::placeBpmControl() {
+    if (mBpmControl != nullptr) mBpmControl->setBounds(bpmArea().getSmallestIntegerContainer());
 }
 void LcdDisplay::mouseDown(const juce::MouseEvent& event) {
     if (event.mods.isPopupMenu() || event.mods.isLeftButtonDown()) {

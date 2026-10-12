@@ -1,0 +1,9 @@
+{
+  "service": "singing_voice",
+  "name": "Tocco Singing Voice Synthesizer",
+  "capabilities": ["sing_midi", "suggest_part", "continue_part", "critique_range"],
+  "executable": "guest/singing_voice.py",
+  "protocol_version": "1.0",
+  "timeout_ms": 30000,
+  "license": "MIT"
+}

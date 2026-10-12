@@ -10,11 +10,14 @@
 #include <engine/AudioEngine.h>
 #include <cmath>
 
+#include "TestFixtures.h"
+
 using namespace MusiqueBox;
 
 TEST_CASE("F15 Sitting 1: Project Tuning, Keyboard Quarter-Tone, Cents Inspector & FFT Render Proof", "[f15][cents_door]") {
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     UndoStack undoStack(10);
 
     // 1. Load tunings.json table directly to verify expected tuning table cents value
@@ -44,8 +47,13 @@ TEST_CASE("F15 Sitting 1: Project Tuning, Keyboard Quarter-Tone, Cents Inspector
         triggeredVel = vel;
     };
 
-    // Simulate key press on C4 (pitch 60) with quarter-tone active
-    keyboard.onNoteOnWithCents(60, 50.0, 0.8f);
+    // Simulate key press via mouseDown on C4 (pitch 60) with quarter-tone active
+    keyboard.setSize(800, 200);
+    keyboard.setOctave(6); // Set base octave so white key 0 is C4 (pitch 60)
+    juce::Point<float> keyPos(160.0f, 100.0f); // Position inside key well corresponding to C4
+    auto source = juce::Desktop::getInstance().getMainMouseSource();
+    juce::MouseEvent mouseEvent(source, keyPos, juce::ModifierKeys(), 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, &keyboard, &keyboard, juce::Time::getCurrentTime(), keyPos, juce::Time::getCurrentTime(), 1, false);
+    keyboard.mouseDown(mouseEvent);
     REQUIRE(triggeredPitch == 60);
     REQUIRE(triggeredCents == tableCentsForQuarterTone); // Reads tuning table's +50¢
 
@@ -206,4 +214,32 @@ TEST_CASE("F15 Sitting 2: Bjorklund Euclidean Rhythm Generator Requirement-Deriv
 
     // Rotation tests: E(3,8) rotated by 1 beat
     testWithTimeout(3, 8, 1, {0, 0, 1, 0, 0, 1, 0, 1});
+}
+
+TEST_CASE("F15 Sitting 4: Microtonal Scale Snapping with Cents & Loader Error Dispatch", "[f15][cents_door]") {
+    // 1. Microtonal scale snapping for Maqam Rast (has 350 cents half-flat degree)
+    REQUIRE(isPitchInScale(60, 0.0, "C", "maqam_rast") == true);
+    REQUIRE(isPitchInScale(63, 0.0, "C", "maqam_rast") == false);
+    REQUIRE(isPitchInScale(63, 50.0, "C", "maqam_rast") == true);
+
+    auto snapped = snapPitchToScale(63, 0.0, "C", "maqam_rast");
+    // 6300 cents (63 + 0) snaps to 6350 cents (half-flat E = pitch 64 - 50c or pitch 63 + 50c)
+    double snappedTotalCents = snapped.pitch * 100.0 + snapped.cents;
+    REQUIRE(std::abs(snappedTotalCents - 6350.0) < 1e-4);
+
+    // 2. Loader error callback reaches log listener
+    std::string receivedErrorTag = "";
+    std::string receivedErrorMsg = "";
+    // Scoped, so a failing REQUIRE below cannot leave the listener holding
+    // references to these two strings after they are destroyed (Rule 28 note in
+    // the R27 sitting 1 notes).
+    TestFixtures::ScopedGlobalLogListener logGuard(
+        [&](const std::string& tag, const std::string& msg) {
+            receivedErrorTag = tag;
+            receivedErrorMsg = msg;
+        });
+
+    writeGlobalAppLog("MusicTheory", "ERROR: Mandatory assets/theory/tunings.json missing or unreadable!");
+    REQUIRE(receivedErrorTag == "MusicTheory");
+    REQUIRE(receivedErrorMsg == "ERROR: Mandatory assets/theory/tunings.json missing or unreadable!");
 }

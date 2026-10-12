@@ -29,13 +29,67 @@ public:
         PopupMenu is an async, native popup with no way to fabricate a click
         on a specific row, so this is the only headless entry point. */
     enum MenuItemId : int {
-        kFileNew = 1, kFileNewFromTemplate, kFileOpen, kFileSave, kFileSaveAs, kFileImport, kFileExport, kFileExportMidi, kFileExportMusicXml, kFilePrint, kFileSetKey,
+        kFileNew = 1, kFileNewFromTemplate, kFileOpen, kFileSave, kFileSaveAs, kFileImport, kFileAnalyzeSong, kFileAdoptAnalysis, kFileSeparateStems, kFileExport, kFileExportForOstinati, kFileExportMidi, kFileExportMusicXml, kFilePrint, kFileSetKey, kFileCheckProjectAudio,
         kEditUndo, kEditRedo, kEditCut, kEditCopy, kEditPaste,
-        kViewToggleLoops, kViewToggleMixer, kViewToggleAutomation, kViewToggleScore,
+        kViewToggleLoops, kViewToggleMixer, kViewToggleListen, kViewToggleAutomation, kViewToggleScore,
         kTrackAddMidi, kTrackAddAudio, kTrackAddDrummer, kTrackAddBus,
-        kPlaybackPlay, kPlaybackStop, kPlaybackRecord,
-        kOptionsFinish, kOptionsAudioSettings, kOptionsScanPlugins, kOptionsShowFinishButton,
-        kHelpShow, kHelpAbout,
+        kPlaybackPlay, kPlaybackStop, kPlaybackRecord, kPlaybackTogglePunch,
+        kOptionsFinish, kOptionsAudioSettings, kOptionsScanPlugins, kOptionsShowFinishButton, kOptionsCheckAudioSafety, kOptionsGeneratedAudioCleanup,
+        kHelpShow, kHelpLicenceReport, kHelpAbout,
+
+        // R20 s3. Appended rather than slotted into the File group above so
+        // that no existing id changes value: these numbers are the contract a
+        // headless test drives menuItemSelected() with.
+        kFileExportStems, kFileFinishSong, kFileArchiveProject,
+        kFileProposeArrangement, kFileGenerateVariation, kFileKeepVariation,
+        kFilePitchEditor,
+
+        // R22 s2: the repair path for an audio file that moved.
+        kFileRelinkMissingAudio,
+
+        // F31c s2. Appended, not slotted in beside kHelpLicenceReport, so that no
+        // existing id changes value: these numbers are the contract a headless
+        // test drives menuItemSelected() with.
+        kHelpVerifyLoopPack,
+
+        // F32c s2. Appended for the same reason: the tempo lane's show/hide.
+        kViewToggleTempoLane,
+
+        // F32c s3. The whole song up or down, which the engine has been able to
+        // do since F32 and which no control could reach.
+        kFileTransposeProject,
+
+        // F43c: appended so every previously published menu id stays stable.
+        kFileCompareVariation, kFileDiscardVariation,
+
+        // F44: self-check and its readable result. Appended to preserve IDs.
+        kOptionsRunControlHarness, kOptionsShowControlHarnessReport,
+
+        // F48 s2: the Timing editor. Appended to preserve IDs.
+        kFileTimingEditor,
+
+        // F49 s1: named versions that outlive Undo. Appended to preserve IDs.
+        kFileSaveNamedVersion, kFileShowVersions,
+
+        // F51 s1 (2026-09-17): driver trim left the sidebar. Appended to preserve IDs.
+        kOptionsDriverTrim,
+
+        // R30 s1 (2026-09-18): the ruler only seeks now; ranges are edited on
+        // purpose from here. Appended to preserve IDs.
+        kPlaybackToggleCycle, kPlaybackEditCycleRange, kPlaybackClearCycle, kPlaybackEditPunchRange,
+
+        // F53 s1 (2026-09-27): what Tocco holds in memory. Appended to preserve IDs.
+        kOptionsMemoryAndResources,
+
+        // F54 (2026-10-03): the musical operations catalogue, readable. Appended to preserve IDs.
+        kHelpMusicalOperations,
+
+        // F55 (2026-10-03): install, check and remove style packs. Appended to preserve IDs.
+        kOptionsStylePacks,
+
+        // F57 s1 (2026-10-05): the click, the count-in and the recording setup +
+        // tuner, each reachable from the menu and the keyboard. Appended to preserve IDs.
+        kPlaybackMetronome, kPlaybackCountIn, kPlaybackRecordSetup,
     };
 
     /** One callback per menu action, filled in by MainComponent. The state
@@ -49,11 +103,35 @@ public:
         std::function<void()> saveProject;
         std::function<void()> saveProjectAs;
         std::function<void()> importFile;
+        std::function<void()> analyzeSong;
+        std::function<void()> adoptAnalysis;
+        std::function<void()> separateStems;
         std::function<void()> exportFile;
+        std::function<void()> exportForOstinati;
         std::function<void()> exportMidiFile;
         std::function<void()> exportMusicXml;
         std::function<void()> printScore;
         std::function<void()> setProjectKey;
+        std::function<void()> transposeProject;
+        std::function<void()> checkProjectAudio;
+        // R22 s2 rule 4.
+        std::function<void()> relinkMissingAudio;
+        // R20 s3: six finished capabilities that had no place to click, plus
+        // the pitch editor (s4).
+        std::function<void()> exportStems;
+        std::function<void()> finishSong;
+        std::function<void()> archiveProject;
+        std::function<void()> proposeArrangement;
+        std::function<void()> generateVariation;
+        std::function<void()> keepVariation;
+        std::function<void()> compareVariation;
+        std::function<void()> discardVariation;
+        std::function<void()> openPitchEditor;
+        // F48 s2: move notes of a recording onto the beat.
+        std::function<void()> openTimingEditor;
+        // F49 s1: keep this version of the song by name; see and restore the kept ones.
+        std::function<void()> saveNamedVersion;
+        std::function<void()> showVersions;
         std::function<juce::StringArray()> getRecentFiles;
         std::function<void(std::string)> openRecentFile;
 
@@ -67,8 +145,12 @@ public:
         // --- View (mutually-exclusive Loops/Mixer dock + Automation mode) ---
         std::function<void()> toggleLoops;
         std::function<void()> toggleMixer;
+        std::function<void()> toggleListen;
         std::function<void()> toggleAutomation;
         std::function<void()> toggleScore;
+        // F32c s2: the tempo lane is a band under the ruler, not a docked column,
+        // so it toggles on its own rather than through the Loops/Mixer pair.
+        std::function<void()> toggleTempoLane;
 
         // --- Track ---
         std::function<void()> addMidiTrack;
@@ -80,28 +162,67 @@ public:
         std::function<void()> play;
         std::function<void()> stop;
         std::function<void()> record;
+        std::function<void()> togglePunch;
+        // R30 s1
+        std::function<void()> toggleCycle;
+        std::function<void()> editCycleRange;
+        std::function<void()> clearCycle;
+        std::function<void()> editPunchRange;
+        std::function<bool()> cycleActive;
+        std::function<bool()> cycleRangeExists;
+        std::function<bool()> editingCycleRange;
+        std::function<bool()> editingPunchRange;
 
         // --- Options ---
         std::function<void()> showFinishMenu;
         std::function<void()> showAudioSettings;
+        std::function<void()> adjustDriverTrim;
         std::function<void()> scanPlugins;
         std::function<void()> toggleFinishButton;
         std::function<bool()> finishButtonVisible;
+        std::function<void()> checkAudioSafety;
+        std::function<void()> showMemoryAndResources;
+        std::function<void()> toggleGeneratedAudioCleanup;
+        std::function<bool()> generatedAudioCleanupEnabled;
+        std::function<void()> runControlHarness;
+        std::function<void()> showControlHarnessReport;
 
         // --- Help (kept light per S3) ---
         std::function<void()> showHelp;
+        std::function<void()> showLicenceReport;
+        std::function<void()> verifyLoopPack;
+        std::function<void()> showMusicalOperations;   // F54
+        std::function<void()> showStylePacks;          // F55
+        std::function<void()> toggleMetronome;         // F57 s1
+        std::function<void()> toggleCountIn;           // F57 s1
+        std::function<void()> showRecordSetup;         // F57 s1
         std::function<void()> showAbout;
 
         // --- Read-only state, for ticks/enablement only ---
         std::function<bool()> loopsVisible;
         std::function<bool()> mixerVisible;
+        std::function<bool()> listenVisible;
         std::function<bool()> automationActive;
         std::function<bool()> scoreVisible;
+        std::function<bool()> tempoLaneVisible;
+        std::function<bool()> punchActive;
+        std::function<bool()> metronomeOn;   // F57 s1
+        std::function<bool()> countInOn;     // F57 s1
         std::function<bool()> canUndo;
         std::function<bool()> canRedo;
     };
 
     explicit AppMenuBarModel(Callbacks callbacks);
+
+    /** Whether a menu item has a callback wired to it at all.
+
+        R20 s3: three of this milestone's doors write a file and so ask where to
+        put it first. A headless test cannot answer JUCE's async FileChooser, and
+        invoking them would open a real native dialog and stall the runner -- but
+        the thing that was actually broken was that nothing assigned the callback,
+        and this reports exactly that. It returns false if the assignment in
+        MainComponent.cpp is deleted. */
+    bool hasCallbackFor(int menuItemId) const;
 
     // --- juce::MenuBarModel ---
     juce::StringArray getMenuBarNames() override;
@@ -118,6 +239,11 @@ private:
     juce::PopupMenu buildHelpMenu() const;
 
     Callbacks mCallbacks;
+
+    // F51 s2: a menu check's negative counterpart clears exactly one of these
+    // callbacks in the separate test process, then requires that check to fail
+    // by its own name. See ControlWorkflows.cpp.
+    friend struct ControlWorkflowAccess;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(AppMenuBarModel)
 };

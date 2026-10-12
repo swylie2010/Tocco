@@ -5,10 +5,14 @@ import sys
 import os
 import threading
 import queue
+import tempfile
+import shutil
 
 # Import from shared E2E harness
 sys.path.append(os.path.dirname(__file__))
 from harness import StreamQueue, send_request, parse_or_fail, terminate_and_wait
+from vst3_mock_absence import (verify_binaries, verify_shadow_plugin_list,
+                               report_shadow_evidence, selftest)
 
 def run_vst3_e2e_tests():
     print("Launching Tocco MCP Server in headless test mode...")
@@ -112,15 +116,21 @@ def run_vst3_e2e_tests():
         assert len(track["inserts"]) == 0, "VST3 insert was not removed from track"
         
         # 6. Trigger Plugin Scan
-        res = send_request(proc, "scan_plugins", req_id=10, timeout=120.0)
+        res = send_request(proc, "scan_plugins", req_id=10, timeout=300.0)
         assert res is not None, "Failed to get response for scan_plugins (timed out)"
         assert res.get("result", {}).get("success") == True, f"Failed to trigger scan_plugins: {res}"
         
         # Check if Dexed is in the scanned plugins list and run optional load/unload test
         res = send_request(proc, "get_shadow_state", req_id=11)
         shadow_data = parse_or_fail(res["result"]["content"][0]["text"], "test_vst3 shadow state (plugins)")
+        # R29: read the list through the SHAPE check, so a nested or renamed
+        # field is a sentence rather than an AttributeError twenty lines later.
+        # forbid_mocks is off here: this is Tocco_testing.exe, which is built to
+        # contain the mock plugins on purpose. Their absence is asserted against
+        # the shipped binary, in verify_release_mock_absence.
+        verify_shadow_plugin_list(shadow_data.get("project_metadata"), forbid_mocks=False)
         plugins = shadow_data.get("project_metadata", {}).get("scanned_plugins", [])
-        
+
         dexed_plugin = None
         for p in plugins:
             if "dexed" in p["name"].lower():
@@ -156,22 +166,39 @@ def run_vst3_e2e_tests():
         terminate_and_wait(proc, name="Tocco (vst3 test)")
 
 def verify_release_mock_absence():
-    # Paths to search for release / non-testing Tocco.exe
+    # R29 §3. Two instruments of different shapes; see tests/e2e/vst3_mock_absence.py
+    # for why, and for the control that stops a broken search reading as a clean bill.
+    selftest()
+
+    config = "Release"
     release_exe = os.path.join("build", "Release", "Tocco.exe")
     if not os.path.exists(release_exe):
+        config = "Debug"
         release_exe = os.path.join("build", "Debug", "Tocco.exe")
-        
+
     if not os.path.exists(release_exe):
-        print(f"[test] Skipping release mock absence check: {release_exe} not built yet.")
-        return
-        
+        raise AssertionError(
+            "Neither build/Release/Tocco.exe nor build/Debug/Tocco.exe exists, so the "
+            "mock-plugin guard cannot run. This used to print 'skipping' and return, "
+            "which is how the guard went unexecuted from 2026-08-16 to 2026-09-10."
+        )
+
+    verify_binaries(release_exe, os.path.join("build", config, "Tocco_testing.exe"))
+
     print(f"Launching real packaged Tocco.exe at {release_exe} to check mock absence...")
+    # The production binary deliberately refuses an unwritable application-data
+    # root. Give this headless test its own writable root, independent of the
+    # desktop account's Roaming directory and its permissions.
+    data_root = tempfile.mkdtemp(prefix="ToccoVst3Headless_")
+    environment = os.environ.copy()
+    environment["TOCCO_APP_DATA_ROOT"] = data_root
     proc = subprocess.Popen(
         [release_exe, "--headless", "--project-root", os.path.abspath(".")],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True
+        text=True,
+        env=environment
     )
     proc.stdout_queue = StreamQueue(proc.stdout)
     proc.stderr_queue = StreamQueue(proc.stderr)
@@ -185,17 +212,26 @@ def verify_release_mock_absence():
         shadow_text = res["result"]["content"][0]["text"]
         shadow_data = parse_or_fail(shadow_text, "test_vst3 release mock check")
         
-        meta = shadow_data.get("project_metadata", {})
-        plugins = meta.get("scanned_plugins", [])
-        for p in plugins:
-            name = p.get("name", "")
-            path = p.get("path", "")
-            assert not name.startswith("Mock "), f"Found mock plugin name '{name}' in production executable!"
-            assert "_mock_identifier" not in path, f"Found mock plugin path '{path}' in production executable!"
+        meta = shadow_data.get("project_metadata")
+        examined = verify_shadow_plugin_list(meta)
+
+        # An empty list before a scan says only that nothing has looked yet, so
+        # ask the app to look, then read it again.
+        if examined == 0:
+            send_request(proc, "scan_plugins", req_id=3, timeout=300.0)
+            res = send_request(proc, "get_shadow_state", req_id=4)
+            assert res is not None and "result" in res
+            shadow_data = parse_or_fail(res["result"]["content"][0]["text"],
+                                        "test_vst3 release mock check (after scan)")
+            meta = shadow_data.get("project_metadata")
+            examined = verify_shadow_plugin_list(meta)
+
+        report_shadow_evidence(examined, meta.get("plugin_scan_status"), release_exe)
         print("[test] Verified absence of mock plugins in production executable successfully.")
     finally:
         proc.stdin.close()
         terminate_and_wait(proc, name="Tocco (vst3 release mock test)")
+        shutil.rmtree(data_root)
 
 if __name__ == "__main__":
     verify_release_mock_absence()

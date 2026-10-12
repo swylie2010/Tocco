@@ -60,7 +60,7 @@ private:
     juce::Label mMidiStatusLabel;
     juce::TextButton mOctaveDownButton{"-"};
     juce::TextButton mOctaveUpButton{"+"};
-    juce::TextButton mQuarterToneButton{"¼ Tone"};
+    juce::TextButton mQuarterToneButton{juce::String::fromUTF8("¼ Tone")};
     juce::Label mOctaveValLabel;
     juce::Slider mVelocitySlider;
     juce::Label mVelocityLabel{"Vel", "Vel"};

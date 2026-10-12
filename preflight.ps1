@@ -13,38 +13,10 @@ param(
     [string]$TargetCommand = ""
 )
 
-$ErrorActionPreference = "SilentlyContinue"
+$ErrorActionPreference = "Continue"
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-Write-Host "[preflight] Clearing stale project processes..."
-
-# 1. Kill stale test binaries by name, and ONLY headless Tocco processes.
-$unitTestProcs = Get-Process -Name "unit_tests" -ErrorAction SilentlyContinue
-foreach ($p in $unitTestProcs) {
-    Write-Host "[preflight] Killing stale unit_tests (PID $($p.Id))"
-    Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-}
-
-$toccoCim = Get-CimInstance Win32_Process -Filter "Name = 'Tocco.exe' OR Name = 'Tocco'" -ErrorAction SilentlyContinue
-foreach ($p in $toccoCim) {
-    $cmd = $p.CommandLine
-    if ($cmd -and ($cmd -like "*--headless*" -or $cmd -like "*--mcp*")) {
-        Write-Host "[preflight] Killing headless Tocco zombie (PID $($p.ProcessId))"
-        Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
-    } else {
-        Write-Host "[preflight] Preserving visible Tocco GUI process (PID $($p.ProcessId))"
-    }
-}
-
-# 2. Kill python processes that are running THIS repo's e2e tests (and only those).
-$pyProcs = Get-CimInstance Win32_Process -Filter "Name = 'python.exe' OR Name = 'py.exe'" |
-    Where-Object { $_.CommandLine -and ($_.CommandLine -like "*$repoRoot*tests*") }
-foreach ($p in $pyProcs) {
-    Write-Host "[preflight] Killing stale e2e python (PID $($p.ProcessId))"
-    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
-}
-
-Start-Sleep -Milliseconds 300
+Write-Host "[preflight] Run lease owns this repository/configuration; no process-name cleanup is permitted."
 
 # 3. Verify the build outputs are not locked (a locked exe = a hidden zombie or
 #    an open handle; better to fail loudly HERE than hang in the linker).
@@ -63,6 +35,16 @@ foreach ($rel in $exesToCheck) {
             $fs = [System.IO.File]::Open($f, 'Open', 'ReadWrite', 'None')
             $fs.Close()
         } catch {
+            # Debug unit_tests builds may link Debug Tocco.exe as a dependency,
+            # but neither that build nor a Debug unit test run can write the
+            # running Release Tocco.exe. Keep that exact output locked.
+            if (($rel -eq "build/Release/Tocco.exe") -and
+                ((($TargetCommand -match '(?i)--config\s+Debug(?:\s|$)') -and
+                  ($TargetCommand -match '(?i)--target\s+unit_tests(?:\s|$)')) -or
+                 ($TargetCommand -match '(?i)build[/\\]Debug[/\\]unit_tests\.exe(?:\s|$)'))) {
+                Write-Host "[preflight] $rel is locked; Debug unit tests do not write it."
+                continue
+            }
             $allProcs = Get-CimInstance Win32_Process -Filter "Name = 'Tocco.exe' OR Name = 'Tocco'" -ErrorAction SilentlyContinue
             $guiP = $null
             foreach ($proc in $allProcs) {
@@ -89,9 +71,11 @@ foreach ($rel in $exesToCheck) {
 
 # 4. RAM headroom check. MSVC parallel builds on this machine can swap-spiral;
 #    warn loudly if we are starting a run already low on memory.
-$os = Get-CimInstance Win32_OperatingSystem
-$freeGB = [math]::Round($os.FreePhysicalMemory / 1MB, 1)
-if ($freeGB -lt 4) {
+$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+$freeGB = if ($os -and $null -ne $os.FreePhysicalMemory) { [math]::Round($os.FreePhysicalMemory / 1MB, 1) } else { $null }
+if ($null -eq $freeGB) {
+    Write-Host "[preflight] RAM headroom unavailable (CIM did not return memory data)."
+} elseif ($freeGB -lt 4) {
     Write-Warning "[preflight] Only $freeGB GB RAM free. Builds may crawl or freeze the machine. Close heavy apps (browser tabs, Antigravity previews) before big builds."
 } else {
     Write-Host "[preflight] RAM headroom OK ($freeGB GB free)."
@@ -153,10 +137,16 @@ if ($checkExit -ne 0) {
 }
 
 # 6. Mechanical Runway Gate: verify that every completed/countersigned row in RUNWAY.md
-#    references a valid, branch-reachable commit hash.
+#    references a valid, branch-reachable commit hash and satisfies reachability.
 $landedChecker = Join-Path $repoRoot "tools/check_landed.py"
 if (-not (Test-Path $landedChecker)) {
     Write-Error "[preflight] Aborting: Required checker 'tools/check_landed.py' missing!"
+    exit 1
+}
+
+$selfTestOut = & cmd /c "$py `"$landedChecker`" --self-test 2>&1"
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "[preflight] Aborting: Runway mechanical gate self-test failed! $selfTestOut"
     exit 1
 }
 
@@ -169,6 +159,193 @@ if ($landedSummary) {
 if ($landedExit -ne 0) {
     Write-Error "[preflight] Aborting: Runway mechanical gate failed. Run '$py tools/check_landed.py' for details."
     exit 1
+}
+
+# 7. Mechanical Asset Gate: verify shipped audio assets match metadata
+$assetChecker = Join-Path $repoRoot "tools/check_assets.py"
+if (Test-Path $assetChecker) {
+    $selfTestAssetOut = & cmd /c "$py `"$assetChecker`" --self-test 2>&1"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "[preflight] Aborting: Asset gate self-test failed! $selfTestAssetOut"
+        exit 1
+    }
+    $assetOut = & cmd /c "$py `"$assetChecker`" 2>&1"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "[preflight] Aborting: Asset gate failed. Details: $assetOut"
+        exit 1
+    }
+    Write-Host "[preflight] Asset Gate: SUCCESS"
+}
+
+# 8. Rule 27-A (R24 sitting 3): a manifest entry names a door a person can open.
+#
+#    Runs at --sample 0, which is the free half: it reads every ## Reachability
+#    section in the project -- specs and notes, whatever the runway row says -- and
+#    fails if a milestone that has landed names a door that is in no line of the
+#    file it names. Seventeen entries failed this the first time it ran.
+#
+#    The other half removes a door, rebuilds and requires the test to notice. One
+#    cycle is minutes, almost all of it relinking; preflight runs before every
+#    build and every test, so it cannot carry that. It is run deliberately --
+#    `python tools/check_doors.py --sample N` -- and the measurement that forced
+#    the default is written into the script's own docstring rather than asserted
+#    here.
+$doorsChecker = Join-Path $repoRoot "tools/check_doors.py"
+if (Test-Path $doorsChecker) {
+    $doorsOut = & cmd /c "$py `"$doorsChecker`" --strict 2>&1"
+    $doorsExit = $LASTEXITCODE
+    $doorsSummary = $doorsOut | Select-String -Pattern "CLAIMED BY A MILESTONE THAT HAS LANDED" | Select-Object -Last 1
+    if ($doorsSummary) { Write-Host "[preflight] Rule 27-A: $doorsSummary" }
+    if ($doorsExit -ne 0) {
+        Write-Error "[preflight] Aborting: Rule 27-A. A landed milestone names a door that does not exist. Run '$py tools/check_doors.py' for the list."
+        exit 1
+    }
+}
+
+# 8b. R26 sitting 1, rule 6: the round-28 ledger is read by a machine.
+#     Thirty-eight rows, each `built` or `struck`, a built row naming a milestone
+#     the runway marks complete, and every assertion still in its proof file
+#     VERBATIM -- because editing an assertion to match the code is the one move
+#     that milestone forbids, and it is invisible in a diff summary.
+$ledgerChecker = Join-Path $repoRoot "tools/check_ledger.py"
+if (-not (Test-Path $ledgerChecker)) {
+    Write-Error "[preflight] Aborting: Required checker 'tools/check_ledger.py' missing!"
+    exit 1
+}
+$ledgerOut = & cmd /c "$py `"$ledgerChecker`" 2>&1"
+$ledgerExit = $LASTEXITCODE
+$ledgerSummary = $ledgerOut | Select-String -Pattern "ACCEPTED|REFUSED" | Select-Object -Last 1
+if ($ledgerSummary) { Write-Host "[preflight] Round-28 ledger: $ledgerSummary" }
+if ($ledgerExit -ne 0) {
+    Write-Error "[preflight] Aborting: R26 rule 6. The round-28 ledger has an open row, a third disposition, or an assertion that was edited or deleted. Run '$py tools/check_ledger.py' for the list."
+    exit 1
+}
+
+# 8c. R26 sitting 3: tests that touch the program. Every proof file under
+#     tests/unit calls or constructs something declared in src/, includes no
+#     .cpp translation unit, and hardcodes no absolute path. A test that breaks
+#     any of the three cannot prove anything about Tocco on a machine that is
+#     not this one.
+$proofFilesChecker = Join-Path $repoRoot "tools/check_proof_files.py"
+if (-not (Test-Path $proofFilesChecker)) {
+    Write-Error "[preflight] Aborting: Required checker 'tools/check_proof_files.py' missing!"
+    exit 1
+}
+$proofFilesOut = & cmd /c "$py `"$proofFilesChecker`" 2>&1"
+$proofFilesExit = $LASTEXITCODE
+$proofFilesSummary = $proofFilesOut | Select-String -Pattern "ACCEPTED|REFUSED" | Select-Object -Last 1
+if ($proofFilesSummary) { Write-Host "[preflight] Proof files: $proofFilesSummary" }
+if ($proofFilesExit -ne 0) {
+    Write-Error "[preflight] Aborting: R26 sitting 3. A test file calls nothing in src/, includes a .cpp, or hardcodes an absolute path. Run '$py tools/check_proof_files.py' for the list."
+    exit 1
+}
+
+# 8b. Rule 28 (CONVENTIONS §15): nothing large lives on the stack.
+#
+#     One AudioEngine is ~560 KB of a 1,048,576-byte main-thread stack. A
+#     TEST_CASE with one in each of two SECTIONs needs 1,136,096 bytes in a
+#     single frame and dies on its first instruction -- taking every case
+#     registered behind it with it, silently. That cost 309 of 595 cases on
+#     2026-09-02. The engine grows every milestone, so the margin is spent by
+#     edits that never touch the test; the check is what keeps the objects on
+#     the heap, where the program itself has always put them.
+$stackChecker = Join-Path $repoRoot "tools/check_stack_objects.py"
+if (-not (Test-Path $stackChecker)) {
+    Write-Error "[preflight] Aborting: Required checker 'tools/check_stack_objects.py' missing!"
+    exit 1
+}
+$stackOut = & cmd /c "$py `"$stackChecker`" 2>&1"
+$stackExit = $LASTEXITCODE
+$stackSummary = $stackOut | Select-String -Pattern "ACCEPTED|REFUSED" | Select-Object -Last 1
+if ($stackSummary) { Write-Host "[preflight] Stack objects: $stackSummary" }
+if ($stackExit -ne 0) {
+    Write-Error "[preflight] Aborting: Rule 28. A test declares an AudioEngine or a MainComponent at block scope. Run '$py tools/check_stack_objects.py' for the list."
+    exit 1
+}
+
+# 8d. F32c sitting 1: one authority owns the conversion between beats and seconds.
+#
+#     `beats * 60 / bpm` is only right for a song with one tempo. F32 built a real
+#     tempo map and left fourteen of those scalars behind, so half the program
+#     asked the map and half did its own arithmetic, and the two disagreed about
+#     where beat 8 was by two whole seconds. Every site outside TempoMap.h,
+#     TempoTable.h and TimeConverter.h is either fixed or on the allowlist with a
+#     written reason, and the allowlist itself is checked: an entry that matches
+#     nothing is refused, so a site that moved gets looked at again.
+$bpmChecker = Join-Path $repoRoot "tools/check_bpm_arithmetic.py"
+if (-not (Test-Path $bpmChecker)) {
+    Write-Error "[preflight] Aborting: Required checker 'tools/check_bpm_arithmetic.py' missing!"
+    exit 1
+}
+$bpmOut = & cmd /c "$py `"$bpmChecker`" 2>&1"
+$bpmExit = $LASTEXITCODE
+$bpmSummary = $bpmOut | Select-String -Pattern "ACCEPTED|REFUSED" | Select-Object -Last 1
+if ($bpmSummary) { Write-Host "[preflight] BPM arithmetic: $bpmSummary" }
+if ($bpmExit -ne 0) {
+    Write-Error "[preflight] Aborting: F32c s1. A beats-to-seconds conversion outside the tempo map, or an allowlist entry that no longer matches. Run '$py tools/check_bpm_arithmetic.py' for the list."
+    exit 1
+}
+
+# 9. Rule 20 (CONVENTIONS §7): nobody signs their own work.
+#
+#    Preflight cannot ask "is HEAD countersigned?" -- a countersignature is a
+#    property of a TAGGED commit, and demanding one on every build would mean no
+#    work could happen between milestones. What it asks instead, on every build, is
+#    that the gate still refuses: --self-check runs the forgery and the green
+#    document beside it and requires two different answers.
+#
+#    The authorisation question is asked where it means something, by tools/tag.ps1,
+#    which will not create a tag unless check_countersign.py exits 0. Before R24
+#    this script was invoked from a dormant CI file and from a unit test that runs
+#    AFTER preflight has already passed -- which is to say, from nowhere that could
+#    stop anything.
+$countersignChecker = Join-Path $repoRoot "tools/check_countersign.py"
+if (Test-Path $countersignChecker) {
+    $csOut = & cmd /c "$py `"$countersignChecker`" --self-check 2>&1"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "[preflight] Aborting: Rule 20 gate self-check failed! $csOut"
+        exit 1
+    }
+    Write-Host "[preflight] Rule 20 gate: SELF-CHECK PASSED"
+}
+
+# 10. Rule 19: a claim that cannot be checked from the repository is not a proof.
+#
+#     Checks the newest milestone notes file: every number it states must cite a log
+#     that is in the repository, that ended with a real exit code, and that carries
+#     an unfiltered Catch2 summary -- or must declare the absence by name
+#     ("NO GREEN UNIT PROOF: <reason>").
+#
+#     MODE: report-only here, HARD in tools/tag.ps1. This is a deliberate choice and
+#     it cost a wasted run to learn.
+#
+#     Wired as a hard failure, this gate is self-defeating. Every command in this
+#     project goes through run.ps1, which runs preflight; a milestone's notes file
+#     exists before its proof run does, because the proof run is what produces the
+#     log the notes must cite. So a blocking Rule 19 refuses to let a milestone
+#     perform the very run that would satisfy it. R24 sitting 4 wired it as
+#     blocking, watched it refuse its own suite, and rewired it.
+#
+#     The moment Rule 19 means something is when a milestone is CLOSED, and that is
+#     where the hard version lives: tools/tag.ps1 will not create a tag while the
+#     newest notes file states something it cannot back. Same shape as Rule 20 two
+#     blocks up -- proved to still work on every build, enforced at the tag.
+#
+#     preflight.ps1 5 already carries this project's reasoning for report-only
+#     modes: failing every build over something that cannot be fixed by the build
+#     teaches people to bypass the door, which is the one thing that must never
+#     happen.
+$proofChecker = Join-Path $repoRoot "tools/check_proof.py"
+if (Test-Path $proofChecker) {
+    $proofOut = & cmd /c "$py `"$proofChecker`" 2>&1"
+    $proofExit = $LASTEXITCODE
+    $proofSummary = $proofOut | Select-String -Pattern "Checking proof citations in" | Select-Object -Last 1
+    if ($proofSummary) { Write-Host "[preflight] Rule 19: $proofSummary" }
+    if ($proofExit -ne 0) {
+        Write-Warning "[preflight] Rule 19: the newest milestone notes file states something it cannot back yet. Not blocking here; tools/tag.ps1 will refuse the tag. Details: $py tools/check_proof.py"
+    } else {
+        Write-Host "[preflight] Rule 19 gate: SUCCESS"
+    }
 }
 
 Write-Host "[preflight] Runway clear."

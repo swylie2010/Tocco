@@ -1,0 +1,407 @@
+{
+  "$comment": "A Tocco style pack: data only. Tocco plays it with its own operations. See docs/style-packs/AUTHORING.md.",
+  "schema": "tocco.style-pack.1",
+  "id": "tocco.straight-electronic-groove",
+  "version": "1.0.0",
+  "name": "Straight Electronic Groove",
+  "description": "Re-plays a chords part as short, even, machine-steady repeated chords (straight, no swing), kept below the melody. Option A pulses on a steady grid; option B plays thinner chords only on the off-beats. It is one simple way to make chords drive a groove; it does not claim to capture any whole genre.",
+  "creator": "Tocco project (written with Claude, F55)",
+  "license": "CC0-1.0",
+  "source": "Written for Tocco F55 on 2026-10-03 from general rhythmic patterns (even pulses, off-beat stabs); no recording, score or corpus was used.",
+  "operation_api": {
+    "min": 1,
+    "below": 2
+  },
+  "tuning": {
+    "system": "12-tet",
+    "period": "2:1"
+  },
+  "meter": [
+    4,
+    4
+  ],
+  "sounds_for": [
+    "synth_pad",
+    "electric_piano"
+  ],
+  "roles": {
+    "accompaniment": {
+      "song_roles": [
+        "harmony"
+      ],
+      "edits": true,
+      "required": true
+    },
+    "lead": {
+      "song_roles": [
+        "melody"
+      ],
+      "edits": false,
+      "required": false
+    }
+  },
+  "limits": {
+    "max_notes": 512,
+    "max_onsets_per_bar": 16,
+    "max_range_beats": 64
+  },
+  "seed": 11,
+  "parameters": [
+    {
+      "id": "pulse",
+      "question": "How often the chords play (option A)",
+      "measures": "onset_count",
+      "default": "eighths",
+      "help": "More pulses = busier and more driving.",
+      "choices": [
+        {
+          "id": "quarters",
+          "label": "Every beat",
+          "value": [
+            0,
+            1,
+            2,
+            3
+          ]
+        },
+        {
+          "id": "eighths",
+          "label": "Every half beat",
+          "value": [
+            0,
+            0.5,
+            1,
+            1.5,
+            2,
+            2.5,
+            3,
+            3.5
+          ]
+        },
+        {
+          "id": "sixteenths",
+          "label": "Every quarter beat",
+          "value": [
+            0,
+            0.25,
+            0.5,
+            0.75,
+            1,
+            1.25,
+            1.5,
+            1.75,
+            2,
+            2.25,
+            2.5,
+            2.75,
+            3,
+            3.25,
+            3.5,
+            3.75
+          ]
+        }
+      ]
+    },
+    {
+      "id": "register",
+      "question": "Where the chords sit",
+      "measures": "mean_pitch",
+      "default": "middle",
+      "help": "Lower sounds darker and heavier; higher sounds brighter.",
+      "choices": [
+        {
+          "id": "low",
+          "label": "Low",
+          "value": {
+            "low": 36,
+            "high": 59
+          }
+        },
+        {
+          "id": "middle",
+          "label": "Middle",
+          "value": {
+            "low": 41,
+            "high": 64
+          }
+        },
+        {
+          "id": "high",
+          "label": "High",
+          "value": {
+            "low": 48,
+            "high": 72
+          }
+        }
+      ]
+    },
+    {
+      "id": "length",
+      "question": "How long each chord rings",
+      "measures": "mean_length",
+      "default": "medium",
+      "help": "Short is tight and percussive; held is smoother.",
+      "choices": [
+        {
+          "id": "short",
+          "label": "Short and tight",
+          "value": 0.3
+        },
+        {
+          "id": "medium",
+          "label": "Medium",
+          "value": 0.6
+        },
+        {
+          "id": "held",
+          "label": "Held until the next one",
+          "value": 0.95
+        }
+      ]
+    },
+    {
+      "id": "accent",
+      "question": "Loud and soft pulses",
+      "measures": "velocity_contrast",
+      "default": "gentle",
+      "help": "How much louder the main pulses are than the ones between.",
+      "choices": [
+        {
+          "id": "flat",
+          "label": "All the same",
+          "value": [
+            0.75
+          ]
+        },
+        {
+          "id": "gentle",
+          "label": "Gentle accents",
+          "value": [
+            0.85,
+            0.65
+          ]
+        },
+        {
+          "id": "strong",
+          "label": "Strong accents",
+          "value": [
+            1.0,
+            0.5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "feel",
+      "question": "Machine or human",
+      "measures": "velocity_spread",
+      "default": "machine",
+      "help": "Human adds small, repeatable differences in loudness (same seed, same result).",
+      "choices": [
+        {
+          "id": "machine",
+          "label": "Machine-steady",
+          "value": 0.0
+        },
+        {
+          "id": "human",
+          "label": "A little human",
+          "value": 0.08
+        }
+      ]
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "A",
+      "label": "Pulse: the full chord on a steady grid. Usually the most driving.",
+      "differences": {
+        "role": "accompaniment that drives the groove",
+        "density": "busiest: the chord on every pulse you choose",
+        "register": "the register you choose, kept below the melody",
+        "rhythm": "straight, even pulses on the beat grid",
+        "voicing": "four-note chords packed within an octave (close position)"
+      },
+      "steps": [
+        {
+          "id": "voiced",
+          "op": "voice_chords",
+          "input": "passage",
+          "args": {
+            "strategy": "close_position",
+            "register": {
+              "param": "register"
+            }
+          }
+        },
+        {
+          "id": "pulsed",
+          "op": "strike_pattern",
+          "input": "voiced",
+          "args": {
+            "onsets": {
+              "param": "pulse"
+            },
+            "gate": {
+              "param": "length"
+            },
+            "accents": {
+              "param": "accent"
+            }
+          }
+        },
+        {
+          "id": "under",
+          "op": "stay_below_role",
+          "input": "pulsed",
+          "args": {
+            "role": "lead"
+          }
+        },
+        {
+          "id": "felt",
+          "op": "vary_velocity",
+          "input": "under",
+          "args": {
+            "amount": {
+              "param": "feel"
+            }
+          }
+        }
+      ],
+      "output": "felt",
+      "checks": [
+        {
+          "check": "onsets_on_grid",
+          "grid": 0.25
+        },
+        {
+          "check": "register_within",
+          "register": {
+            "param": "register"
+          }
+        },
+        {
+          "check": "stay_below_role",
+          "role": "lead"
+        },
+        {
+          "check": "max_notes_per_onset",
+          "count": 4
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "label": "Off-beat stabs: thinner chords only between the beats. Usually lighter and bouncier.",
+      "differences": {
+        "role": "accompaniment that answers the beat instead of marking it",
+        "density": "sparser: four stabs a bar",
+        "register": "the register you choose, kept below the melody",
+        "rhythm": "straight off-beats only (the 'and' of each beat)",
+        "voicing": "three-note chords voiced open (spread wider than an octave), then moved by whole octaves into the register you choose; a narrow register can pull them closer"
+      },
+      "steps": [
+        {
+          "id": "thinned",
+          "op": "keep_voices",
+          "input": "passage",
+          "args": {
+            "count": 3
+          }
+        },
+        {
+          "id": "spread",
+          "op": "voice_chords",
+          "input": "thinned",
+          "args": {
+            "strategy": "open_position"
+          }
+        },
+        {
+          "id": "placed",
+          "op": "fold_into_register",
+          "input": "spread",
+          "args": {
+            "register": {
+              "param": "register"
+            }
+          }
+        },
+        {
+          "id": "stabs",
+          "op": "strike_pattern",
+          "input": "placed",
+          "args": {
+            "onsets": [
+              0.5,
+              1.5,
+              2.5,
+              3.5
+            ],
+            "gate": {
+              "param": "length"
+            },
+            "accents": {
+              "param": "accent"
+            }
+          }
+        },
+        {
+          "id": "under",
+          "op": "stay_below_role",
+          "input": "stabs",
+          "args": {
+            "role": "lead"
+          }
+        },
+        {
+          "id": "felt",
+          "op": "vary_velocity",
+          "input": "under",
+          "args": {
+            "amount": {
+              "param": "feel"
+            }
+          }
+        }
+      ],
+      "output": "felt",
+      "checks": [
+        {
+          "check": "onsets_on_grid",
+          "grid": 0.5
+        },
+        {
+          "check": "register_within",
+          "register": {
+            "param": "register"
+          }
+        },
+        {
+          "check": "stay_below_role",
+          "role": "lead"
+        },
+        {
+          "check": "max_notes_per_onset",
+          "count": 3
+        },
+        {
+          "check": "onsets_per_bar_between",
+          "min": 4,
+          "max": 4
+        }
+      ]
+    }
+  ],
+  "guidance": "guidance.md",
+  "demonstration": {
+    "input": "demo_input.json",
+    "expected": "demo_expected.json"
+  },
+  "files": {
+    "demo_expected.json": "4b5e74c75ab9b132e5de14181a2767936fa5a366bba8564b3b56e523fd88337f",
+    "demo_input.json": "49d3c9f5c4bf38a5f01031d060453f0c31c37884d1be80ff021feb230984d6f3",
+    "guidance.md": "df1d4b1e836e7a1043be10645a6107b470e6a2573cdd2230d7cc6a37172f5d20"
+  }
+}

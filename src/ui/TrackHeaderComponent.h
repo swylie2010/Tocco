@@ -25,7 +25,8 @@
 
 namespace MusiqueBox {
 
-class TrackHeaderComponent : public juce::Component {
+class TrackHeaderComponent : public juce::Component,
+                             private juce::Timer {
 public:
     TrackHeaderComponent();
 
@@ -53,6 +54,25 @@ public:
     std::function<void()> onInstrumentClick;
     std::function<void(bool)> onTimebaseToggled;
     std::function<void(const std::string&)> onNameRenamed;
+    std::function<void(const std::string& voiceId)> onVoiceChanged;
+    std::function<void(const std::string& voiceId)> onAuditionVoice;
+    std::function<void(const MidiNote& note)> onAuditionDrummer;
+    std::function<void(int vcaGroup)> onVcaGroupChanged;
+    std::function<void(const std::string& presetNameOrPath)> onApplyChannelStripPreset;
+    std::function<void()> onSuggestPart;
+    std::function<void()> onDoubleTake;
+    std::function<void()> onAddShadowVoice;
+    std::function<void()> onStackPart;
+    std::function<void(bool isSource, bool isDucked)> onDuckingToggled;
+    std::function<void()> onFreezeToggled;
+    std::function<void()> onEditLockToggled; // F59 s1: "Lock Edits" menu item
+    /** Why "Suggest a Part" cannot be used now, or "" when it can (greys the item). */
+    std::function<std::string()> suggestRefusal;
+    std::function<void(const juce::MouseEvent&)> onHeaderDragged;
+    std::function<void(const juce::MouseEvent&)> onHeaderDragEnded;
+
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent& e) override;
 
     static constexpr float kMeterDecayRate = 0.85f;
     static constexpr int kPeakHoldTimeMs = 1500;
@@ -62,6 +82,12 @@ public:
     float levelDbForTest() const { return mCurrentLevelDb; }
     float peakHoldDbForTest() const { return mPeakHoldDb; }
     bool isClipLatchedForTest() const { return mClipLatched; }
+    void setIsRecording(bool rec);
+    bool isRecording() const { return mIsRecording; }
+    bool isArmed() const { return mArmed; }
+    void setLatencySamples(int totalLatency, int pdcDelay);
+    int totalLatencySamples() const { return mTotalLatencySamples; }
+    int pdcDelaySamples() const { return mPdcDelaySamples; }
 
     // Test accessors: bounds for assertions that don't need to drive JUCE's
     // mouse-event machinery, and direct button/slider access for tests that
@@ -74,6 +100,13 @@ public:
     juce::TextButton& mArmChipForTest() { return mArmChip; }
     juce::TextButton& instrumentChipForTest() { return mInstrumentChip; }
     juce::Slider& mFaderForTest() { return mFader; }
+    juce::ComboBox& voiceComboForTest() { return mVoiceCombo; }
+    juce::TextButton& auditionButtonForTest() { return mAuditionButton; }
+    void serviceAuditionTimerForTest() { timerCallback(); }
+    juce::TextButton& duckingChipForTest() { return mDuckingChip; }
+    juce::TextButton& freezeChipForTest() { return mFreezeChip; }
+    bool isFrozen() const { return mIsFrozen; }
+    bool isEditLocked() const { return mEditLocked; }
     // T3.5: lets tests assert the armed sub-label ("...armed") without
     // parsing painted pixels -- subTypeLabel() itself stays private.
     std::string subTypeLabelForTest() const { return subTypeLabel(); }
@@ -83,6 +116,7 @@ public:
     void mouseDown(const juce::MouseEvent&) override;
 
 private:
+    void timerCallback() override;
     void initMuteSoloChips();
     void initArmChip();
     void initFader();
@@ -98,9 +132,23 @@ private:
     bool mMuted{false};
     bool mSoloed{false};
     bool mArmed{false};
+    bool mIsRecording{false};
+    bool mIsFrozen{false};
+    bool mEditLocked{false};
     float mVolumeDb{0.0f};
     bool mPluginFailed{false};
     bool mIsTimebaseMusical{true};
+    int mVcaGroup{0};
+    std::string mActiveChannelStripPreset;
+    bool mIsDuckSource{false};
+    bool mIsDucked{false};
+    std::string mDuckSourceTrackId;
+    std::string mDrummerCharacterId{"jack_rock"};
+    std::vector<MidiNote> mDrummerAuditionNotes;
+    std::size_t mDrummerAuditionIndex{0};
+    int64_t mDrummerAuditionStartedMs{0};
+    int mTotalLatencySamples{0};
+    int mPdcDelaySamples{0};
 
     float mCurrentLevelDb{-100.0f};
     float mPeakHoldDb{-100.0f};
@@ -114,9 +162,13 @@ private:
     juce::TextButton mMuteChip{"M"};
     juce::TextButton mSoloChip{"S"};
     juce::TextButton mArmChip{juce::String::charToString(0x25cf)}; // filled dot glyph
+    juce::TextButton mDuckingChip{"DUCK"};
+    juce::TextButton mFreezeChip{juce::String::fromUTF8("❄")};
     juce::Slider mFader;
     juce::TextButton mInstrumentChip;
     juce::TextButton mTimebaseChip;
+    juce::ComboBox mVoiceCombo;
+    juce::TextButton mAuditionButton{juce::String::fromUTF8("▶")};
 
     // Cached by resized(), read by paint() -- the band where name/sub-type
     // text is drawn (text itself needs no hit-testing, so it stays painted).

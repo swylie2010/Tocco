@@ -1,6 +1,10 @@
 #include "GuestServiceClient.h"
+#include "ServiceRegistry.h"
 // F10 Pick Your Voice implementation
 #include <state/PathUtils.h>
+#include <state/VoiceResolver.h>
+#include <common/AppLogger.h>
+#include <common/AppPaths.h>
 #include <juce_events/juce_events.h>
 #include <iostream>
 
@@ -12,6 +16,24 @@
 #endif
 
 namespace MusiqueBox {
+
+namespace {
+/**
+ * The one folder outside the app's own directory a guest interpreter may come from:
+ * the per-user Python installs directory. Named once so the launch guard and the
+ * fallback that searches it cannot disagree about where it is.
+ *
+ * NOTE, recorded rather than hidden: this folder is user-writable, so an attacker who
+ * can already write there can still place an interpreter Tocco will run. The guard
+ * closes the wider hole -- any path at all -- and R21's notes carry the proposal to
+ * make the fallback opt-in.
+ */
+juce::File systemPythonRoot() {
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getParentDirectory().getChildFile("Local").getChildFile("Programs").getChildFile("Python");
+}
+} // namespace
+
 
 namespace {
 void parseSyllable(const std::string& rawLyric, std::string& syllabic, std::string& cleanText) {
@@ -79,24 +101,42 @@ GuestServiceClient* GuestServiceClient::getActiveInstance()
     return activeInstance;
 }
 
-GuestServiceClient::GuestServiceClient(ProjectState& project)
-    : Thread("GuestServiceClient"), mProject(project)
+GuestServiceClient::GuestServiceClient(ProjectState& project,
+                                       std::string serviceId,
+                                       bool registerAsActiveInstance)
+    : Thread("GuestServiceClient"), mProject(project),
+      mServiceId(std::move(serviceId)),
+      mRegisteredAsActiveInstance(registerAsActiveInstance)
 {
-    if (activeInstance == nullptr) {
+    if (mRegisteredAsActiveInstance)
         activeInstance = this;
-    }
     mHeartbeatChecker = std::make_unique<HeartbeatChecker>(*this);
     mAliveToken = std::make_shared<std::atomic<bool>>(true);
 }
 
 GuestServiceClient::~GuestServiceClient()
 {
-    stopGuest();
     if (mAliveToken) {
         mAliveToken->store(false);
     }
-    if (activeInstance == this) {
+    stopThread(5000);
+    stopGuest();
+    joinSpawnThreadWithDeadline();
+    if (mRegisteredAsActiveInstance && activeInstance == this) {
         activeInstance = nullptr;
+    }
+}
+
+void GuestServiceClient::joinSpawnThreadWithDeadline()
+{
+    if (!mSpawnThread.joinable() || mSpawnThread.get_id() == std::this_thread::get_id()) return;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (mSpawnRunning.load() && std::chrono::steady_clock::now() < deadline)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (!mSpawnRunning.load()) mSpawnThread.join();
+    else {
+        writeGlobalAppLog("GuestServiceClient", "Spawn thread exceeded its five-second shutdown deadline; detaching.");
+        mSpawnThread.detach();
     }
 }
 
@@ -117,15 +157,22 @@ bool GuestServiceClient::isGuestAlive() const
 
 bool GuestServiceClient::startGuest()
 {
+    std::lock_guard<std::mutex> spawnLock(mSpawnMutex);
     auto logStep = [](const std::string& step) {
-        std::cerr << "[GuestClient] " << step << std::endl;
-        juce::File logFile = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Tocco").getChildFile("logs").getChildFile("tocco_app.log");
+        std::ostringstream oss; oss <<  "[GuestClient] " << step << std::endl; writeGlobalAppLog("App", oss.str());
+        juce::File logFile = toccoApplicationDataDirectory().getChildFile("logs").getChildFile("tocco_app.log");
         logFile.appendText(juce::Time::getCurrentTime().toString(true, true) + " [GuestClient] " + step + "\n");
     };
     logStep("startGuest entry, dispatching async background spawn...");
+    joinSpawnThreadWithDeadline();
+    auto aliveToken = mAliveToken;
 
-    juce::Thread::launch([this, logStep]() {
+    mSpawnRunning = true;
+    mSpawnThread = std::thread([this, aliveToken, logStep]() {
+        struct RunningGuard { std::atomic<bool>& flag; ~RunningGuard() { flag = false; } } guard{mSpawnRunning};
+        if (!aliveToken || !*aliveToken) return;
         stopGuest();
+        if (!aliveToken || !*aliveToken) return;
         logStep("stopGuest done, setting generation...");
         mGuestGeneration.fetch_add(1);
 
@@ -135,6 +182,82 @@ bool GuestServiceClient::startGuest()
         {
             const juce::ScopedLock sl(mJobMutex);
             mActiveJobId.clear();
+        }
+
+        juce::File execDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+        juce::File scriptFile = execDir.getChildFile("guest").getChildFile("stub_guest.py");
+        juce::File scriptAllowedRoot = execDir;
+        if (!mServiceId.empty()) {
+            const std::string resolveError = ServiceRegistry::getInstance()
+                .resolveServiceExecutable(mServiceId, scriptFile);
+            if (!resolveError.empty()) {
+                logStep("ERROR: " + resolveError);
+                notifyStatusChanged(false);
+                return;
+            }
+            ServiceDefinition service;
+            if (ServiceRegistry::getInstance().findService(mServiceId, service)
+                    && service.sourceFile.existsAsFile()) {
+                scriptAllowedRoot = service.sourceFile.getParentDirectory()
+                    .getParentDirectory().getParentDirectory();
+            }
+        }
+        
+        juce::File rootDir;
+        if (!mProject.projectFilePath.empty()) {
+            rootDir = juce::File(mProject.projectFilePath).getParentDirectory();
+        } else if (!mProject.sandboxProjectRoot.empty()) {
+            rootDir = juce::File(mProject.sandboxProjectRoot);
+        } else {
+            rootDir = juce::File::getCurrentWorkingDirectory();
+        }
+        juce::File genDir = rootDir.getChildFile(".generated");
+        if (!genDir.exists()) genDir.createDirectory();
+
+        juce::File venvPython = execDir.getChildFile(".venv").getChildFile("Scripts").getChildFile("python.exe");
+        if (!venvPython.existsAsFile()) {
+            juce::File pyPrograms = systemPythonRoot();
+            if (pyPrograms.isDirectory()) {
+                for (const char* pyVer : { "Python314", "Python313", "Python312", "Python311", "Python310", "Python39", "Python38" }) {
+                    juce::File candidate = pyPrograms.getChildFile(pyVer).getChildFile("python.exe");
+                    if (candidate.existsAsFile() && candidate.getSize() > 0) {
+                        venvPython = candidate;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (!scriptFile.existsAsFile() || !venvPython.existsAsFile()) {
+            logStep("ERROR: Guest interpreter or script missing from executable directory: script=" + scriptFile.getFullPathName().toStdString() + " python=" + venvPython.getFullPathName().toStdString());
+            {
+                std::lock_guard<std::mutex> lock(mLifecycleMutex);
+                mGuestIsAlive = false;
+            }
+            if (aliveToken && *aliveToken) {
+                notifyStatusChanged(false);
+            }
+            return;
+        }
+
+        // The interpreter is as much a program as the script is, and until R21 it was
+        // the only one of the two that was never checked -- while the fallback that
+        // finds it scans a USER-WRITABLE folder. Both go through the guard now.
+        const bool interpreterAllowed =
+            ServiceRegistry::isPathAllowedToLaunch(venvPython, execDir)
+            || ServiceRegistry::isPathAllowedToLaunch(venvPython, systemPythonRoot());
+
+        if (!ServiceRegistry::isPathAllowedToLaunch(scriptFile, scriptAllowedRoot) || !interpreterAllowed) {
+            logStep("ERROR: Launch refused by ServiceRegistry launch guard. script=" + scriptFile.getFullPathName().toStdString()
+                    + " interpreter=" + venvPython.getFullPathName().toStdString());
+            {
+                std::lock_guard<std::mutex> lock(mLifecycleMutex);
+                mGuestIsAlive = false;
+            }
+            if (aliveToken && *aliveToken) {
+                notifyStatusChanged(false);
+            }
+            return;
         }
 
 #if JUCE_WINDOWS
@@ -163,52 +286,11 @@ bool GuestServiceClient::startGuest()
         PROCESS_INFORMATION pi;
         ZeroMemory(&pi, sizeof(pi));
 
-        juce::File rootDir;
-        if (!mProject.projectFilePath.empty()) {
-            rootDir = juce::File(mProject.projectFilePath).getParentDirectory();
-        } else if (!mProject.sandboxProjectRoot.empty()) {
-            rootDir = juce::File(mProject.sandboxProjectRoot);
-        } else {
-            rootDir = juce::File::getCurrentWorkingDirectory();
-        }
-
-        juce::File scriptFile = rootDir.getChildFile("guest").getChildFile("stub_guest.py");
-        juce::File execDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
-        if (!scriptFile.existsAsFile()) {
-            scriptFile = execDir.getChildFile("guest").getChildFile("stub_guest.py");
-            if (!scriptFile.existsAsFile()) {
-                scriptFile = juce::File::getCurrentWorkingDirectory().getChildFile("guest").getChildFile("stub_guest.py");
-            }
-        }
-        juce::File genDir = rootDir.getChildFile(".generated");
-        if (!genDir.exists()) genDir.createDirectory();
-
-        juce::File venvPython;
-        venvPython = rootDir.getChildFile(".venv").getChildFile("Scripts").getChildFile("python.exe");
-        if (!venvPython.existsAsFile()) {
-            venvPython = execDir.getChildFile(".venv").getChildFile("Scripts").getChildFile("python.exe");
-            if (!venvPython.existsAsFile()) {
-                juce::File localAppData = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getParentDirectory().getChildFile("Local");
-                juce::File pyPrograms = localAppData.getChildFile("Programs").getChildFile("Python");
-                if (pyPrograms.isDirectory()) {
-                    for (const char* pyVer : { "Python314", "Python313", "Python312", "Python311", "Python310", "Python39", "Python38" }) {
-                        juce::File candidate = pyPrograms.getChildFile(pyVer).getChildFile("python.exe");
-                        if (candidate.existsAsFile() && candidate.getSize() > 0) {
-                            venvPython = candidate;
-                            break;
-                        }
-                    }
-                }
-                if (!venvPython.existsAsFile()) {
-                    venvPython = juce::File::getCurrentWorkingDirectory().getChildFile(".venv").getChildFile("Scripts").getChildFile("python.exe");
-                }
-            }
-        }
-
-        juce::String pythonPath = venvPython.existsAsFile() ? venvPython.getFullPathName() : "";
-        juce::String cmdLine = (pythonPath.isNotEmpty() ? ("\"" + pythonPath + "\"") : "python") + " -u \"" + scriptFile.getFullPathName() + "\"";
-        std::vector<wchar_t> cmdBuf(cmdLine.length() + 1, 0);
-        wcscpy_s(cmdBuf.data(), cmdBuf.size(), cmdLine.toWideCharPointer());
+        juce::String pythonPath = venvPython.getFullPathName();
+        juce::String cmdLine = "\"" + pythonPath + "\" -u \"" + scriptFile.getFullPathName() + "\"";
+        const wchar_t* wideCmd = cmdLine.toWideCharPointer();
+        std::vector<wchar_t> cmdBuf(wcslen(wideCmd) + 1, 0);
+        wcscpy_s(cmdBuf.data(), cmdBuf.size(), wideCmd);
 
         STARTUPINFOW si;
         ZeroMemory(&si, sizeof(si));
@@ -219,13 +301,30 @@ bool GuestServiceClient::startGuest()
         si.dwFlags |= STARTF_USESTDHANDLES;
 
         logStep("Attempting CreateProcessW with cmdLine: " + cmdLine.toStdString());
+        HANDLE jobObject = CreateJobObjectW(nullptr, nullptr);
+        if (jobObject == nullptr) {
+            CloseHandle(hChildStd_IN_Rd); CloseHandle(hChildStd_IN_Wr);
+            CloseHandle(hChildStd_OUT_Rd); CloseHandle(hChildStd_OUT_Wr);
+            logStep("Spawning guest refused: could not create descendant-owning Job Object.");
+            return;
+        }
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (!SetInformationJobObject(jobObject, JobObjectExtendedLimitInformation,
+                                     &limits, sizeof(limits))) {
+            CloseHandle(jobObject);
+            CloseHandle(hChildStd_IN_Rd); CloseHandle(hChildStd_IN_Wr);
+            CloseHandle(hChildStd_OUT_Rd); CloseHandle(hChildStd_OUT_Wr);
+            logStep("Spawning guest refused: could not configure descendant cleanup.");
+            return;
+        }
         BOOL success = CreateProcessW(
             NULL,
             cmdBuf.data(),
             NULL,
             NULL,
             TRUE,
-            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
             NULL,
             NULL,
             &si,
@@ -239,8 +338,19 @@ bool GuestServiceClient::startGuest()
             logStep("Spawning guest process failed completely.");
             CloseHandle(hChildStd_IN_Wr);
             CloseHandle(hChildStd_OUT_Rd);
+            CloseHandle(jobObject);
             return;
         }
+        if (!AssignProcessToJobObject(jobObject, pi.hProcess)) {
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 2000);
+            CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+            CloseHandle(hChildStd_IN_Wr); CloseHandle(hChildStd_OUT_Rd);
+            CloseHandle(jobObject);
+            logStep("Spawning guest refused: could not attach it to descendant-owning Job Object.");
+            return;
+        }
+        ResumeThread(pi.hThread);
         logStep("Guest process spawned successfully. PID: " + std::to_string(pi.dwProcessId));
 
         {
@@ -249,6 +359,7 @@ bool GuestServiceClient::startGuest()
             mChildStd_OUT_Rd = hChildStd_OUT_Rd;
             mProcessHandle = pi.hProcess;
             mThreadHandle = pi.hThread;
+            mJobObjectHandle = jobObject;
         }
 #endif
 
@@ -257,22 +368,30 @@ bool GuestServiceClient::startGuest()
 
         // Send hello handshake
         logStep("Preparing hello handshake...");
-        auto* caps = new juce::Array<juce::var>();
-        caps->add(juce::var(juce::String("sine_test")));
+        juce::Array<juce::var> caps;
+        if (mServiceId.empty()) {
+            caps.add(juce::var(juce::String("sine_test")));
+        } else {
+            ServiceDefinition service;
+            if (ServiceRegistry::getInstance().findService(mServiceId, service)) {
+                for (const auto& capability : service.capabilities)
+                    caps.add(juce::var(juce::String(capability)));
+            }
+        }
 
-        auto* params = new juce::DynamicObject();
+        juce::DynamicObject::Ptr params = new juce::DynamicObject();
         params->setProperty("protocol_version", "1.0");
         params->setProperty("client_name", "ToccoDAW");
-        params->setProperty("capabilities", juce::var(*caps));
+        params->setProperty("capabilities", juce::var(caps));
 
-        auto* req = new juce::DynamicObject();
+        juce::DynamicObject::Ptr req = new juce::DynamicObject();
         req->setProperty("jsonrpc", "2.0");
         req->setProperty("id", 1);
         req->setProperty("method", "hello");
-        req->setProperty("params", juce::var(params));
+        req->setProperty("params", juce::var(params.get()));
 
         logStep("Writing hello handshake to guest...");
-        bool handshakeWritten = writeToGuest(juce::var(req));
+        bool handshakeWritten = writeToGuest(juce::var(req.get()));
         logStep("writeToGuest returned: " + std::string(handshakeWritten ? "true" : "false"));
         if (!handshakeWritten) {
             stopGuest();
@@ -287,6 +406,7 @@ bool GuestServiceClient::startGuest()
 
 void GuestServiceClient::stopGuest()
 {
+    joinSpawnThreadWithDeadline();
     auto aliveToken = mAliveToken;
     int currentGen = mGuestGeneration.load();
     if (auto* mm = juce::MessageManager::getInstanceWithoutCreating()) {
@@ -302,14 +422,13 @@ void GuestServiceClient::stopGuest()
     }
 
     signalThreadShouldExit();
-    if (!isThreadRunning() || juce::Thread::getCurrentThreadId() != getThreadId()) {
-        stopThread(2000);
-    }
 
     {
         std::lock_guard<std::mutex> lock(mLifecycleMutex);
 
 #if JUCE_WINDOWS
+        HANDLE jobObject = mJobObjectHandle;
+        mJobObjectHandle = nullptr;
         HANDLE proc = mProcessHandle;
         mProcessHandle = nullptr;
         if (proc != nullptr) {
@@ -317,19 +436,21 @@ void GuestServiceClient::stopGuest()
             if (GetExitCodeProcess(proc, &exitCode) && exitCode != STILL_ACTIVE) {
                 mLastExitCode.store(static_cast<int>(exitCode));
             } else {
-                TerminateProcess(proc, 0);
+                if (jobObject != nullptr) TerminateJobObject(jobObject, 0);
+                else TerminateProcess(proc, 0);
                 DWORD waitRes = WaitForSingleObject(proc, 2000);
                 if (waitRes == WAIT_OBJECT_0) {
                     if (GetExitCodeProcess(proc, &exitCode)) {
                         mLastExitCode.store(static_cast<int>(exitCode));
                     }
                 } else {
-                    std::cerr << "GuestServiceClient Warning: TerminateProcess timed out waiting for process exit\n";
+                    std::ostringstream oss; oss <<  "GuestServiceClient Warning: TerminateProcess timed out waiting for process exit\n"; writeGlobalAppLog("App", oss.str());
                     mLastExitCode.store(-1);
                 }
             }
             CloseHandle(proc);
         }
+        if (jobObject != nullptr) CloseHandle(jobObject);
 
         HANDLE threadH = mThreadHandle;
         mThreadHandle = nullptr;
@@ -377,7 +498,7 @@ void GuestServiceClient::stopGuest()
     } else {
         bool exitedCleanly = waitForThreadToExit(2000);
         if (!exitedCleanly) {
-            std::cerr << "GuestServiceClient Warning: Reader thread timed out after 2000ms in stopGuest(), forcing stopThread(5000)\n";
+            std::ostringstream oss; oss <<  "GuestServiceClient Warning: Reader thread timed out after 2000ms in stopGuest(), forcing stopThread(5000)\n"; writeGlobalAppLog("App", oss.str());
             stopThread(5000);
         }
     }
@@ -398,17 +519,13 @@ bool GuestServiceClient::waitForHandshake(int maxTimeoutMs)
         if (isMsgThread) {
 #if JUCE_MODAL_LOOPS_PERMITTED
             juce::MessageManager::getInstance()->runDispatchLoopUntil(250);
-#else
-            juce::Thread::sleep(50);
 #endif
-        } else {
-            juce::Thread::sleep(20);
         }
     }
     return isGuestAlive() && isHandshakeCompleted();
 }
 
-std::string GuestServiceClient::submitJob(const std::string& trackId, double startBeat, double lengthBeats, int pitch, const std::string& voice, const std::string& sourceMidiTrackId, const std::string& sourceMidiRegionId)
+std::string GuestServiceClient::submitJob(const std::string& trackId, double startBeat, double lengthBeats, int pitch, const std::string& voice, const std::string& sourceMidiTrackId, const std::string& sourceMidiRegionId, const ProjectJobContext& context)
 {
     if (!isGuestAlive() || !isHandshakeCompleted()) {
         if (!startGuest()) {
@@ -427,7 +544,7 @@ std::string GuestServiceClient::submitJob(const std::string& trackId, double sta
         if (!mActiveJobId.empty()) {
             auto it = mJobs.find(mActiveJobId);
             if (it != mJobs.end() && it->second.status != "cancelled") {
-                std::cerr << "GuestServiceClient: Job submission rejected because an active job (" << mActiveJobId << ") is already running.\n";
+                std::ostringstream oss; oss <<  "GuestServiceClient: Job submission rejected because an active job (" << mActiveJobId << ") is already running.\n"; writeGlobalAppLog("App", oss.str());
                 return "";
             }
         }
@@ -479,11 +596,18 @@ std::string GuestServiceClient::submitJob(const std::string& trackId, double sta
     job.lengthBeats = lengthBeats;
     job.status = "queued";
     job.audioFile = audioFile.getFullPathName().toStdString();
-    job.voice = voice;
+    const std::string effectiveVoice = resolveEffectiveVoice(
+        mProject, trackId, sourceMidiRegionId, voice, getAvailableVoices());
+    job.voice = effectiveVoice;
     job.modelVersion = getModelVersion();
     job.sourceMidiTrackId = sourceMidiTrackId;
     job.sourceMidiRegionId = sourceMidiRegionId;
     job.requestBpm = mProject.bpm;
+    job.projectId = context.projectId;
+    job.sessionGeneration = context.sessionGeneration;
+    job.sourceRevision = context.sourceRevision;
+    job.affectedIds = context.affectedIds;
+    job.outputGeneration = context.outputGeneration;
 
     int rpcId = mNextJsonRpcId++;
     {
@@ -493,12 +617,12 @@ std::string GuestServiceClient::submitJob(const std::string& trackId, double sta
         mPendingRpcRequests[rpcId] = {jobId, "submit_job"};
     }
 
-    auto* params = new juce::DynamicObject();
+    juce::DynamicObject::Ptr params = new juce::DynamicObject();
     params->setProperty("job_id", juce::String(jobId));
     params->setProperty("type", juce::String(jobType));
     params->setProperty("spec_version", "1.1");
-    if (!voice.empty()) {
-        params->setProperty("voice", juce::String(voice));
+    if (!effectiveVoice.empty()) {
+        params->setProperty("voice", juce::String(effectiveVoice));
     }
 
     if (hasMidiTrack) {
@@ -508,12 +632,12 @@ std::string GuestServiceClient::submitJob(const std::string& trackId, double sta
         }
         params->setProperty("params", singingPayload);
     } else {
-        auto* subParams = new juce::DynamicObject();
+        juce::DynamicObject::Ptr subParams = new juce::DynamicObject();
         subParams->setProperty("pitch", pitch);
         subParams->setProperty("bpm", mProject.bpm);
         subParams->setProperty("beats", lengthBeats);
         subParams->setProperty("filePath", audioFile.getFullPathName());
-        params->setProperty("params", juce::var(subParams));
+        params->setProperty("params", juce::var(subParams.get()));
     }
 
     if (hasMidiTrack) {
@@ -521,20 +645,20 @@ std::string GuestServiceClient::submitJob(const std::string& trackId, double sta
         mJobs[jobId].singingRequestPayload = juce::JSON::toString(params->getProperty("params")).toStdString();
     }
 
-    auto* req = new juce::DynamicObject();
+    juce::DynamicObject::Ptr req = new juce::DynamicObject();
     req->setProperty("jsonrpc", "2.0");
     req->setProperty("id", rpcId);
     req->setProperty("method", "submit_job");
-    req->setProperty("params", juce::var(params));
+    req->setProperty("params", juce::var(params.get()));
 
-    if (!writeToGuest(juce::var(req))) {
+    if (!writeToGuest(juce::var(req.get()))) {
         clearClaimAndNotifyError("Write to guest helper failed");
         return "";
     }
     return jobId;
 }
 
-std::string GuestServiceClient::submitRegenerateJob(const std::string& regenerateRegionId, const std::string& trackId, double startBeat, double lengthBeats, const std::string& voice, const std::string& payloadJson)
+std::string GuestServiceClient::submitRegenerateJob(const std::string& regenerateRegionId, const std::string& trackId, double startBeat, double lengthBeats, const std::string& voice, const std::string& payloadJson, const ProjectJobContext& context)
 {
     if (!isGuestAlive()) return "";
 
@@ -546,7 +670,7 @@ std::string GuestServiceClient::submitRegenerateJob(const std::string& regenerat
         if (!mActiveJobId.empty()) {
             auto it = mJobs.find(mActiveJobId);
             if (it != mJobs.end() && it->second.status != "cancelled") {
-                std::cerr << "GuestServiceClient: Job submission rejected because an active job (" << mActiveJobId << ") is already running.\n";
+                std::ostringstream oss; oss <<  "GuestServiceClient: Job submission rejected because an active job (" << mActiveJobId << ") is already running.\n"; writeGlobalAppLog("App", oss.str());
                 return "";
             }
         }
@@ -600,6 +724,11 @@ std::string GuestServiceClient::submitRegenerateJob(const std::string& regenerat
     job.singingRequestPayload = payloadJson;
     job.regenerateRegionId = regenerateRegionId;
     job.requestBpm = mProject.bpm;
+    job.projectId = context.projectId;
+    job.sessionGeneration = context.sessionGeneration;
+    job.sourceRevision = context.sourceRevision;
+    job.affectedIds = context.affectedIds;
+    job.outputGeneration = context.outputGeneration;
 
     int rpcId = mNextJsonRpcId++;
     {
@@ -609,7 +738,7 @@ std::string GuestServiceClient::submitRegenerateJob(const std::string& regenerat
         mPendingRpcRequests[rpcId] = {jobId, "submit_job"};
     }
 
-    auto* params = new juce::DynamicObject();
+    juce::DynamicObject::Ptr params = new juce::DynamicObject();
     params->setProperty("job_id", juce::String(jobId));
     params->setProperty("type", "singing_request");
     params->setProperty("spec_version", "1.1");
@@ -623,13 +752,13 @@ std::string GuestServiceClient::submitRegenerateJob(const std::string& regenerat
     }
     params->setProperty("params", parsedParams);
 
-    auto* req = new juce::DynamicObject();
+    juce::DynamicObject::Ptr req = new juce::DynamicObject();
     req->setProperty("jsonrpc", "2.0");
     req->setProperty("id", rpcId);
     req->setProperty("method", "submit_job");
-    req->setProperty("params", juce::var(params));
+    req->setProperty("params", juce::var(params.get()));
 
-    if (!writeToGuest(juce::var(req))) {
+    if (!writeToGuest(juce::var(req.get()))) {
         clearClaimAndNotifyError("Write to guest helper failed");
         return "";
     }
@@ -645,20 +774,59 @@ bool GuestServiceClient::cancelJob(const std::string& jobId)
         if (it == mJobs.end()) return false;
 
         it->second.status = "cancelled";
+        if (mActiveJobId == jobId) {
+            mActiveJobId.clear();
+        }
         mPendingRpcRequests[rpcId] = {jobId, "cancel_job"};
     }
 
-    auto* params = new juce::DynamicObject();
+    juce::DynamicObject::Ptr params = new juce::DynamicObject();
     params->setProperty("job_id", juce::String(jobId));
 
-    auto* req = new juce::DynamicObject();
+    juce::DynamicObject::Ptr req = new juce::DynamicObject();
     req->setProperty("jsonrpc", "2.0");
     req->setProperty("id", rpcId);
     req->setProperty("method", "cancel_job");
-    req->setProperty("params", juce::var(params));
+    req->setProperty("params", juce::var(params.get()));
 
-    std::cerr << "[guest_client] Sending cancel_job request for job: " << jobId << "\n";
-    return writeToGuest(juce::var(req));
+    std::ostringstream oss; oss <<  "[guest_client] Sending cancel_job request for job: " << jobId << "\n"; writeGlobalAppLog("App", oss.str());
+    return writeToGuest(juce::var(req.get()));
+}
+
+bool GuestServiceClient::markJobImported(const std::string& jobId)
+{
+    const juce::ScopedLock sl(mJobMutex);
+    auto it = mJobs.find(jobId);
+    if (it != mJobs.end()) {
+        if (it->second.imported) return false;
+        it->second.imported = true;
+        return true;
+    }
+    return false;
+}
+
+bool GuestServiceClient::claimJobImport(const std::string& jobId,
+                                        const ProjectJobContext& current,
+                                        std::string& outReason)
+{
+    const juce::ScopedLock sl(mJobMutex);
+    auto it = mJobs.find(jobId);
+    if (it == mJobs.end()) { outReason = "guest job is no longer observable"; return false; }
+    auto& job = it->second;
+    if (job.imported) { outReason = "guest result was already committed"; return false; }
+    if (job.status != "ok") { outReason = "guest job is not successfully complete"; return false; }
+    if (job.projectId.empty() || job.projectId != current.projectId
+        || job.sessionGeneration != current.sessionGeneration
+        || job.sourceRevision != current.sourceRevision
+        || job.affectedIds != current.affectedIds) {
+        job.status = "stale";
+        job.errorReason = "Result retained but not applied: song, session, revision, or affected objects changed";
+        outReason = job.errorReason;
+        return false;
+    }
+    job.imported = true;
+    outReason.clear();
+    return true;
 }
 
 std::vector<GuestJob> GuestServiceClient::getJobs() const
@@ -711,7 +879,7 @@ void GuestServiceClient::run()
             } else {
                 lineBuffer.push_back(c);
                 if (lineBuffer.size() > 10 * 1024 * 1024) { // 10MB limit
-                    std::cerr << "Abuse Violation: Guest stdout line exceeds 10 MB limit. Killing guest.\n";
+                    std::ostringstream oss; oss <<  "Abuse Violation: Guest stdout line exceeds 10 MB limit. Killing guest.\n"; writeGlobalAppLog("App", oss.str());
                     std::string jobIdToNotify;
                     {
                         const juce::ScopedLock lock(mJobMutex);
@@ -751,7 +919,7 @@ void GuestServiceClient::handleHeartbeat()
 void GuestServiceClient::handleIncomingLine(const std::string& line)
 {
     if (!isJsonDepthSafe(juce::String(line))) {
-        std::cerr << "Error: Guest stdout JSON nesting limit exceeded.\n";
+        std::ostringstream oss; oss <<  "Error: Guest stdout JSON nesting limit exceeded.\n"; writeGlobalAppLog("App", oss.str());
         std::string jobIdToNotify;
         {
             const juce::ScopedLock lock(mJobMutex);
@@ -804,8 +972,28 @@ void GuestServiceClient::handleIncomingLine(const std::string& line)
             if (paramsObj) {
                 std::string jobId = paramsObj->getProperty("job_id").toString().toStdString();
                 {
+                    // R29 §2: WHICH RESULTS THIS CLIENT IS STILL LISTENING FOR.
+                    //
+                    // The guard used to be `jobId != mActiveJobId` alone, and it
+                    // silently ate every cancellation. `cancelJob` clears
+                    // mActiveJobId the moment it sends the request -- it has to,
+                    // or a guest that dies mid-cancel would block every later job
+                    // with "an active job is already running" forever -- so by the
+                    // time the guest answered "cancelled", the answer belonged to
+                    // no active job and was dropped. `notifyCancelled` was never
+                    // reached, no listener was ever told, and the acknowledgement
+                    // the E2E suite has been asking for since 2026-09-07 could not
+                    // arrive however long it waited.
+                    //
+                    // A job we cancelled is still a job we own and whose ending we
+                    // want. A job we never launched, or one already torn down, is
+                    // still ignored, so A29-11's teardown is untouched.
                     const juce::ScopedLock sl(mJobMutex);
-                    if (jobId != mActiveJobId) {
+                    auto known = mJobs.find(jobId);
+                    if (known == mJobs.end()) {
+                        return;
+                    }
+                    if (jobId != mActiveJobId && known->second.status != "cancelled") {
                         return;
                     }
                 }
@@ -848,7 +1036,14 @@ void GuestServiceClient::handleIncomingLine(const std::string& line)
                 if (isCancelled || status == "cancelled") {
                     notifyCancelled(jobId);
                 } else if (status == "ok") {
-                    notifyFinished(jobId, audioFile, trackId, startBeat, lengthBeats);
+                    juce::File resolvedFile;
+                    if (!audioFile.empty() && !isPathSafe(audioFile, mProject, resolvedFile, false)) {
+                        writeGlobalAppLog("GuestServiceClient", "Security Violation: Guest result audio_file outside sandbox: " + audioFile + ". Killing guest.");
+                        notifyFailed(jobId, "Security violation: Guest result audio_file outside sandbox: " + audioFile);
+                        stopGuest();
+                    } else {
+                        notifyFinished(jobId, audioFile, trackId, startBeat, lengthBeats);
+                    }
                 } else {
                     notifyFailed(jobId, reason.empty() ? "Job failed" : reason);
                 }
@@ -916,6 +1111,14 @@ void GuestServiceClient::handleIncomingLine(const std::string& line)
                     } else {
                         mModelVersion = "tocco_svs";
                     }
+                    if (resObj->hasProperty("capabilities")) {
+                        mGuestCapabilities.clear();
+                        if (auto* capsArr = resObj->getProperty("capabilities").getArray()) {
+                            for (int c = 0; c < capsArr->size(); ++c) {
+                                mGuestCapabilities.push_back(capsArr->getReference(c).toString().toStdString());
+                            }
+                        }
+                    }
                     bool wasAlive = mGuestIsAlive.exchange(true);
                     mHandshakeCompleted = true;
                     mLastHeartbeatTime = juce::Time::getApproximateMillisecondCounter();
@@ -966,6 +1169,19 @@ void GuestServiceClient::handleProcessExit()
 {
     mGuestIsAlive = false;
     mHandshakeCompleted = false;
+#if JUCE_WINDOWS
+    // The protocol parent is gone. Close its containment immediately so a
+    // Demucs child cannot outlive a crash and keep writing after terminal state.
+    {
+        std::lock_guard<std::mutex> lock(mLifecycleMutex);
+        HANDLE jobObject = mJobObjectHandle;
+        mJobObjectHandle = nullptr;
+        if (jobObject != nullptr) {
+            TerminateJobObject(jobObject, 1);
+            CloseHandle(jobObject);
+        }
+    }
+#endif
     notifyStatusChanged(false);
 
     std::string exitMsg = "helper exited";
@@ -1004,6 +1220,8 @@ void GuestServiceClient::handleProcessExit()
     }
 
     if (!failedJobId.empty()) {
+        if (!mServiceId.empty())
+            quarantineService(mServiceId, exitMsg);
         notifyFailed(failedJobId, exitMsg);
     }
     for (const auto& rpc : orphanedRpcs) {
@@ -1088,7 +1306,12 @@ void GuestServiceClient::notifyFinished(const std::string& jobId, const std::str
 
         double adjustedStartBeat = startBeat;
         if (latencySec > 0.0) {
-            double latencyBeats = latencySec * (requestBpm / 60.0);
+            // F32c s1: the guest's audio arrived a number of SECONDS late, and how
+            // many beats that is depends on the tempo where it lands. requestBpm
+            // is the song's tempo at the moment the job was sent, which is the
+            // right answer only for a song that has one; the map answers it for
+            // the beat this take is actually being placed at.
+            double latencyBeats = startBeat - mProject.tempoMap.advanceSeconds(startBeat, -latencySec, requestBpm);
             adjustedStartBeat -= latencyBeats;
             if (adjustedStartBeat < 0.0) {
                 juce::Logger::writeToLog("Warning: Latency subtraction excess clamped at beat 0. Latency offset was " + juce::String(latencyBeats) + " beats.");
@@ -1101,7 +1324,7 @@ void GuestServiceClient::notifyFinished(const std::string& jobId, const std::str
                 l.onJobFinished(jobId, resolvedFile.getFullPathName().toStdString(), trackId, adjustedStartBeat, lengthBeats);
             });
         } else {
-            std::cerr << "SECURITY WARNING: Guest returned file outside .generated sandbox: " << audioFile << std::endl;
+            std::ostringstream oss; oss <<  "SECURITY WARNING: Guest returned file outside .generated sandbox: " << audioFile << std::endl; writeGlobalAppLog("App", oss.str());
             {
                 const juce::ScopedLock sl(mJobMutex);
                 auto it = mJobs.find(jobId);
@@ -1131,7 +1354,7 @@ void GuestServiceClient::notifyFailed(const std::string& jobId, const std::strin
 
 void GuestServiceClient::notifyCancelled(const std::string& jobId)
 {
-    std::cerr << "[guest_client] notifyCancelled: " << jobId << "\n";
+    std::ostringstream oss; oss <<  "[guest_client] notifyCancelled: " << jobId << "\n"; writeGlobalAppLog("App", oss.str());
     auto aliveToken = mAliveToken;
     juce::MessageManager::getInstance()->callAsync([this, aliveToken, jobId]() {
         if (!*aliveToken) return;
@@ -1155,7 +1378,7 @@ void GuestServiceClient::notifyStatusChanged(bool isAlive)
 juce::var GuestServiceClient::createSingingPayload(const ProjectState& project, const std::string& trackId, const std::string& regionId, double startBeat, double lengthBeats, const juce::File& audioFile, int sampleRate)
 {
     // Force recompile: Generate Singing Request JSON payload for SVS guest helper
-    auto* params = new juce::DynamicObject();
+    juce::DynamicObject::Ptr params = new juce::DynamicObject();
     params->setProperty("filePath", audioFile.getFullPathName());
     params->setProperty("sample_rate", sampleRate);
     params->setProperty("project_key", juce::String(project.keyRoot));
@@ -1164,14 +1387,14 @@ juce::var GuestServiceClient::createSingingPayload(const ProjectState& project, 
     params->setProperty("beats", lengthBeats);
     params->setProperty("start_beat", startBeat);
 
-    auto* tempoMap = new juce::Array<juce::var>();
-    auto* tempoPoint = new juce::DynamicObject();
+    juce::Array<juce::var> tempoMap;
+    juce::DynamicObject::Ptr tempoPoint = new juce::DynamicObject();
     tempoPoint->setProperty("beat", 0.0);
     tempoPoint->setProperty("bpm", project.bpm);
-    tempoMap->add(juce::var(tempoPoint));
-    params->setProperty("tempo_map", juce::var(*tempoMap));
+    tempoMap.add(juce::var(tempoPoint.get()));
+    params->setProperty("tempo_map", juce::var(tempoMap));
 
-    auto* notesArr = new juce::Array<juce::var>();
+    juce::Array<juce::var> notesArr;
 
     const Track* targetTrack = nullptr;
     for (const auto& track : project.tracks) {
@@ -1216,7 +1439,7 @@ juce::var GuestServiceClient::createSingingPayload(const ProjectState& project, 
 
         for (const auto& wrapper : rangeNotes) {
             const auto& note = *(wrapper.note);
-            auto* noteObj = new juce::DynamicObject();
+            juce::DynamicObject::Ptr noteObj = new juce::DynamicObject();
             noteObj->setProperty("pitch", note.pitch);
             noteObj->setProperty("start_beat", wrapper.absStartBeat);
             noteObj->setProperty("length_beats", wrapper.lengthBeats);
@@ -1228,12 +1451,12 @@ juce::var GuestServiceClient::createSingingPayload(const ProjectState& project, 
             noteObj->setProperty("is_melisma", note.isMelisma);
             noteObj->setProperty("syllabic", juce::String(syllabic));
 
-            notesArr->add(juce::var(noteObj));
+            notesArr.add(juce::var(noteObj.get()));
         }
     }
 
-    params->setProperty("notes", juce::var(*notesArr));
-    return juce::var(params);
+    params->setProperty("notes", juce::var(notesArr));
+    return juce::var(params.get());
 }
 
 std::pair<int, int> GuestServiceClient::countTruncatedNotes(const Region& midiRegion, double startBeat, double lengthBeats)
@@ -1287,6 +1510,158 @@ std::string GuestServiceClient::getModelVersion() const
 {
     const juce::ScopedLock sl(mJobMutex);
     return mModelVersion;
+}
+
+std::vector<std::string> GuestServiceClient::getGuestCapabilities() const
+{
+    const juce::ScopedLock sl(mJobMutex);
+    return mGuestCapabilities;
+}
+
+bool GuestServiceClient::isServiceQuarantined(const std::string& serviceId)
+{
+    const juce::ScopedLock sl(mJobMutex);
+    const auto it = mQuarantinedServices.find(serviceId);
+    if (it != mQuarantinedServices.end() && it->second) {
+        auto tsIt = mQuarantineTimestamps.find(serviceId);
+        if (tsIt != mQuarantineTimestamps.end()) {
+            juce::int64 now = juce::Time::currentTimeMillis();
+            if (now - tsIt->second >= 60000) { // 60s cooldown
+                mQuarantinedServices[serviceId] = false;
+                mQuarantineReasons.erase(serviceId);
+                mQuarantineTimestamps.erase(serviceId);
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+void GuestServiceClient::quarantineService(const std::string& serviceId, const std::string& reason)
+{
+    const juce::ScopedLock sl(mJobMutex);
+    mQuarantinedServices[serviceId] = true;
+    mQuarantineReasons[serviceId] = reason;
+    mQuarantineTimestamps[serviceId] = juce::Time::currentTimeMillis();
+}
+
+void GuestServiceClient::unquarantineService(const std::string& serviceId)
+{
+    const juce::ScopedLock sl(mJobMutex);
+    mQuarantinedServices[serviceId] = false;
+    mQuarantineReasons.erase(serviceId);
+    mQuarantineTimestamps.erase(serviceId);
+}
+
+std::string GuestServiceClient::getQuarantineReason(const std::string& serviceId) const
+{
+    const juce::ScopedLock sl(mJobMutex);
+    const auto it = mQuarantineReasons.find(serviceId);
+    if (it != mQuarantineReasons.end()) {
+        return it->second;
+    }
+    return "";
+}
+
+std::string GuestServiceClient::submitCapabilityJob(const std::string& serviceId, const std::string& capabilityName, const std::string& trackId, double startBeat, double lengthBeats, const juce::var& payload)
+{
+    if (isServiceQuarantined(serviceId)) {
+        std::string reason = "Service '" + serviceId + "' is quarantined: " + getQuarantineReason(serviceId);
+        std::ostringstream oss; oss <<  "GuestServiceClient: " << reason << "\n"; writeGlobalAppLog("App", oss.str());
+        notifyFailed("capability_job", reason);
+        return "";
+    }
+
+    std::string valErr = ServiceRegistry::getInstance().validateCapabilityRequest(serviceId, capabilityName, "1.0");
+    if (!valErr.empty()) {
+        std::ostringstream oss; oss <<  "GuestServiceClient: " << valErr << "\n"; writeGlobalAppLog("App", oss.str());
+        notifyFailed("capability_job", valErr);
+        return "";
+    }
+
+    {
+        const juce::ScopedLock sl(mJobMutex);
+        int submittedJobCount = static_cast<int>(mJobs.size());
+        if (mProject.serviceBudget > 0 && submittedJobCount >= mProject.serviceBudget) {
+            std::string reason = "Service budget limit reached (" + std::to_string(submittedJobCount) + "/" + std::to_string(mProject.serviceBudget) + ")";
+            std::ostringstream oss; oss <<  "GuestServiceClient: " << reason << "\n"; writeGlobalAppLog("App", oss.str());
+            notifyFailed("capability_job", reason);
+            return "";
+        }
+    }
+
+    if (!isGuestAlive() || !isHandshakeCompleted()) {
+        if (!startGuest() || !waitForHandshake(5000)) return "";
+    }
+
+    {
+        const juce::ScopedLock sl(mJobMutex);
+        if (std::find(mGuestCapabilities.begin(), mGuestCapabilities.end(), capabilityName)
+                == mGuestCapabilities.end()) {
+            const std::string reason = "Capability refusal: guest service '" + serviceId
+                + "' did not advertise capability '" + capabilityName + "' during handshake";
+            notifyFailed("capability_job", reason);
+            return "";
+        }
+    }
+
+    std::string jobId = "gjob_" + juce::String::toHexString(juce::Random::getSystemRandom().nextInt64()).toStdString();
+    {
+        const juce::ScopedLock sl(mJobMutex);
+        if (!mActiveJobId.empty()) {
+            auto it = mJobs.find(mActiveJobId);
+            if (it != mJobs.end() && it->second.status != "cancelled") return "";
+        }
+        mActiveJobId = jobId;
+    }
+
+    juce::File rootDir = (!mProject.projectFilePath.empty()) ? juce::File(mProject.projectFilePath).getParentDirectory() :
+        ((!mProject.sandboxProjectRoot.empty()) ? juce::File(mProject.sandboxProjectRoot) : juce::File::getCurrentWorkingDirectory());
+    juce::File genDir = rootDir.getChildFile(".generated");
+    if (!genDir.exists()) genDir.createDirectory();
+    juce::File audioFile = genDir.getChildFile(jobId + ".wav");
+
+    GuestJob job;
+    job.jobId = jobId;
+    job.type = capabilityName;
+    job.trackId = trackId;
+    job.startBeat = startBeat;
+    job.lengthBeats = lengthBeats;
+    job.status = "queued";
+    job.audioFile = audioFile.getFullPathName().toStdString();
+    job.requestBpm = mProject.bpm;
+
+    int rpcId = mNextJsonRpcId++;
+    {
+        const juce::ScopedLock sl(mJobMutex);
+        mJobs[jobId] = job;
+        mActiveJobId = jobId;
+        mPendingRpcRequests[rpcId] = {jobId, "submit_job"};
+    }
+
+    juce::DynamicObject::Ptr params = new juce::DynamicObject();
+    params->setProperty("job_id", juce::String(jobId));
+    params->setProperty("service", juce::String(serviceId));
+    params->setProperty("capability", juce::String(capabilityName));
+    params->setProperty("protocol_version", "1.0");
+    params->setProperty("params", payload);
+
+    juce::DynamicObject::Ptr req = new juce::DynamicObject();
+    req->setProperty("jsonrpc", "2.0");
+    req->setProperty("id", rpcId);
+    req->setProperty("method", "submit_job");
+    req->setProperty("params", juce::var(params.get()));
+
+    if (!writeToGuest(juce::var(req.get()))) {
+        {
+            const juce::ScopedLock sl(mJobMutex);
+            if (mActiveJobId == jobId) mActiveJobId.clear();
+        }
+        notifyFailed(jobId, "Write to guest helper failed");
+        return "";
+    }
+    return jobId;
 }
 
 } // namespace MusiqueBox

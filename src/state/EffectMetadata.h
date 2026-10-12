@@ -46,14 +46,124 @@ inline const std::vector<ParamMeta>& getEffectParamMetadata(EffectType type) {
         { "width", "Width", "%", 0.0f, 1.0f, 1.0f, 1.0f }
     };
     
+    static const std::vector<ParamMeta> delayParams = {
+        { "delay_ms", "Delay Time", "ms", 1.0f, 2000.0f, 200.0f, 0.4f },
+        { "feedback", "Feedback", "%", 0.0f, 0.95f, 0.3f, 1.0f },
+        { "mix", "Mix", "%", 0.0f, 1.0f, 0.33f, 1.0f }
+    };
+
+    static const std::vector<ParamMeta> chorusParams = {
+        { "rate", "Rate", "Hz", 0.1f, 10.0f, 1.5f, 0.4f },
+        { "depth", "Depth", "ms", 0.0f, 20.0f, 5.0f, 0.5f },
+        { "mix", "Mix", "%", 0.0f, 1.0f, 0.4f, 1.0f }
+    };
+
+    static const std::vector<ParamMeta> limiterParams = {
+        { "ceiling", "Ceiling", "dB", -24.0f, 0.0f, -0.1f, 1.0f },
+        { "release", "Release", "ms", 1.0f, 1000.0f, 100.0f, 0.4f }
+    };
+
+    static const std::vector<ParamMeta> ampSimParams = {
+        { "gain", "Gain", "", 0.0f, 10.0f, 3.0f, 1.0f },
+        { "bass", "Bass", "dB", -12.0f, 12.0f, 0.0f, 1.0f },
+        { "mid", "Mid", "dB", -12.0f, 12.0f, 0.0f, 1.0f },
+        { "treble", "Treble", "dB", -12.0f, 12.0f, 0.0f, 1.0f },
+        { "presence", "Presence", "dB", -12.0f, 12.0f, 0.0f, 1.0f },
+        { "master", "Master", "", 0.0f, 2.0f, 1.0f, 1.0f },
+        { "cab_sim", "Cab Sim", "", 0.0f, 1.0f, 1.0f, 1.0f }
+    };
+
+    static const std::vector<ParamMeta> pedalboardParams = {
+        { "overdrive_enable", "Overdrive Enable", "", 0.0f, 1.0f, 0.0f, 1.0f },
+        { "overdrive_drive", "Overdrive Drive", "", 0.0f, 10.0f, 3.0f, 1.0f },
+        { "overdrive_tone", "Overdrive Tone", "dB", -12.0f, 12.0f, 0.0f, 1.0f },
+        { "overdrive_level", "Overdrive Level", "", 0.0f, 2.0f, 1.0f, 1.0f },
+        { "fuzz_enable", "Fuzz Enable", "", 0.0f, 1.0f, 0.0f, 1.0f },
+        { "fuzz_fuzz", "Fuzz Drive", "", 0.0f, 10.0f, 5.0f, 1.0f },
+        { "fuzz_tone", "Fuzz Tone", "dB", -12.0f, 12.0f, 0.0f, 1.0f },
+        { "fuzz_level", "Fuzz Level", "", 0.0f, 2.0f, 1.0f, 1.0f },
+        { "phaser_enable", "Phaser Enable", "", 0.0f, 1.0f, 0.0f, 1.0f },
+        { "phaser_rate", "Phaser Rate", "Hz", 0.1f, 10.0f, 1.0f, 0.5f },
+        { "phaser_depth", "Phaser Depth", "%", 0.0f, 1.0f, 0.5f, 1.0f },
+        { "phaser_feedback", "Phaser Feedback", "%", 0.0f, 0.95f, 0.3f, 1.0f },
+        { "flanger_enable", "Flanger Enable", "", 0.0f, 1.0f, 0.0f, 1.0f },
+        { "flanger_rate", "Flanger Rate", "Hz", 0.1f, 5.0f, 0.5f, 0.5f },
+        { "flanger_depth", "Flanger Depth", "ms", 0.1f, 10.0f, 3.0f, 0.5f },
+        { "flanger_feedback", "Flanger Feedback", "%", 0.0f, 0.95f, 0.4f, 1.0f },
+        { "tremolo_enable", "Tremolo Enable", "", 0.0f, 1.0f, 0.0f, 1.0f },
+        { "tremolo_rate", "Tremolo Rate", "Hz", 0.5f, 15.0f, 4.0f, 0.5f },
+        { "tremolo_depth", "Tremolo Depth", "%", 0.0f, 1.0f, 0.5f, 1.0f },
+        { "autowah_enable", "Auto-Wah Enable", "", 0.0f, 1.0f, 0.0f, 1.0f },
+        { "autowah_sens", "Auto-Wah Sens", "%", 0.0f, 1.0f, 0.5f, 1.0f },
+        { "autowah_freq", "Auto-Wah Freq", "Hz", 200.0f, 4000.0f, 1000.0f, 0.4f },
+        { "gate_enable", "Gate Enable", "", 0.0f, 1.0f, 0.0f, 1.0f },
+        { "gate_threshold", "Gate Threshold", "dB", -80.0f, 0.0f, -45.0f, 1.0f },
+        { "gate_release", "Gate Release", "ms", 10.0f, 1000.0f, 100.0f, 0.4f }
+    };
+
+    static const std::vector<ParamMeta> gateParams = {
+        { "threshold", "Threshold", "dB", -80.0f, 0.0f, -45.0f, 1.0f },
+        { "release", "Release", "ms", 10.0f, 1000.0f, 100.0f, 0.4f }
+    };
+
+    static const std::vector<ParamMeta> deesserParams = {
+        { "freq", "Frequency", "Hz", 3000.0f, 10000.0f, 6500.0f, 0.4f },
+        { "threshold", "Threshold", "dB", -60.0f, 0.0f, -20.0f, 1.0f },
+        { "amount", "Amount", "%", 0.0f, 100.0f, 50.0f, 1.0f }
+    };
+
+    static const std::vector<ParamMeta> saturationParams = {
+        { "drive", "Drive", "", 1.0f, 10.0f, 3.0f, 1.0f },
+        { "warmth", "Warmth", "dB", -6.0f, 6.0f, 0.0f, 1.0f },
+        { "mix", "Mix", "", 0.0f, 1.0f, 1.0f, 1.0f }
+    };
+
+    static const std::vector<ParamMeta> stereoWidthParams = {
+        { "width", "Width", "%", 0.0f, 200.0f, 100.0f, 1.0f }
+    };
+
+    static const std::vector<ParamMeta> pitchShiftParams = {
+        { "semitones", "Semitones", "st", -12.0f, 12.0f, 0.0f, 1.0f },
+        { "cents", "Cents", "ct", -100.0f, 100.0f, 0.0f, 1.0f }
+    };
+
+    static const std::vector<ParamMeta> modDelayParams = {
+        { "delay_ms", "Time", "ms", 10.0f, 1000.0f, 250.0f, 0.4f },
+        { "rate", "Rate", "Hz", 0.1f, 10.0f, 1.0f, 0.5f },
+        { "depth", "Depth", "ms", 0.0f, 10.0f, 3.0f, 0.5f },
+        { "feedback", "Feedback", "%", 0.0f, 0.95f, 0.4f, 1.0f },
+        { "mix", "Mix", "%", 0.0f, 1.0f, 0.33f, 1.0f }
+    };
+
     static const std::vector<ParamMeta> emptyParams = {};
 
     switch (type) {
         case EffectType::EQ: return eqParams;
         case EffectType::Compressor: return compParams;
         case EffectType::Reverb: return reverbParams;
+        case EffectType::Delay: return delayParams;
+        case EffectType::Chorus: return chorusParams;
+        case EffectType::Limiter: return limiterParams;
+        case EffectType::AmpSim: return ampSimParams;
+        case EffectType::Pedalboard: return pedalboardParams;
+        case EffectType::Gate: return gateParams;
+        case EffectType::DeEsser: return deesserParams;
+        case EffectType::Saturation: return saturationParams;
+        case EffectType::StereoWidth: return stereoWidthParams;
+        case EffectType::PitchShift: return pitchShiftParams;
+        case EffectType::ModulationDelay: return modDelayParams;
         default: return emptyParams;
     }
+}
+
+/** The automation parameter table is the metadata table. Adding ParamMeta
+    automatically makes that id discoverable by automation consumers. */
+inline std::vector<std::string> getAutomatableEffectParameterIds(EffectType type) {
+    std::vector<std::string> ids;
+    const auto& metadata = getEffectParamMetadata(type);
+    ids.reserve(metadata.size());
+    for (const auto& param : metadata) ids.push_back(param.id);
+    return ids;
 }
 
 inline const ParamMeta* findParamMeta(EffectType type, const std::string& paramId) {

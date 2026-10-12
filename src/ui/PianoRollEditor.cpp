@@ -5,6 +5,7 @@
 #include <ui/PianoRollEditor.h>
 #include <ui/MetalLookAndFeel.h>
 #include <engine/AudioEngine.h>
+#include <engine/NoteAudition.h>
 #include <state/CommandVocabulary.h>
 #include <theory/MusicTheory.h>
 
@@ -75,6 +76,8 @@ PianoRollEditor::PianoRollEditor(ProjectState& project, AudioEngine& engine, Und
     mLaneSelector.addItem("Sustain", 2);
     mLaneSelector.addItem("PitchBend", 3);
     mLaneSelector.addItem("Lyrics", 4);
+    for (int cc = 0; cc < 128; ++cc)
+        mLaneSelector.addItem("CC " + juce::String(cc), 100 + cc);
     mLaneSelector.setSelectedId(1, juce::dontSendNotification);
     mLaneSelector.onChange = [this]() {
         cancelLyricEditing();
@@ -83,6 +86,11 @@ PianoRollEditor::PianoRollEditor(ProjectState& project, AudioEngine& engine, Und
     addAndMakeVisible(mLaneSelector);
 
     initEditingDepthToolbar();
+    addAndMakeVisible(mAuditionOnEdit); addAndMakeVisible(mQuantizeLengths);
+    mAuditionOnEdit.setTooltip("Audition the edited note with this track's instrument. Stops when this editor closes.");
+    mAuditionOnEdit.onClick = [this] { if (!mAuditionOnEdit.getToggleState()) stopNoteAudition(); };
+    mQuantizeLengths.setTooltip("Also snap performed note ends. Off preserves note lengths.");
+    mQuantizeButton.setTooltip("Quantize selected notes; with no selection, quantize all notes in this region.");
 
     setWantsKeyboardFocus(true);
 }
@@ -121,8 +129,8 @@ void PianoRollEditor::initEditingDepthToolbar() {
     mCentsInspectorSlider.setRange(-1200.0, 1200.0, 1.0);
     mCentsInspectorSlider.setValue(0.0, juce::dontSendNotification);
     mCentsInspectorSlider.setTextBoxStyle(juce::Slider::TextBoxLeft, false, 48, 18);
-    mCentsInspectorSlider.setTextValueSuffix(" ¢");
-    mCentsInspectorSlider.setTooltip("Selected Note Cents Offset (-1200¢ to +1200¢)");
+    mCentsInspectorSlider.setTextValueSuffix(juce::String::fromUTF8(" ¢"));
+    mCentsInspectorSlider.setTooltip(juce::String::fromUTF8("Selected Note Cents Offset (-1200¢ to +1200¢)"));
     mCentsInspectorSlider.onValueChange = [this]() {
         auto* reg = getActiveRegion(mProject, mTrackId, mRegionId);
         if (!reg) return;
@@ -168,11 +176,14 @@ void PianoRollEditor::initEditingDepthToolbar() {
 }
 
 PianoRollEditor::~PianoRollEditor() {
+    stopNoteAudition();
     mViewport.getVerticalScrollBar().removeListener(this);
     mViewport.getHorizontalScrollBar().removeListener(this);
 }
 
 void PianoRollEditor::setRegion(const std::string& trackId, const std::string& regionId) {
+    stopNoteAudition();
+    mDrag = {}; mIsSelectingBox = false; mVelocityLane.cancelGesture();
     mTrackId = trackId;
     mRegionId = regionId;
     auto* reg = getActiveRegion(mProject, mTrackId, mRegionId);
@@ -365,6 +376,9 @@ void PianoRollEditor::resized() {
     }
 
     auto velocityArea = area.removeFromBottom(80);
+    auto editOptions = area.removeFromBottom(26);
+    mAuditionOnEdit.setBounds(editOptions.removeFromLeft(110));
+    mQuantizeLengths.setBounds(editOptions.removeFromLeft(100));
     auto selectorArea = velocityArea.removeFromLeft(static_cast<int>(mKeyboardWidth));
     mLaneSelector.setBounds(selectorArea.getX() + 4, selectorArea.getY() + (selectorArea.getHeight() - 24) / 2, selectorArea.getWidth() - 8, 24);
     mVelocityLane.setBounds(velocityArea);
@@ -375,6 +389,7 @@ void PianoRollEditor::resized() {
 
 void PianoRollEditor::buttonClicked(juce::Button* button) {
     if (button == &mBackButton && mOnClose) {
+        stopNoteAudition();
         mOnClose();
     } else if (button == &mQuantizeButton) {
         triggerQuantizeRegion();
@@ -411,8 +426,11 @@ void PianoRollEditor::scrollBarMoved(juce::ScrollBar* /*scrollBarOrSlider*/, dou
 }
 
 bool PianoRollEditor::keyPressed(const juce::KeyPress& key) {
+    if (handleNoteClipboard(key)) return true;
     int keyCode = key.getKeyCode();
     if (keyCode == juce::KeyPress::escapeKey) {
+        stopNoteAudition();
+        mDrag = {}; mIsSelectingBox = false; mVelocityLane.cancelGesture();
         if (mOnClose) {
             mOnClose();
             return true;
@@ -420,8 +438,8 @@ bool PianoRollEditor::keyPressed(const juce::KeyPress& key) {
     }
     if (keyCode == juce::KeyPress::deleteKey || keyCode == juce::KeyPress::backspaceKey) {
         if (!mSelectedNoteIds.empty()) {
-            mUndoStack.executeCommand(std::make_unique<DeleteMidiNotesCommand>(mRegionId, mSelectedNoteIds), mProject);
-            mSelectedNoteIds.clear();
+            if (mUndoStack.executeCommand(std::make_unique<DeleteMidiNotesCommand>(mRegionId, mSelectedNoteIds), mProject))
+                mSelectedNoteIds.clear();
             mCanvas.repaint();
             mVelocityLane.repaint();
             return true;
@@ -430,12 +448,15 @@ bool PianoRollEditor::keyPressed(const juce::KeyPress& key) {
     }
     
     // Swallow arranger keys to prevent leakage to arranger component
-    char c = std::tolower(static_cast<char>(keyCode));
+    const int c = keyCode >= 'A' && keyCode <= 'Z' ? keyCode - 'A' + 'a' : keyCode;
     if (c == 's' || c == 'm') {
         return true;
     }
     if (keyCode == juce::KeyPress::leftKey || keyCode == juce::KeyPress::rightKey ||
         keyCode == juce::KeyPress::upKey || keyCode == juce::KeyPress::downKey) {
+        const double grid = gridBeatsForComboId(mQuantizeGridCombo.getSelectedId());
+        nudgeSelectedNotes(keyCode == juce::KeyPress::leftKey ? -grid : keyCode == juce::KeyPress::rightKey ? grid : 0,
+            keyCode == juce::KeyPress::upKey ? 1 : keyCode == juce::KeyPress::downKey ? -1 : 0);
         return true;
     }
     
@@ -526,7 +547,7 @@ void PianoRollEditor::drawNotes(juce::Graphics& g) {
         trackColor = juce::Colour::fromString("FF" + juce::String(track->colorHex));
     }
     
-    for (const auto& note : reg->midiNotes) {
+    for (const auto& note : mDrag.notes.empty() ? reg->midiNotes : mDrag.preview) {
         auto rect = getNoteRect(note);
         if (!rect.intersects(clip)) continue; // Cull notes outside the view clip!
         
@@ -574,9 +595,11 @@ void PianoRollEditor::drawNotes(juce::Graphics& g) {
             if (rect.getWidth() > 15.0f) {
                 g.setColour(juce::Colours::white);
                 g.setFont(juce::Font(10.0f, juce::Font::bold));
-                char centsStr[16];
-                std::snprintf(centsStr, sizeof(centsStr), "%+d¢", static_cast<int>(std::round(note.pitchOffsetCents)));
-                g.drawText(centsStr, rect.toNearestInt(), juce::Justification::centred, true);
+                const int cents = static_cast<int>(std::round(note.pitchOffsetCents));
+                // "+12¢": the cent sign is not ASCII, so it must be decoded as UTF-8.
+                const auto centsText = juce::String(cents >= 0 ? "+" : "") + juce::String(cents)
+                    + juce::String::fromUTF8("¢");
+                g.drawText(centsText, rect.toNearestInt(), juce::Justification::centred, true);
             }
         }
 
@@ -759,6 +782,8 @@ void PianoRollEditor::mouseDown(const juce::MouseEvent& event) {
     updateCentsInspectorFromSelection();
     
     mDrag.notes.clear();
+    mDrag.preview = reg->midiNotes;
+    auditionSelection();
     mDrag.isResizing = isOverNoteRightEdge(event, *noteIt);
     mDrag.dragStartBeat = getBeatAtX(event.position.x);
     mDrag.dragStartPitch = getPitchAtY(event.position.y);
@@ -835,24 +860,26 @@ void PianoRollEditor::mouseUp(const juce::MouseEvent& event) {
     
     std::vector<BatchUpdateMidiNotesCommand::NoteUpdate> updates;
     for (const auto& dn : mDrag.notes) {
-        auto noteIt = std::find_if(reg->midiNotes.begin(), reg->midiNotes.end(),
+        auto live = std::find_if(reg->midiNotes.begin(), reg->midiNotes.end(),
+            [&](const MidiNote& note) { return note.id == dn.noteId; });
+        if (live == reg->midiNotes.end() || live->startBeat != dn.originalStartBeat
+            || live->lengthBeats != dn.originalLengthBeats || live->pitch != dn.originalPitch) {
+            mDrag = {}; mCanvas.repaint(); return;
+        }
+        auto noteIt = std::find_if(mDrag.preview.begin(), mDrag.preview.end(),
                                    [&](const MidiNote& n) { return n.id == dn.noteId; });
-        if (noteIt != reg->midiNotes.end()) {
+        if (noteIt != mDrag.preview.end()) {
             double draggedStart = noteIt->startBeat;
             double draggedLen = noteIt->lengthBeats;
             int draggedPitch = noteIt->pitch;
-            
-            noteIt->startBeat = dn.originalStartBeat;
-            noteIt->lengthBeats = dn.originalLengthBeats;
-            noteIt->pitch = dn.originalPitch;
             
             updates.push_back(BatchUpdateMidiNotesCommand::NoteUpdate {
                 .noteId = dn.noteId,
                 .newPitch = draggedPitch,
                 .newStartBeat = draggedStart,
                 .newLengthBeats = draggedLen,
-                .newVelocity = noteIt->velocity,
-                .newPitchOffsetCents = noteIt->pitchOffsetCents,
+                .newVelocity = live->velocity,
+                .newPitchOffsetCents = live->pitchOffsetCents,
                 .oldPitch = dn.originalPitch,
                 .oldStartBeat = dn.originalStartBeat,
                 .oldLengthBeats = dn.originalLengthBeats,
@@ -866,6 +893,7 @@ void PianoRollEditor::mouseUp(const juce::MouseEvent& event) {
         mUndoStack.executeCommand(std::make_unique<BatchUpdateMidiNotesCommand>(updates), mProject);
     }
     mDrag.notes.clear();
+    auditionSelection();
     mCanvas.repaint();
     mVelocityLane.repaint();
 }
@@ -878,7 +906,10 @@ void PianoRollEditor::triggerAddNote(double beat, int pitch) {
     }
     double centsOffset = getCentsOffsetForPitchAndTuning(snappedPitch, mProject.projectTuning);
     MidiNote note{"", snappedPitch, snappedBeat, 1.0, 0.8f, centsOffset};
-    mUndoStack.executeCommand(std::make_unique<AddMidiNoteCommand>(mRegionId, note), mProject);
+    std::string created;
+    if (mUndoStack.executeCommand(std::make_unique<AddMidiNoteCommand>(mRegionId, note), mProject, &created)) {
+        mSelectedNoteIds = {created}; auditionSelection();
+    }
     mCanvas.repaint();
     mVelocityLane.repaint();
     updateCentsInspectorFromSelection();
@@ -890,18 +921,18 @@ void PianoRollEditor::triggerUpdateNoteDrag(const juce::MouseEvent& event) {
     double deltaBeat = getBeatAtX(event.position.x) - mDrag.dragStartBeat;
     if (mDrag.isResizing) {
         for (const auto& dn : mDrag.notes) {
-            auto noteIt = std::find_if(reg->midiNotes.begin(), reg->midiNotes.end(),
+            auto noteIt = std::find_if(mDrag.preview.begin(), mDrag.preview.end(),
                                        [&](const MidiNote& n) { return n.id == dn.noteId; });
-            if (noteIt != reg->midiNotes.end()) {
+            if (noteIt != mDrag.preview.end()) {
                 noteIt->lengthBeats = std::max(0.25, snapBeat(dn.originalLengthBeats + deltaBeat));
             }
         }
     } else {
         int deltaPitch = getPitchAtY(event.position.y) - mDrag.dragStartPitch;
         for (const auto& dn : mDrag.notes) {
-            auto noteIt = std::find_if(reg->midiNotes.begin(), reg->midiNotes.end(),
+            auto noteIt = std::find_if(mDrag.preview.begin(), mDrag.preview.end(),
                                        [&](const MidiNote& n) { return n.id == dn.noteId; });
-            if (noteIt != reg->midiNotes.end()) {
+            if (noteIt != mDrag.preview.end()) {
                 int newPitch = std::clamp(dn.originalPitch + deltaPitch, 0, 127);
                 if (mScaleSnapActive) {
                     newPitch = snapPitchToScale(newPitch, mProject.keyRoot, mProject.keyScale);
@@ -936,14 +967,16 @@ void PianoRollEditor::triggerQuantizeRegion() {
     if (mRegionId.empty()) return;
     double grid = gridBeatsForComboId(mQuantizeGridCombo.getSelectedId());
     float strength = static_cast<float>(mQuantizeAmountSlider.getValue());
-    mUndoStack.executeCommand(std::make_unique<QuantizeMidiRegionCommand>(mRegionId, grid, strength), mProject);
+    mUndoStack.executeCommand(std::make_unique<QuantizeMidiRegionCommand>(
+        mRegionId, grid, strength, 0.0f, mQuantizeLengths.getToggleState(), mSelectedNoteIds), mProject);
     mCanvas.repaint();
     mVelocityLane.repaint();
 }
 
 void PianoRollEditor::triggerTransposeRegion(int semitones) {
     if (mRegionId.empty()) return;
-    mUndoStack.executeCommand(std::make_unique<TransposeMidiRegionCommand>(mRegionId, semitones), mProject);
+    mUndoStack.executeCommand(std::make_unique<TransposeMidiRegionCommand>(mRegionId, semitones, mSelectedNoteIds), mProject);
+    auditionSelection();
     mCanvas.repaint();
     mVelocityLane.repaint();
 }
@@ -995,7 +1028,8 @@ void PianoRollEditor::VelocityLane::paint(juce::Graphics& g) {
         for (const auto& note : reg->midiNotes) {
             float x = mParent.getBeatX(note.startBeat) - viewportX;
             if (x >= 0.0f && x <= static_cast<float>(getWidth())) {
-                float barH = note.velocity * static_cast<float>(getHeight() - 10);
+                float barH = (note.id == mActiveVelocityNoteId ? mPreviewVelocity : note.velocity)
+                    * static_cast<float>(getHeight() - 10);
                 float y = static_cast<float>(getHeight()) - barH;
                 
                 bool isSelected = std::find(mParent.mSelectedNoteIds.begin(), mParent.mSelectedNoteIds.end(), note.id) != mParent.mSelectedNoteIds.end();
@@ -1030,13 +1064,16 @@ void PianoRollEditor::VelocityLane::paint(juce::Graphics& g) {
             }
         }
     } else {
-        int filterType = (laneId == 2) ? 0 : 1;
-        int filterNum = (laneId == 2) ? 64 : 0;
+        int filterType = (laneId == 3) ? 1 : 0;
+        int filterNum = (laneId >= 100) ? laneId - 100 : 64;
         
         std::vector<MidiControllerEvent> evts;
         for (const auto& e : reg->controllerEvents) {
             if (e.type == filterType && (filterType != 0 || e.num == filterNum)) {
                 evts.push_back(e);
+                if (e.id == mActiveControllerEventId) {
+                    evts.back().beat = mPreviewControllerBeat; evts.back().value = mPreviewControllerValue;
+                }
             }
         }
         std::sort(evts.begin(), evts.end(), [](const MidiControllerEvent& a, const MidiControllerEvent& b) {
@@ -1100,7 +1137,7 @@ void PianoRollEditor::VelocityLane::mouseDown(const juce::MouseEvent& event) {
             float dist = std::abs(clickX - x);
             if (dist < closestDist) {
                 mActiveVelocityNoteId = note.id;
-                mOriginalVelocity = note.velocity;
+                mPreviewVelocity = note.velocity;
                 closestDist = dist;
             }
         }
@@ -1124,8 +1161,8 @@ void PianoRollEditor::VelocityLane::mouseDown(const juce::MouseEvent& event) {
             mParent.startLyricEditing(clickedNoteId, clickedBox);
         }
     } else {
-        int filterType = (laneId == 2) ? 0 : 1;
-        int filterNum = (laneId == 2) ? 64 : 0;
+        int filterType = (laneId == 3) ? 1 : 0;
+        int filterNum = (laneId >= 100) ? laneId - 100 : 64;
         
         float clickX = static_cast<float>(event.x);
         float clickY = static_cast<float>(event.y);
@@ -1147,8 +1184,8 @@ void PianoRollEditor::VelocityLane::mouseDown(const juce::MouseEvent& event) {
                 float dist = std::sqrt((clickX - x) * (clickX - x) + (clickY - y) * (clickY - y));
                 if (dist < closestDist) {
                     clickedEvtId = e.id;
-                    mOriginalControllerValue = e.value;
-                    mOriginalControllerBeat = e.beat;
+                    mPreviewControllerValue = e.value;
+                    mPreviewControllerBeat = e.beat;
                     closestDist = dist;
                 }
             }
@@ -1180,8 +1217,8 @@ void PianoRollEditor::VelocityLane::mouseDown(const juce::MouseEvent& event) {
             std::string createdId;
             mParent.mUndoStack.executeCommand(std::make_unique<AddMidiControllerEventCommand>(mParent.mRegionId, evt), mParent.mProject, &createdId);
             mActiveControllerEventId = createdId;
-            mOriginalControllerValue = val;
-            mOriginalControllerBeat = snapB;
+            mPreviewControllerValue = val;
+            mPreviewControllerBeat = snapB;
             repaint();
         }
     }
@@ -1200,12 +1237,12 @@ void PianoRollEditor::VelocityLane::mouseDrag(const juce::MouseEvent& event) {
         if (noteIt != reg->midiNotes.end()) {
             float y = static_cast<float>(event.y);
             float v = 1.0f - (y / static_cast<float>(getHeight()));
-            noteIt->velocity = std::clamp(v, 0.0f, 1.0f);
+            mPreviewVelocity = std::clamp(v, 0.0f, 1.0f);
             repaint();
         }
     } else {
         if (mActiveControllerEventId.empty()) return;
-        int filterType = (laneId == 2) ? 0 : 1;
+        int filterType = (laneId == 3) ? 1 : 0;
         
         auto it = std::find_if(reg->controllerEvents.begin(), reg->controllerEvents.end(),
                                [&](const MidiControllerEvent& e) { return e.id == mActiveControllerEventId; });
@@ -1224,8 +1261,8 @@ void PianoRollEditor::VelocityLane::mouseDrag(const juce::MouseEvent& event) {
                 val = std::clamp((0.5f - (clickY / static_cast<float>(getHeight()))) * 2.0f, -1.0f, 1.0f);
             }
             
-            it->beat = snapB;
-            it->value = val;
+            mPreviewControllerBeat = snapB;
+            mPreviewControllerValue = val;
             repaint();
         }
     }
@@ -1242,8 +1279,8 @@ void PianoRollEditor::VelocityLane::mouseUp(const juce::MouseEvent& event) {
         auto noteIt = std::find_if(reg->midiNotes.begin(), reg->midiNotes.end(),
                                    [&](const MidiNote& n) { return n.id == mActiveVelocityNoteId; });
         if (noteIt != reg->midiNotes.end()) {
-            float draggedVelocity = noteIt->velocity;
-            noteIt->velocity = mOriginalVelocity;
+            float draggedVelocity = mPreviewVelocity;
+
             
             mParent.mUndoStack.executeCommand(std::make_unique<UpdateMidiNoteCommand>(
                 mActiveVelocityNoteId, noteIt->pitch, noteIt->startBeat, noteIt->lengthBeats, draggedVelocity, noteIt->pitchOffsetCents
@@ -1255,11 +1292,11 @@ void PianoRollEditor::VelocityLane::mouseUp(const juce::MouseEvent& event) {
         auto it = std::find_if(reg->controllerEvents.begin(), reg->controllerEvents.end(),
                                [&](const MidiControllerEvent& e) { return e.id == mActiveControllerEventId; });
         if (it != reg->controllerEvents.end()) {
-            double draggedBeat = it->beat;
-            float draggedValue = it->value;
+            double draggedBeat = mPreviewControllerBeat;
+            float draggedValue = mPreviewControllerValue;
             
-            it->beat = mOriginalControllerBeat;
-            it->value = mOriginalControllerValue;
+
+
             
             mParent.mUndoStack.executeCommand(std::make_unique<UpdateMidiControllerEventCommand>(
                 mParent.mRegionId, mActiveControllerEventId, draggedBeat, it->type, it->num, draggedValue
@@ -1273,6 +1310,88 @@ void PianoRollEditor::VelocityLane::mouseUp(const juce::MouseEvent& event) {
 double PianoRollEditor::snapBeat(double beat) const {
     if (mSnapFunction) return mSnapFunction(beat);
     return std::round(beat * 4.0) / 4.0;
+}
+
+/** Read-only copy; Cut and Paste each make one shared undoable mutation. */
+bool PianoRollEditor::handleNoteClipboard(const juce::KeyPress& key) {
+    if (!key.getModifiers().isCtrlDown()) return false;
+    const int raw = key.getKeyCode();
+    const int code = raw >= 'a' && raw <= 'z' ? raw - 'a' + 'A' : raw;
+    auto* region = getActiveRegion(mProject, mTrackId, mRegionId);
+    if (!region) return false;
+    if (code == 'C' || code == 'X') {
+        std::vector<MidiNote> copied;
+        for (const auto& note : region->midiNotes)
+            if (std::find(mSelectedNoteIds.begin(), mSelectedNoteIds.end(), note.id) != mSelectedNoteIds.end()) copied.push_back(note);
+        ClipboardManager::getInstance().copyNotes(copied);
+        if (code == 'X' && !copied.empty()) {
+            if (mUndoStack.executeCommand(std::make_unique<DeleteMidiNotesCommand>(mRegionId, mSelectedNoteIds), mProject))
+                mSelectedNoteIds.clear();
+            mCanvas.repaint(); mVelocityLane.repaint();
+        }
+    } else if (code == 'V') pasteSelectedNotes();
+    else if (code == 'A') {
+        mSelectedNoteIds.clear(); for (const auto& n : region->midiNotes) mSelectedNoteIds.push_back(n.id);
+        mCanvas.repaint();
+    } else if (code == 'Z') { mUndoStack.undo(mProject); mCanvas.repaint(); mVelocityLane.repaint(); }
+    else if (code == 'Y') { mUndoStack.redo(mProject); mCanvas.repaint(); mVelocityLane.repaint(); }
+    else return false;
+    return true;
+}
+
+/** Paste at the region-local playhead, assigning new monotonic note IDs. */
+void PianoRollEditor::pasteSelectedNotes() {
+    auto copied = ClipboardManager::getInstance().getNoteClipboard();
+    auto* region = getActiveRegion(mProject, mTrackId, mRegionId);
+    if (copied.empty() || !region) return;
+    const double first = std::min_element(copied.begin(), copied.end(),
+        [](const auto& a, const auto& b) { return a.startBeat < b.startBeat; })->startBeat;
+    const double target = std::max(0.0, mEngine.getPlayheadBeats() - region->startBeat);
+    const size_t previousCount = region->midiNotes.size();
+    for (auto& note : copied) { note.id.clear(); note.startBeat += target - first; }
+    if (!mUndoStack.executeCommand(std::make_unique<BatchAddMidiNotesCommand>(mRegionId, copied), mProject)) return;
+    region = getActiveRegion(mProject, mTrackId, mRegionId);
+    mSelectedNoteIds.clear();
+    for (size_t i = previousCount; i < region->midiNotes.size(); ++i) mSelectedNoteIds.push_back(region->midiNotes[i].id);
+    mCanvas.repaint(); mVelocityLane.repaint(); auditionSelection();
+}
+
+/** One arrow press updates the selected notes together, preserving their lengths. */
+void PianoRollEditor::nudgeSelectedNotes(double beats, int semitones) {
+    auto* region = getActiveRegion(mProject, mTrackId, mRegionId);
+    if (!region || mSelectedNoteIds.empty() || !noteSelectionRefusal(*region, mSelectedNoteIds).empty()) return;
+    double earliest = region->lengthBeats;
+    for (const auto& n : region->midiNotes) if (noteIsInEdit(mSelectedNoteIds, n.id)) earliest = std::min(earliest, n.startBeat);
+    beats = std::max(beats, -earliest);
+    std::vector<BatchUpdateMidiNotesCommand::NoteUpdate> updates;
+    for (const auto& n : region->midiNotes) if (noteIsInEdit(mSelectedNoteIds, n.id))
+        updates.push_back({n.id, std::clamp(n.pitch + semitones, 0, 127), n.startBeat + beats,
+            n.lengthBeats, n.velocity, n.pitchOffsetCents});
+    mUndoStack.executeCommand(std::make_unique<BatchUpdateMidiNotesCommand>(updates), mProject);
+    mCanvas.repaint(); mVelocityLane.repaint(); auditionSelection();
+}
+
+/** Cancels only this editor's pending job and its own sounding preview. */
+void PianoRollEditor::stopNoteAudition() {
+    *mAuditionAlive = false;
+    if (!mAuditionJob.empty()) JobQueue::getSharedJobQueue().cancelJob(mAuditionJob);
+    mAuditionJob.clear();
+    if (mEngine.previews().state().label == mAuditionLabel) mEngine.previews().stopAll();
+}
+
+/** Audition is explicit, off by default, and never records the played preview. */
+void PianoRollEditor::auditionSelection() {
+    if (!mAuditionOnEdit.getToggleState() || mSelectedNoteIds.empty()) return;
+    const auto found = findNote(mProject, mSelectedNoteIds.front());
+    auto* track = findTrack(mProject, mTrackId);
+    if (!found.note || !track) return;
+    stopNoteAudition(); mAuditionAlive = std::make_shared<bool>(true);
+    mAuditionJob = auditionEditedNote(mProject, *track, *found.note, mEngine.previews(), mAuditionAlive, mAuditionLabel);
+}
+
+/** Hiding the editor is a close for audition ownership, even if it remains allocated. */
+void PianoRollEditor::visibilityChanged() {
+    if (!isVisible()) { stopNoteAudition(); mDrag = {}; mIsSelectingBox = false; mVelocityLane.cancelGesture(); }
 }
 
 void PianoRollEditor::updatePlayheadPosition() {

@@ -1,0 +1,11 @@
+{
+  "id": "ostinati_handoff",
+  "name": "Ostinati Handoff Directory",
+  "type": "ostinati",
+  "default_folder": "ostinati_export",
+  "format": "wav",
+  "bit_depth": 24,
+  "bitrate_kbps": 320,
+  "target_loudness_lufs": -16.0,
+  "description": "High-quality master, stems, and song card handoff folder for Ostinati."
+}

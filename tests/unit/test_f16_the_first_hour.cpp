@@ -1,26 +1,30 @@
 #include <catch2/catch_test_macros.hpp>
 #include <state/StateModels.h>
 #include <state/CommandVocabulary.h>
+#include <state/LoopFolderRegistry.h>
 #include <state/UndoStack.h>
 #include <ui/LoopBrowserPanel.h>
 #include <engine/AudioEngine.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include "TestFixtures.h"
+
 using namespace MusiqueBox;
 
 TEST_CASE("F16 Sitting 1: Loop Browser Sidecar Filtering Proof", "[f16][first_hour]") {
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
 
-    juce::File exeDir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
-    juce::File loopsFolder = exeDir.getChildFile("assets/loops");
-    if (!loopsFolder.isDirectory()) {
-        loopsFolder = juce::File::getCurrentWorkingDirectory().getChildFile("assets/loops");
-    }
+    const juce::File loopsFolder = LoopFolderRegistry::starterFolder();
     REQUIRE(loopsFolder.isDirectory());
 
     LoopBrowserPanel panel(project, engine);
     panel.setSize(300, 500);
+    // R27 s2b: setLoopsFolder writes the user's real saved loops folder into
+    // app data. Without this guard the suite leaves Sowily's Loops column
+    // pointing at a temp directory that no longer exists.
+    TestFixtures::ScopedSavedLoopsFolder restoreLoopsFolder;
     panel.setLoopsFolder(loopsFolder);
 
     // Filter to Key=Am and Tag=drums
@@ -49,19 +53,22 @@ TEST_CASE("F16 Sitting 1: Loop Browser Sidecar Filtering Proof", "[f16][first_ho
     REQUIRE(drumsId != -1);
     tagCombo.setSelectedId(drumsId, juce::sendNotificationSync);
 
-    // Assert that every returned file's sidecar metadata specifies key=Am and tags contains "drums"
+    // Keyless percussion is intentionally offered under every key filter. Pitched
+    // results must match Am, and every result must still carry the drums tag.
     const auto& filteredFiles = panel.getFilteredFiles();
     REQUIRE(filteredFiles.size() > 0);
     for (const auto& file : filteredFiles) {
         auto meta = panel.getMetadataForFile(file);
-        REQUIRE(meta.key == "Am");
+        REQUIRE((meta.key.empty() || meta.key == "null" || meta.key == "Am"));
         REQUIRE(std::find(meta.tags.begin(), meta.tags.end(), "drums") != meta.tags.end());
     }
 }
 
 TEST_CASE("F16 Sitting 1: Punch In/Out Window Precision Proof", "[f16][first_hour]") {
     ProjectState project;
-    AudioEngine engine;
+    project.midiOverdub = false; // This exercise replaces the punch interval.
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     UndoStack undoStack(10);
 
     Track track;
@@ -87,9 +94,9 @@ TEST_CASE("F16 Sitting 1: Punch In/Out Window Precision Proof", "[f16][first_hou
     project.tracks.push_back(track);
 
     // Enable punch mode for beats [2.0, 4.0]
-    SetPunchBoundsCommand punchBoundsCmd(2.0, 4.0);
+    SetPunchBoundsCommand punchBoundsCmd(engine, 2.0, 4.0);
     REQUIRE(punchBoundsCmd.execute(project));
-    TogglePunchCommand punchToggleCmd(true);
+    TogglePunchCommand punchToggleCmd(engine, true);
     REQUIRE(punchToggleCmd.execute(project));
     REQUIRE(project.punchEnabled);
     REQUIRE(project.punchInBeat == 2.0);
@@ -107,6 +114,7 @@ TEST_CASE("F16 Sitting 1: Punch In/Out Window Precision Proof", "[f16][first_hou
     // Verify: only notes recorded between punch in (2.0) and punch out (4.0) were committed
     // Notes outside [2.0, 4.0] (beats 0, 1, 4, 5, 6, 7) must remain bit-identical to original
     const auto& currentNotes = project.tracks[0].regions[0].midiNotes;
+    REQUIRE(currentNotes.size() == 8);
     for (const auto& note : currentNotes) {
         if (note.startBeat < 2.0 || note.startBeat >= 4.0) {
             // Must be one of the original notes
@@ -163,7 +171,7 @@ TEST_CASE("F16 Sitting 2: Crossfades, Join, Clipboard & Track Reorder Proofs", "
     // 4. Reorder tracks test
     REQUIRE(project.tracks[0].id == "t1");
     REQUIRE(project.tracks[1].id == "t2");
-    ReorderTrackCommand reorderCmd(0, 1);
+    ReorderTrackCommand reorderCmd(project.tracks[0].id, 1);
     REQUIRE(reorderCmd.execute(project));
     REQUIRE(project.tracks[0].id == "t2");
     REQUIRE(project.tracks[1].id == "t1");
@@ -171,7 +179,8 @@ TEST_CASE("F16 Sitting 2: Crossfades, Join, Clipboard & Track Reorder Proofs", "
 
 TEST_CASE("F16 Sitting 2: Sowily's Whole-Product First Hour Proof", "[f16][first_hour]") {
     ProjectState project;
-    AudioEngine engine;
+    auto engineOwner = TestFixtures::makeEngine();
+    AudioEngine& engine = *engineOwner;
     UndoStack undoStack(10);
 
     // Step 1: Initialize template (Songwriter: Vocal, Acoustic Guitar, Drums, Reverb Bus)
@@ -199,9 +208,9 @@ TEST_CASE("F16 Sitting 2: Sowily's Whole-Product First Hour Proof", "[f16][first
     project.tracks[0].regions.push_back(vocalRegion);
 
     // Step 4: Punch in 2-beat fix [4.0, 6.0]
-    SetPunchBoundsCommand punchBoundsCmd(4.0, 6.0);
+    SetPunchBoundsCommand punchBoundsCmd(engine, 4.0, 6.0);
     REQUIRE(punchBoundsCmd.execute(project));
-    TogglePunchCommand punchToggleCmd(true);
+    TogglePunchCommand punchToggleCmd(engine, true);
     REQUIRE(punchToggleCmd.execute(project));
 
     // Step 5: Comp candidate take
@@ -215,10 +224,10 @@ TEST_CASE("F16 Sitting 2: Sowily's Whole-Product First Hour Proof", "[f16][first
     REQUIRE(project.tracks[0].regions[0].fadeInBeats == 0.25);
 
     // Step 7: Add reverb bus send
-    AddAuxSendCommand sendCmd("t_vocal", "t_reverb", -6.0f);
+    SetAuxSendCommand sendCmd(engine, "t_vocal", "t_reverb", -6.0f);
     REQUIRE(sendCmd.execute(project));
-    REQUIRE(project.tracks[0].auxSends.size() == 1);
-    REQUIRE(project.tracks[0].auxSends[0].targetTrackId == "t_reverb");
+    REQUIRE(project.tracks[0].sends.size() == 1);
+    REQUIRE(project.tracks[0].sends[0].targetTrackId == "t_reverb");
 
     // Step 8: Microtonal hook - pull hook note third down 30 cents (-30¢)
     MidiNote hookNote{"n_hook", 64, 4.0, 1.0, 0.8f, -30.0};

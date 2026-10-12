@@ -1,0 +1,1 @@
+{"name":"Modulation Delay — Wide Chorus","preset_kind":"insert","inserts":[{"type":"ModulationDelay","parameters":{"delay_ms":28.0,"rate":0.8,"depth":4.0,"feedback":0.2,"mix":0.4}}]}

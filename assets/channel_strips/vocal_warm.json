@@ -1,0 +1,28 @@
+{
+  "name": "Vocal — warm",
+  "faderDb": 0.0,
+  "pan": 0.0,
+  "inserts": [
+    {
+      "type": "EQ",
+      "eqHighGain": -1.5,
+      "eqLowGain": 2.0,
+      "isBypassed": false
+    },
+    {
+      "type": "Compressor",
+      "compThresholdDb": -15.0,
+      "compRatio": 2.5,
+      "compAttackMs": 15.0,
+      "compReleaseMs": 150.0,
+      "isBypassed": false
+    },
+    {
+      "type": "Reverb",
+      "reverbRoomSize": 0.6,
+      "reverbDamping": 0.7,
+      "reverbMix": 0.2,
+      "isBypassed": false
+    }
+  ]
+}
