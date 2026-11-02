@@ -1,0 +1,9 @@
+{
+  "name": "Wide Ensemble",
+  "effect_type": "Chorus",
+  "parameters": {
+    "rate": 1.65,
+    "depth": 0.55,
+    "mix": 0.52
+  }
+}

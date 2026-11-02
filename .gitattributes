@@ -11,3 +11,11 @@
 # Style packs pin a SHA-256 of every file byte (F55): never rewrite their line endings
 assets/packs/** -text
 tests/fixtures/f56-independent-pack/** -text
+tests/fixtures/f75-blind-pack/** -text
+docs/superpowers/milestones/f76-evidence/fresh-authors/pack-author/held-pads/** -text
+
+# F77 qualification binds exact artifact bytes, including original log line endings.
+docs/superpowers/milestones/f77-evidence/** -text
+
+# F78 keeps exact qualification logs and mutation/restoration evidence.
+docs/milestones/f78-evidence/** -text

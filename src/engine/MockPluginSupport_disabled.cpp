@@ -50,4 +50,7 @@ void setMockPluginLatency(std::string_view name, int latencySamples) {
     juce::ignoreUnused(name, latencySamples);
 }
 
+int lastDestroyedOnMessageThread() { return -1; }
+void resetLastDestroyed() {}
+
 } // namespace MusiqueBox::MockPlugins

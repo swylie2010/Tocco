@@ -160,9 +160,11 @@ TEST_CASE("Master Section - Attenuation, Mute, Dim, Output Routing, and Metering
         engine.setMasterDimmed(true);
         REQUIRE(engine.isMasterDimmed());
         engine.processBlock(inputBuffer, outputBuffer, midiBuffer);
-        float peak = engine.getMasterOutputPeak();
-        float peakDb = juce::Decibels::gainToDecibels(peak);
+        // F68: Dim turns down the SPEAKERS, so it is read from the output. The master
+        // meter reads the mix an export would contain, so it does not move with Dim.
+        float peakDb = juce::Decibels::gainToDecibels(outputBuffer.getMagnitude(0, 0, outputBuffer.getNumSamples()));
         REQUIRE_THAT(peakDb, Catch::Matchers::WithinAbs(-26.02, 0.1));
+        REQUIRE_THAT(juce::Decibels::gainToDecibels(engine.getMasterOutputPeak()), Catch::Matchers::WithinAbs(-6.02, 0.1));
         engine.setMasterDimmed(false);
         REQUIRE_FALSE(engine.isMasterDimmed());
     }

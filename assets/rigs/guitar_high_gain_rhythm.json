@@ -1,0 +1,51 @@
+{
+  "schema": "tocco.rig/1",
+  "name": "Tight High-Gain Rhythm",
+  "family": "guitar",
+  "path": "guitar_high_gain",
+  "description": "Heavy, tight rhythm with scooped mids; the gate keeps the stops silent.",
+  "stages": [
+    {
+      "stage": "gate",
+      "type": "Gate",
+      "parameters": {
+        "threshold": -50.0,
+        "attack": 0.5,
+        "hold": 20.0,
+        "release": 60.0,
+        "range": -60.0
+      },
+      "enabled": true
+    },
+    {
+      "stage": "amp",
+      "type": "AmpSim",
+      "parameters": {
+        "amp_model": 3.0,
+        "input_gain": 0.0,
+        "gain": 6.0,
+        "bass": 2.0,
+        "mid": -3.0,
+        "treble": 0.0,
+        "presence": 1.0,
+        "master": 1.103,
+        "cab_model": 3.0,
+        "mic_position": 0.1,
+        "cab_sim": 1.0
+      },
+      "enabled": true
+    },
+    {
+      "stage": "reverb",
+      "type": "Reverb",
+      "parameters": {
+        "room_size": 0.3,
+        "damping": 0.5,
+        "wet_level": 0.048,
+        "dry_level": 0.5,
+        "width": 1.0
+      },
+      "enabled": true
+    }
+  ]
+}

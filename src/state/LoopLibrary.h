@@ -84,6 +84,8 @@ struct LoopAsset {
     std::string role;           ///< "Bass", "Drums", ... The musical job it does.
     std::string genre;
     double bpm{0.0};            ///< 0 means the pack does not claim a tempo.
+    bool freeTime{false};       ///< Explicitly unmetered; never infer tempo from a name.
+    bool fixedPitch{false};     ///< No key matching (percussion/intentional absolute pitch).
     std::string key;            ///< "" means unknown or unpitched. Never guessed.
     std::string mode;
     double durationBeats{0.0};
@@ -97,6 +99,7 @@ struct LoopAsset {
     ProvenanceCategory provenance{ProvenanceCategory::Unknown};
     std::string provenanceSource;   ///< The human sentence from PROVENANCE.json.
     std::string licence;
+    std::string author;
     bool available{false};      ///< The file is on disk NOW. An optional pack that
                                 ///< was never installed is listed and marked, not hidden.
     std::vector<std::string> tags;
@@ -185,7 +188,8 @@ public:
         std::unordered_set<std::string> present;
         for (const auto& file : files) present.insert(filenameKey(file.getFileName()));
         lib = scan(folder, includeProvenance, &present);
-        lib.appendLooseFiles(files);
+        if (folder.getChildFile("loops_index.json").existsAsFile() && !lib.mProblem.empty()) return lib;
+        if (!lib.appendLooseFiles(files)) return lib;
         if (!folder.getChildFile("loops_index.json").existsAsFile())
             lib.mProblem = lib.entries().empty() ? "No supported loop files in this folder." : "";
         return lib;
@@ -253,21 +257,47 @@ private:
        #endif
     }
 
+    /** A local index may name nested files, but never an absolute path or a
+        parent traversal. Keep Windows separators valid on every platform. */
+    static bool safeIndexedPath(const std::string& filename) {
+        if (filename.empty() || filename.find(':') != std::string::npos
+            || filename.find('\0') != std::string::npos) return false;
+        size_t start = 0;
+        while (start < filename.size()) {
+            const auto end = filename.find_first_of("/\\", start);
+            const auto part = filename.substr(start, end == std::string::npos ? end : end - start);
+            if (part.empty() || part == "." || part == "..") return false;
+            if (end == std::string::npos) return true;
+            start = end + 1;
+        }
+        return false;
+    }
+
     /** Merge loose audio/MIDI without repeated linear searches or guessed tags. */
-    void appendLooseFiles(const juce::Array<juce::File>& files) {
+    bool appendLooseFiles(const juce::Array<juce::File>& files) {
         std::unordered_set<std::string> known;
-        for (const auto& entry : mEntries) known.insert(filenameKey(juce::String(entry.filename)));
+        std::unordered_set<std::string> identities;
+        for (const auto& entry : mEntries) {
+            known.insert(filenameKey(juce::String(entry.filename)));
+            identities.insert(entry.assetId);
+        }
         for (const auto& file : files) {
             if (!file.hasFileExtension("wav;aif;aiff;mp3;flac;mid;midi")) continue;
             if (!known.insert(filenameKey(file.getFileName())).second) continue;
             LoopAsset asset;
             asset.filename = file.getFileName().toStdString();
             asset.assetId = makeLoopAssetId(asset.filename);
+            if (!identities.insert(asset.assetId).second) {
+                mProblem = "Duplicate loop asset ID in folder: " + asset.assetId;
+                mEntries.clear();
+                return false;
+            }
             asset.name = file.getFileNameWithoutExtension().toStdString();
             asset.absolutePath = file.getFullPathName().toStdString();
             asset.available = true;
             mEntries.push_back(std::move(asset));
         }
+        return true;
     }
 
     /** One folder's contribution to an aggregate, tagged with where it came
@@ -310,7 +340,19 @@ private:
     static bool findLocalFiles(const juce::File& folder, juce::Array<juce::File>& files,
                                std::string& problem) {
         try {
-            folder.findChildFiles(files, juce::File::findFiles, false, "*");
+            // Bound metadata discovery separately from cancellable background
+            // audio validation. An individual OS filesystem call cannot be
+            // interrupted here; the deadline is checked between directory entries.
+            const auto deadline = juce::Time::getMillisecondCounterHiRes() + 100;
+            for (const auto& entry : juce::RangedDirectoryIterator(folder, false, "*", juce::File::findFiles)) {
+                if (files.size() >= 4096 || juce::Time::getMillisecondCounterHiRes() > deadline) {
+                    files.clear();
+                    problem = "Loop folder discovery exceeded 4096 files or 100 ms; use a smaller local folder: "
+                        + folder.getFullPathName().toStdString();
+                    return false;
+                }
+                files.add(entry.getFile());
+            }
             return true;
         } catch (...) {
             problem = "Could not enumerate loop folder: " + folder.getFullPathName().toStdString();
@@ -392,7 +434,7 @@ inline LoopLibrary LoopLibrary::scan(const juce::File& loopsFolder, bool include
     lib.mFolder = loopsFolder;
 
     if (!loopsFolder.isDirectory()) {
-        lib.mProblem = "Loop folder does not exist: " + loopsFolder.getFullPathName().toStdString();
+        lib.mProblem = "Missing folder: " + loopsFolder.getFullPathName().toStdString() + " (does not exist).";
         return lib;
     }
 
@@ -403,6 +445,9 @@ inline LoopLibrary LoopLibrary::scan(const juce::File& loopsFolder, bool include
     }
 
     juce::var parsed;
+    if (indexFile.getSize() > 4 * 1024 * 1024) {
+        lib.mProblem = "Loop index exceeds 4 MiB: " + indexFile.getFullPathName().toStdString(); return lib;
+    }
     try {
         parsed = juce::JSON::parse(indexFile);
     } catch (...) {
@@ -423,11 +468,17 @@ inline LoopLibrary LoopLibrary::scan(const juce::File& loopsFolder, bool include
         lib.mProblem = "loops_index.json has no \"loops\" array.";
         return lib;
     }
+    if (arr->size() > 2048) { lib.mProblem = "Loop index exceeds 2048 entries."; return lib; }
+    std::unordered_set<std::string> identities;
 
     for (int i = 0; i < arr->size(); ++i) {
         const juce::var& item = arr->getReference(i);
         const std::string filename = detail::varString(item, "filename");
         if (filename.empty()) continue;   // an entry with no file names nothing
+        if (!safeIndexedPath(filename)
+            || !identities.insert(makeLoopAssetId(filename)).second) {
+            lib.mEntries.clear(); lib.mProblem = "Unsafe or duplicate loop identity: " + filename; return lib;
+        }
 
         LoopAsset a;
         a.assetId = makeLoopAssetId(filename);
@@ -435,9 +486,13 @@ inline LoopLibrary LoopLibrary::scan(const juce::File& loopsFolder, bool include
         a.name = detail::varString(item, "name");
         if (a.name.empty()) a.name = filename;
         a.role = detail::varString(item, "instrument");
+        a.author = detail::varString(item, "author");
+        a.licence = detail::varString(item, "license");
         a.declaredSourceCategory = detail::declaredSourceCategory(item);
         a.genre = detail::varString(item, "genre");
         a.bpm = detail::varDouble(item, "bpm");
+        a.freeTime = detail::varBool(item, "free_time");
+        a.fixedPitch = detail::varBool(item, "fixed_pitch");
         a.key = detail::varString(item, "key");
         if (a.key == "null") a.key.clear();   // the pack writes the word for "unpitched"
         a.mode = detail::varString(item, "mode");
@@ -454,7 +509,7 @@ inline LoopLibrary LoopLibrary::scan(const juce::File& loopsFolder, bool include
                     for (int t = 0; t < tagArr->size(); ++t)
                         a.tags.push_back(tagArr->getReference(t).toString().toStdString());
 
-        const juce::File onDisk = loopsFolder.getChildFile(juce::String(filename));
+        const juce::File onDisk = loopsFolder.getChildFile(juce::String(filename).replaceCharacter('\\', '/'));
         // Reuse known direct children; only probe entries absent from the scan
         // (including nested paths and filesystem aliases) rather than every file.
         const bool listed = knownFiles != nullptr && onDisk.getParentDirectory() == loopsFolder

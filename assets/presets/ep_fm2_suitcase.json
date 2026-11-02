@@ -1,0 +1,109 @@
+{
+    "name": "Tremolo Electric Piano",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Electric Piano",
+    "family": "electric_piano",
+    "tags": [
+        "electric",
+        "keys",
+        "tremolo",
+        "soul"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/electric_piano/FM-Piano2 20161112.sfz",
+    "inserts": [
+        {
+            "type": "Pedalboard",
+            "parameters": {
+                "tremolo_enable": 1.0,
+                "tremolo_rate": 4.5,
+                "tremolo_depth": 0.5
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 150.0,
+                "peak_q": 0.7,
+                "peak_gain": 2.0
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 4500.0,
+                "peak_q": 0.5,
+                "peak_gain": -2.0
+            }
+        }
+    ],
+    "insertion_trim_db": 2.0,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "tremolo",
+            "label": "Tremolo",
+            "purpose": "The suitcase's tremolo off or on",
+            "kind": "toggle",
+            "smoothing_ms": 0,
+            "targets": [
+                {
+                    "min": 0,
+                    "max": 1,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "tremolo_enable"
+                }
+            ],
+            "default": 1.0
+        },
+        {
+            "id": "wobble",
+            "label": "Wobble",
+            "purpose": "Tremolo speed and how deep it pulses",
+            "kind": "pad",
+            "x_label": "Speed",
+            "y_label": "Depth",
+            "smoothing_ms": 60,
+            "targets": [
+                {
+                    "min": 1.5,
+                    "max": 7.5,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "tremolo_rate"
+                },
+                {
+                    "min": 0.25,
+                    "max": 0.9,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "tremolo_depth",
+                    "axis": "y"
+                }
+            ],
+            "default": [
+                0.5,
+                0.384615
+            ]
+        },
+        {
+            "id": "tone",
+            "label": "Tone",
+            "purpose": "Mellow, or bright and bell-like",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": -8,
+                    "max": 4,
+                    "curve": "linear",
+                    "insert": 3,
+                    "param": "peak_gain"
+                }
+            ],
+            "default": 0.5
+        }
+    ]
+}

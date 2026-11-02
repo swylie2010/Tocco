@@ -1,0 +1,11 @@
+{
+  "name": "Dotted Eighth Pulse",
+  "effect_type": "Delay",
+  "parameters": {
+    "delay_ms": 375.0,
+    "feedback": 0.42,
+    "mix": 0.34,
+    "sync": 1.0,
+    "sync_beats": 0.75
+  }
+}

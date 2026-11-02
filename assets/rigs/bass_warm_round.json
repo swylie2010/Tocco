@@ -1,0 +1,39 @@
+{
+  "schema": "tocco.rig/1",
+  "name": "Warm Round Bass",
+  "family": "bass",
+  "path": "bass_warm",
+  "description": "Round and warm with the top rolled off, a little tube grit when you play hard.",
+  "stages": [
+    {
+      "stage": "comp",
+      "type": "Compressor",
+      "parameters": {
+        "threshold": -20.0,
+        "ratio": 3.0,
+        "attack": 20.0,
+        "release": 150.0,
+        "makeup_gain": 2.0
+      },
+      "enabled": true
+    },
+    {
+      "stage": "amp",
+      "type": "AmpSim",
+      "parameters": {
+        "amp_model": 5.0,
+        "input_gain": 0.0,
+        "gain": 5.0,
+        "bass": 3.0,
+        "mid": -1.0,
+        "treble": 0.0,
+        "presence": 0.0,
+        "master": 0.962,
+        "cab_model": 4.0,
+        "mic_position": 0.2,
+        "cab_sim": 1.0
+      },
+      "enabled": true
+    }
+  ]
+}

@@ -23,7 +23,7 @@ TEST_CASE("F36 Sitting 3 - Out-of-Process Scan Isolation, Crash Quarantine & Pla
         tempXml.deleteFile();
 
         int res = MusiqueBox::AudioEngine::performSinglePluginScan(crashPluginPath, tempXml.getFullPathName());
-        REQUIRE(res == 1); // Non-zero exit code (1) on failed scan
+        REQUIRE(res == 11); // F71: missing input has a distinct scanner failure code.
 
         // Directly test quarantine handling for crashing plugin scan
         engine.quarantinePlugin(crashPluginPath);

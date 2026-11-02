@@ -1,0 +1,668 @@
+{
+  "schema": "tocco.f64.patch_trims/1",
+  "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]): a max-velocity mid-register four-note chord at the default track (0 dB) and master, loudness K-weighted over its loudest 400 ms. Trim = the shelf's median loudness minus the patch's, limited to +-12 dB and to whatever keeps the chord's peak at or under -3 dBFS (the Oct 3 headroom); rounded to 0.5 dB, never upward past that. Stored in the patch (insertion_trim_db), applied where the instrument meets its effects; the recordings are untouched. Computed by tools/f64_content/apply_corpus_trims.py.",
+  "target_loudness_db": -18.99,
+  "report_generated_at": "2026-10-21T11:44:05.738-04:00",
+  "patches": {
+    "accordion": {
+      "measured_loudness_db": -18.89,
+      "measured_peak_db": -7.89,
+      "measured_with_trim_db": 0.0,
+      "insertion_trim_db": 0.0
+    },
+    "acoustic_guitar": {
+      "measured_loudness_db": -19.17,
+      "measured_peak_db": -5.33,
+      "measured_with_trim_db": 0.5,
+      "insertion_trim_db": 0.5
+    },
+    "acoustic_piano": {
+      "measured_loudness_db": -19.83,
+      "measured_peak_db": -3.47,
+      "measured_with_trim_db": 0.0,
+      "insertion_trim_db": 0.0
+    },
+    "bass": {
+      "measured_loudness_db": -19.14,
+      "measured_peak_db": -7.77,
+      "measured_with_trim_db": -3.0,
+      "insertion_trim_db": -3.0
+    },
+    "bass_finger_punchy": {
+      "measured_loudness_db": -19.95,
+      "measured_peak_db": -10.13,
+      "measured_with_trim_db": 12.0,
+      "insertion_trim_db": 12.0
+    },
+    "bass_sub": {
+      "measured_loudness_db": -19.11,
+      "measured_peak_db": -10.1,
+      "measured_with_trim_db": -9.5,
+      "insertion_trim_db": -9.5
+    },
+    "bass_synth_lead_low": {
+      "measured_loudness_db": -18.98,
+      "measured_peak_db": -5.14,
+      "measured_with_trim_db": -1.0,
+      "insertion_trim_db": -1.0
+    },
+    "bass_upright": {
+      "measured_loudness_db": -21.76,
+      "measured_peak_db": -6.93,
+      "measured_with_trim_db": 12.0,
+      "insertion_trim_db": 12.0
+    },
+    "br_horn": {
+      "measured_loudness_db": -18.97,
+      "measured_peak_db": -8.97,
+      "measured_with_trim_db": 2.5,
+      "insertion_trim_db": 2.5
+    },
+    "br_horn_stac": {
+      "measured_loudness_db": -18.87,
+      "measured_peak_db": -5.2,
+      "measured_with_trim_db": 4.5,
+      "insertion_trim_db": 4.5
+    },
+    "br_trombone": {
+      "measured_loudness_db": -19.42,
+      "measured_peak_db": -7.06,
+      "measured_with_trim_db": 12.0,
+      "insertion_trim_db": 12.0
+    },
+    "br_trombone_stac": {
+      "measured_loudness_db": -25.28,
+      "measured_peak_db": -3.42,
+      "measured_with_trim_db": 8.5,
+      "insertion_trim_db": 8.5
+    },
+    "br_trumpet": {
+      "measured_loudness_db": -19.19,
+      "measured_peak_db": -6.46,
+      "measured_with_trim_db": -3.0,
+      "insertion_trim_db": -3.0
+    },
+    "br_trumpet_mute": {
+      "measured_loudness_db": -18.85,
+      "measured_peak_db": -7.02,
+      "measured_with_trim_db": 3.5,
+      "insertion_trim_db": 3.5
+    },
+    "br_trumpet_stac": {
+      "measured_loudness_db": -19.22,
+      "measured_peak_db": -4.34,
+      "measured_with_trim_db": 9.0,
+      "insertion_trim_db": 9.0
+    },
+    "br_tuba": {
+      "measured_loudness_db": -20.05,
+      "measured_peak_db": -3.14,
+      "measured_with_trim_db": 7.5,
+      "insertion_trim_db": 7.5
+    },
+    "brass": {
+      "measured_loudness_db": -18.75,
+      "measured_peak_db": -5.87,
+      "measured_with_trim_db": -3.5,
+      "insertion_trim_db": -3.5
+    },
+    "bright_pad": {
+      "measured_loudness_db": -18.84,
+      "measured_peak_db": -7.9,
+      "measured_with_trim_db": -10.5,
+      "insertion_trim_db": -10.5
+    },
+    "chiptune_perc": {
+      "measured_loudness_db": -25.02,
+      "measured_peak_db": -3.33,
+      "measured_with_trim_db": -6.0,
+      "insertion_trim_db": -6.0
+    },
+    "default_piano": {
+      "measured_loudness_db": -19.0,
+      "measured_peak_db": -7.09,
+      "measured_with_trim_db": -7.0,
+      "insertion_trim_db": -7.0
+    },
+    "drum_kit": {
+      "measured_loudness_db": -20.99,
+      "measured_peak_db": -3.29,
+      "measured_with_trim_db": 4.5,
+      "insertion_trim_db": 4.5
+    },
+    "eg_clean_chorus": {
+      "measured_loudness_db": -19.19,
+      "measured_peak_db": -8.42,
+      "measured_with_trim_db": 4.0,
+      "insertion_trim_db": 4.0
+    },
+    "eg_crunch": {
+      "measured_loudness_db": -17.48,
+      "measured_peak_db": -9.27,
+      "measured_with_trim_db": -11.5,
+      "insertion_trim_db": -12.0
+    },
+    "eg_distortion_recorded": {
+      "measured_loudness_db": -18.98,
+      "measured_peak_db": -6.08,
+      "measured_with_trim_db": -0.5,
+      "insertion_trim_db": -0.5
+    },
+    "eg_fingerpicking": {
+      "measured_loudness_db": -18.25,
+      "measured_peak_db": -8.24,
+      "measured_with_trim_db": -8.5,
+      "insertion_trim_db": -9.0
+    },
+    "eg_high_gain": {
+      "measured_loudness_db": -18.33,
+      "measured_peak_db": -12.13,
+      "measured_with_trim_db": -11.5,
+      "insertion_trim_db": -12.0
+    },
+    "eg_jazz": {
+      "measured_loudness_db": -19.17,
+      "measured_peak_db": -8.79,
+      "measured_with_trim_db": -1.5,
+      "insertion_trim_db": -1.5
+    },
+    "eg_lead": {
+      "measured_loudness_db": -17.66,
+      "measured_peak_db": -10.73,
+      "measured_with_trim_db": -9.5,
+      "insertion_trim_db": -11.0
+    },
+    "electric_bass": {
+      "measured_loudness_db": -19.17,
+      "measured_peak_db": -6.05,
+      "measured_with_trim_db": 0.0,
+      "insertion_trim_db": 0.0
+    },
+    "electric_guitar": {
+      "measured_loudness_db": -18.99,
+      "measured_peak_db": -7.49,
+      "measured_with_trim_db": -0.5,
+      "insertion_trim_db": -0.5
+    },
+    "electric_piano": {
+      "measured_loudness_db": -19.05,
+      "measured_peak_db": -4.18,
+      "measured_with_trim_db": -0.5,
+      "insertion_trim_db": -0.5
+    },
+    "ep_fm1": {
+      "measured_loudness_db": -18.78,
+      "measured_peak_db": -8.16,
+      "measured_with_trim_db": -2.0,
+      "insertion_trim_db": -2.0
+    },
+    "ep_fm1_mellow": {
+      "measured_loudness_db": -18.63,
+      "measured_peak_db": -9.82,
+      "measured_with_trim_db": -6.5,
+      "insertion_trim_db": -6.5
+    },
+    "ep_fm2_chorus": {
+      "measured_loudness_db": -18.76,
+      "measured_peak_db": -4.01,
+      "measured_with_trim_db": -2.0,
+      "insertion_trim_db": -2.0
+    },
+    "ep_fm2_drive": {
+      "measured_loudness_db": -18.57,
+      "measured_peak_db": -6.99,
+      "measured_with_trim_db": -6.5,
+      "insertion_trim_db": -6.5
+    },
+    "ep_fm2_suitcase": {
+      "measured_loudness_db": -18.64,
+      "measured_peak_db": -5.05,
+      "measured_with_trim_db": 2.0,
+      "insertion_trim_db": 2.0
+    },
+    "fast_pluck_saw": {
+      "measured_loudness_db": -22.31,
+      "measured_peak_db": -3.22,
+      "measured_with_trim_db": -2.5,
+      "insertion_trim_db": -2.5
+    },
+    "hang": {
+      "measured_loudness_db": -18.93,
+      "measured_peak_db": -6.2,
+      "measured_with_trim_db": 2.5,
+      "insertion_trim_db": 2.5
+    },
+    "harp": {
+      "measured_loudness_db": -18.78,
+      "measured_peak_db": -5.28,
+      "measured_with_trim_db": 0.5,
+      "insertion_trim_db": 0.5
+    },
+    "ld_batch2_lead": {
+      "measured_loudness_db": -19.08,
+      "measured_peak_db": -6.93,
+      "measured_with_trim_db": -3.0,
+      "insertion_trim_db": -3.0
+    },
+    "ld_chip": {
+      "measured_loudness_db": -17.82,
+      "measured_peak_db": -8.62,
+      "measured_with_trim_db": -12.0,
+      "insertion_trim_db": -12.0
+    },
+    "ld_driven": {
+      "measured_loudness_db": -14.83,
+      "measured_peak_db": -5.86,
+      "measured_with_trim_db": -12.0,
+      "insertion_trim_db": -12.0
+    },
+    "ld_pluck": {
+      "measured_loudness_db": -20.07,
+      "measured_peak_db": -3.28,
+      "measured_with_trim_db": -3.5,
+      "insertion_trim_db": -3.5
+    },
+    "ld_sine_whistle": {
+      "measured_loudness_db": -18.81,
+      "measured_peak_db": -8.54,
+      "measured_with_trim_db": -12.0,
+      "insertion_trim_db": -12.0
+    },
+    "ld_synth_lead": {
+      "measured_loudness_db": -19.17,
+      "measured_peak_db": -5.38,
+      "measured_with_trim_db": -0.5,
+      "insertion_trim_db": -0.5
+    },
+    "ld_triangle_flute": {
+      "measured_loudness_db": -19.06,
+      "measured_peak_db": -7.75,
+      "measured_with_trim_db": -5.0,
+      "insertion_trim_db": -5.0
+    },
+    "organ_accordion_musette": {
+      "measured_loudness_db": -18.81,
+      "measured_peak_db": -7.03,
+      "measured_with_trim_db": 3.0,
+      "insertion_trim_db": 3.0
+    },
+    "organ_cathedral": {
+      "measured_loudness_db": -18.94,
+      "measured_peak_db": -5.46,
+      "measured_with_trim_db": 7.5,
+      "insertion_trim_db": 7.5
+    },
+    "organ_chapel": {
+      "measured_loudness_db": -18.79,
+      "measured_peak_db": -6.0,
+      "measured_with_trim_db": 11.5,
+      "insertion_trim_db": 11.5
+    },
+    "organ_pipe_full": {
+      "measured_loudness_db": -20.34,
+      "measured_peak_db": -8.3,
+      "measured_with_trim_db": 12.0,
+      "insertion_trim_db": 12.0
+    },
+    "organ_pipe_soft": {
+      "measured_loudness_db": -22.39,
+      "measured_peak_db": -7.18,
+      "measured_with_trim_db": 12.0,
+      "insertion_trim_db": 12.0
+    },
+    "pd_batch2_pad": {
+      "measured_loudness_db": -18.9,
+      "measured_peak_db": -7.69,
+      "measured_with_trim_db": -1.0,
+      "insertion_trim_db": -1.0
+    },
+    "pd_choir": {
+      "measured_loudness_db": -18.78,
+      "measured_peak_db": -4.28,
+      "measured_with_trim_db": 0.0,
+      "insertion_trim_db": 0.0
+    },
+    "pd_choir_space": {
+      "measured_loudness_db": -19.13,
+      "measured_peak_db": -8.47,
+      "measured_with_trim_db": -4.5,
+      "insertion_trim_db": -4.5
+    },
+    "pd_dark_drone": {
+      "measured_loudness_db": -19.33,
+      "measured_peak_db": -6.53,
+      "measured_with_trim_db": -8.0,
+      "insertion_trim_db": -8.0
+    },
+    "pd_glass": {
+      "measured_loudness_db": -18.91,
+      "measured_peak_db": -7.75,
+      "measured_with_trim_db": -8.0,
+      "insertion_trim_db": -8.0
+    },
+    "pd_string_machine": {
+      "measured_loudness_db": -18.72,
+      "measured_peak_db": -7.35,
+      "measured_with_trim_db": 0.0,
+      "insertion_trim_db": 0.0
+    },
+    "piano_concert_hall": {
+      "measured_loudness_db": -19.0,
+      "measured_peak_db": -5.89,
+      "measured_with_trim_db": -2.0,
+      "insertion_trim_db": -2.0
+    },
+    "piano_felt": {
+      "measured_loudness_db": -18.62,
+      "measured_peak_db": -4.18,
+      "measured_with_trim_db": -1.5,
+      "insertion_trim_db": -1.5
+    },
+    "piano_grand": {
+      "measured_loudness_db": -18.97,
+      "measured_peak_db": -4.06,
+      "measured_with_trim_db": 2.5,
+      "insertion_trim_db": 2.5
+    },
+    "piano_grand_bright": {
+      "measured_loudness_db": -19.49,
+      "measured_peak_db": -4.72,
+      "measured_with_trim_db": 8.0,
+      "insertion_trim_db": 8.5
+    },
+    "piano_saloon": {
+      "measured_loudness_db": -19.77,
+      "measured_peak_db": -5.97,
+      "measured_with_trim_db": 0.0,
+      "insertion_trim_db": 1.0
+    },
+    "piano_upright_kw": {
+      "measured_loudness_db": -18.93,
+      "measured_peak_db": -3.49,
+      "measured_with_trim_db": 3.5,
+      "insertion_trim_db": 3.5
+    },
+    "piano_upright_kw_bright": {
+      "measured_loudness_db": -18.75,
+      "measured_peak_db": -4.09,
+      "measured_with_trim_db": 2.5,
+      "insertion_trim_db": 2.5
+    },
+    "pluck_classical_guitar_room": {
+      "measured_loudness_db": -19.63,
+      "measured_peak_db": -5.48,
+      "measured_with_trim_db": -3.0,
+      "insertion_trim_db": -2.5
+    },
+    "pluck_harp_hall": {
+      "measured_loudness_db": -18.76,
+      "measured_peak_db": -7.0,
+      "measured_with_trim_db": -3.5,
+      "insertion_trim_db": -3.5
+    },
+    "pluck_synth": {
+      "measured_loudness_db": -21.77,
+      "measured_peak_db": -3.35,
+      "measured_with_trim_db": -6.5,
+      "insertion_trim_db": -6.5
+    },
+    "pluck_ukulele": {
+      "measured_loudness_db": -20.07,
+      "measured_peak_db": -3.03,
+      "measured_with_trim_db": 5.5,
+      "insertion_trim_db": 5.5
+    },
+    "saw_bass": {
+      "measured_loudness_db": -18.69,
+      "measured_peak_db": -8.71,
+      "measured_with_trim_db": -9.5,
+      "insertion_trim_db": -9.5
+    },
+    "saw_brass": {
+      "measured_loudness_db": -18.93,
+      "measured_peak_db": -7.78,
+      "measured_with_trim_db": -5.0,
+      "insertion_trim_db": -5.0
+    },
+    "saw_lead": {
+      "measured_loudness_db": -19.44,
+      "measured_peak_db": -10.29,
+      "measured_with_trim_db": -5.5,
+      "insertion_trim_db": -5.5
+    },
+    "sine_bass": {
+      "measured_loudness_db": -19.16,
+      "measured_peak_db": -7.23,
+      "measured_with_trim_db": -5.5,
+      "insertion_trim_db": -5.5
+    },
+    "sine_lead": {
+      "measured_loudness_db": -18.89,
+      "measured_peak_db": -9.2,
+      "measured_with_trim_db": -8.5,
+      "insertion_trim_db": -8.5
+    },
+    "smooth_sine": {
+      "measured_loudness_db": -19.01,
+      "measured_peak_db": -10.55,
+      "measured_with_trim_db": -10.0,
+      "insertion_trim_db": -10.0
+    },
+    "soft_pad": {
+      "measured_loudness_db": -18.68,
+      "measured_peak_db": -8.08,
+      "measured_with_trim_db": -8.5,
+      "insertion_trim_db": -8.5
+    },
+    "square_bass": {
+      "measured_loudness_db": -18.99,
+      "measured_peak_db": -7.96,
+      "measured_with_trim_db": -9.5,
+      "insertion_trim_db": -9.5
+    },
+    "square_lead": {
+      "measured_loudness_db": -18.83,
+      "measured_peak_db": -8.1,
+      "measured_with_trim_db": -10.0,
+      "insertion_trim_db": -10.0
+    },
+    "str_cellos": {
+      "measured_loudness_db": -19.03,
+      "measured_peak_db": -4.51,
+      "measured_with_trim_db": 6.0,
+      "insertion_trim_db": 6.0
+    },
+    "str_cellos_pizz": {
+      "measured_loudness_db": -18.99,
+      "measured_peak_db": -3.15,
+      "measured_with_trim_db": 12.0,
+      "insertion_trim_db": 12.0
+    },
+    "str_cellos_trem": {
+      "measured_loudness_db": -18.82,
+      "measured_peak_db": -3.33,
+      "measured_with_trim_db": 1.5,
+      "insertion_trim_db": 1.5
+    },
+    "str_contrabass": {
+      "measured_loudness_db": -18.8,
+      "measured_peak_db": -7.15,
+      "measured_with_trim_db": 10.5,
+      "insertion_trim_db": 10.5
+    },
+    "str_solo_violin": {
+      "measured_loudness_db": -19.02,
+      "measured_peak_db": -4.19,
+      "measured_with_trim_db": 9.0,
+      "insertion_trim_db": 9.0
+    },
+    "str_solo_violin_pizz": {
+      "measured_loudness_db": -22.69,
+      "measured_peak_db": -3.39,
+      "measured_with_trim_db": 6.5,
+      "insertion_trim_db": 6.5
+    },
+    "str_violas": {
+      "measured_loudness_db": -18.8,
+      "measured_peak_db": -8.43,
+      "measured_with_trim_db": 2.0,
+      "insertion_trim_db": 2.0
+    },
+    "str_violas_pizz": {
+      "measured_loudness_db": -20.19,
+      "measured_peak_db": -3.39,
+      "measured_with_trim_db": 6.5,
+      "insertion_trim_db": 6.5
+    },
+    "str_violins": {
+      "measured_loudness_db": -19.12,
+      "measured_peak_db": -7.16,
+      "measured_with_trim_db": 10.5,
+      "insertion_trim_db": 10.5
+    },
+    "str_violins_pizz": {
+      "measured_loudness_db": -22.72,
+      "measured_peak_db": -3.19,
+      "measured_with_trim_db": 7.5,
+      "insertion_trim_db": 7.5
+    },
+    "str_violins_spic": {
+      "measured_loudness_db": -19.07,
+      "measured_peak_db": -3.1,
+      "measured_with_trim_db": 9.5,
+      "insertion_trim_db": 9.5
+    },
+    "str_violins_trem": {
+      "measured_loudness_db": -19.84,
+      "measured_peak_db": -3.14,
+      "measured_with_trim_db": 7.5,
+      "insertion_trim_db": 7.5
+    },
+    "strings": {
+      "measured_loudness_db": -19.16,
+      "measured_peak_db": -7.94,
+      "measured_with_trim_db": -0.5,
+      "insertion_trim_db": -0.5
+    },
+    "tp_glockenspiel": {
+      "measured_loudness_db": -30.1,
+      "measured_peak_db": -13.54,
+      "measured_with_trim_db": 12.0,
+      "insertion_trim_db": 12.0
+    },
+    "tp_marimba": {
+      "measured_loudness_db": -25.47,
+      "measured_peak_db": -4.86,
+      "measured_with_trim_db": 12.0,
+      "insertion_trim_db": 12.0
+    },
+    "tp_marimba_ambient": {
+      "measured_loudness_db": -24.41,
+      "measured_peak_db": -4.44,
+      "measured_with_trim_db": 12.0,
+      "insertion_trim_db": 12.0
+    },
+    "tp_timpani": {
+      "measured_loudness_db": -26.75,
+      "measured_peak_db": -3.11,
+      "measured_with_trim_db": 0.5,
+      "insertion_trim_db": 0.5
+    },
+    "tp_tubular_bells": {
+      "measured_loudness_db": -19.1,
+      "measured_peak_db": -6.79,
+      "measured_with_trim_db": -0.5,
+      "insertion_trim_db": -0.5
+    },
+    "tp_xylophone": {
+      "measured_loudness_db": -20.9,
+      "measured_peak_db": -3.05,
+      "measured_with_trim_db": 1.5,
+      "insertion_trim_db": 1.5
+    },
+    "triangle_bass": {
+      "measured_loudness_db": -19.24,
+      "measured_peak_db": -7.35,
+      "measured_with_trim_db": -5.5,
+      "insertion_trim_db": -5.5
+    },
+    "triangle_lead": {
+      "measured_loudness_db": -18.85,
+      "measured_peak_db": -8.69,
+      "measured_with_trim_db": -7.5,
+      "insertion_trim_db": -7.5
+    },
+    "wn_bassoon": {
+      "measured_loudness_db": -19.09,
+      "measured_peak_db": -8.01,
+      "measured_with_trim_db": 5.0,
+      "insertion_trim_db": 5.0
+    },
+    "wn_clarinet": {
+      "measured_loudness_db": -18.77,
+      "measured_peak_db": -8.24,
+      "measured_with_trim_db": 8.5,
+      "insertion_trim_db": 8.5
+    },
+    "wn_clarinet_stac": {
+      "measured_loudness_db": -20.69,
+      "measured_peak_db": -3.31,
+      "measured_with_trim_db": 7.5,
+      "insertion_trim_db": 7.5
+    },
+    "wn_flute": {
+      "measured_loudness_db": -18.88,
+      "measured_peak_db": -8.33,
+      "measured_with_trim_db": 5.0,
+      "insertion_trim_db": 5.0
+    },
+    "wn_flute_stac": {
+      "measured_loudness_db": -22.39,
+      "measured_peak_db": -3.13,
+      "measured_with_trim_db": 11.5,
+      "insertion_trim_db": 11.5
+    },
+    "wn_oboe": {
+      "measured_loudness_db": -19.28,
+      "measured_peak_db": -9.37,
+      "measured_with_trim_db": 12.0,
+      "insertion_trim_db": 12.0
+    },
+    "wn_ocarina": {
+      "measured_loudness_db": -18.77,
+      "measured_peak_db": -9.01,
+      "measured_with_trim_db": -4.0,
+      "insertion_trim_db": -4.0
+    },
+    "wn_piccolo": {
+      "measured_loudness_db": -19.22,
+      "measured_peak_db": -9.82,
+      "measured_with_trim_db": 0.0,
+      "insertion_trim_db": 0.0
+    },
+    "wn_recorder": {
+      "measured_loudness_db": -19.23,
+      "measured_peak_db": -9.67,
+      "measured_with_trim_db": -6.5,
+      "insertion_trim_db": -6.5
+    },
+    "wn_recorder_breathy": {
+      "measured_loudness_db": -18.98,
+      "measured_peak_db": -10.75,
+      "measured_with_trim_db": -6.5,
+      "insertion_trim_db": -6.5
+    },
+    "wn_recorder_soft": {
+      "measured_loudness_db": -19.23,
+      "measured_peak_db": -9.67,
+      "measured_with_trim_db": -6.5,
+      "insertion_trim_db": -6.5
+    },
+    "wn_tenor_sax": {
+      "measured_loudness_db": -18.8,
+      "measured_peak_db": -6.61,
+      "measured_with_trim_db": -2.0,
+      "insertion_trim_db": -2.0
+    }
+  }
+}

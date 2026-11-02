@@ -111,13 +111,16 @@ void requireAccentsKept(const ProjectState& before, const ProjectState& after) {
 TEST_CASE("F54 s1: the catalogue is versioned, names three bounded families and fits 8 KiB", "[f54]") {
     const auto catalogue = musicalOperationCatalogue();
     // f54.catalogue.1 -> f55.catalogue.1: F55 added apply_style_pack, so the catalogue moved on.
-    REQUIRE(catalogue.getProperty("catalogue_version", "").toString() == "f55.catalogue.1");
+    // f55.catalogue.1 -> f76.catalogue.1: F76 added propose_melody_turns.
+    REQUIRE(catalogue.getProperty("catalogue_version", "").toString() == "f76.catalogue.1");
     const auto* ops = catalogue.getProperty("operations", {}).getArray();
     REQUIRE(ops != nullptr);
     std::set<std::string> names;
     for (const auto& op : *ops) names.insert(op.getProperty("name", "").toString().toStdString());
-    // F55 added a fourth family, apply_style_pack, through this same catalogue (by design).
-    REQUIRE(names == std::set<std::string>{"propose_voicings", "propose_rhythm_variants", "map_tuning_degrees", "apply_style_pack"});
+    // F55 added a fourth family, apply_style_pack, through this same catalogue (by design),
+    // and F76 a fifth, propose_melody_turns, through the family registry.
+    REQUIRE(names == std::set<std::string>{"propose_voicings", "propose_rhythm_variants", "map_tuning_degrees", "apply_style_pack",
+                                           "propose_melody_turns"});
     REQUIRE(juce::JSON::toString(catalogue, true).getNumBytesAsUTF8() <= 8192);
     REQUIRE(catalogue.getProperty("novelty", "").toString().startsWith("not assessed"));
     const auto text = musicalOperationCatalogueText();
@@ -325,4 +328,22 @@ TEST_CASE("F54 s1: voicings with every limit left blank use stated defaults inst
     INFO(result.error); REQUIRE(result);
     REQUIRE(result.data.getProperty("candidates", {}).getArray()->size() >= 1);
     REQUIRE(juce::JSON::toString(result.data.getProperty("assumptions", {})).contains("Register not declared"));
+}
+
+// F75 matched-run finding (P2 focused session, 2026-10-28): on a grid coarser than the notes, an
+// eighth at x.5 snapped onto the occupied beat x+1 and a one-note line played two notes at once,
+// while every check still read "met". Expected: no onset of this single-line part is ever doubled.
+TEST_CASE("F75 repair: a coarse rhythm grid never stacks two notes of one line on the same beat", "[f54][f75]") {
+    Clean clean;
+    auto song = conventionalSong(); selectRegion(song, "trk_pulse", "pulse_4bars");
+    const auto result = MusicalOptionStore::instance().request(song, request(song, "propose_rhythm_variants", rhythmLimits(1.0, 1.0, 0.0)));
+    INFO(result.error); REQUIRE(result);
+    for (const auto& c : *result.data.getProperty("candidates", {}).getArray()) {
+        const auto id = c.getProperty("candidate_id", "").toString();
+        auto beats = onsets(applied(song, allEdits(song, result.data, id), 0, 16));
+        INFO("candidate " << id.toStdString());
+        REQUIRE(std::adjacent_find(beats.begin(), beats.end()) == beats.end());
+        REQUIRE(static_cast<int>(c.getProperty("checks", {}).getProperty("dropped_to_avoid_stacking", 0)) > 0);
+        requireAccentsKept(song, applied(song, allEdits(song, result.data, id), 0, 16));
+    }
 }

@@ -197,7 +197,7 @@ TEST_CASE("F23 Sitting 1 - Real Built-In DSP Inserts (Delay, Chorus, Limiter) Pr
 
         // Check metadata lookups
         const auto& delayMeta = getEffectParamMetadata(EffectType::Delay);
-        REQUIRE(delayMeta.size() == 3);
+        REQUIRE(delayMeta.size() == 5); // F69: delay_ms, feedback, mix, sync, sync_beats
         const auto& chorusMeta = getEffectParamMetadata(EffectType::Chorus);
         REQUIRE(chorusMeta.size() == 3);
         const auto& limiterMeta = getEffectParamMetadata(EffectType::Limiter);

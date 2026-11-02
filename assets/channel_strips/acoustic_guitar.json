@@ -5,9 +5,21 @@
   "inserts": [
     {
       "type": "EQ",
-      "eqHighGain": 2.0,
-      "eqLowGain": -3.0,
-      "isBypassed": false
+      "isBypassed": false,
+      "parameters": {
+        "peak_freq": 150.0,
+        "peak_q": 0.7,
+        "peak_gain": -3.0
+      }
+    },
+    {
+      "type": "EQ",
+      "isBypassed": false,
+      "parameters": {
+        "peak_freq": 4500.0,
+        "peak_q": 0.5,
+        "peak_gain": 2.0
+      }
     },
     {
       "type": "Chorus",
@@ -20,8 +32,11 @@
       "type": "Reverb",
       "reverbRoomSize": 0.45,
       "reverbDamping": 0.4,
-      "reverbMix": 0.18,
-      "isBypassed": false
+      "isBypassed": false,
+      "parameters": {
+        "wet_level": 0.18,
+        "dry_level": 0.82
+      }
     }
   ]
 }

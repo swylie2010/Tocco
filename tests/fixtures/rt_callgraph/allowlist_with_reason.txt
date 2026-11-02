@@ -1,0 +1,7 @@
+# Fixture allowlist (R25 sitting 3 rule 5). Expected verdict: the forgery in
+# forge_lock_guard.cpp is ACCEPTED when this file is the allowlist.
+#
+# Its purpose is to prove the allowlist is consulted, not that the check is blind:
+# the same fixture is refused with --no-allowlist, and accepted with this.
+
+mixOneTrack | lock | Fixture entry. It exists to prove the allowlist is read and applied to a construct that would otherwise be refused; there is no real code behind it.

@@ -2,7 +2,7 @@
 # pwsh -File run.ps1 -TimeoutMinutes 90 pwsh -File package.ps1 [-SkipBuild]
 # Each run owns a fresh artifact directory; no previous package is overwritten.
 [CmdletBinding()]
-param([switch]$SkipBuild)
+param([switch]$SkipBuild, [switch]$PortableOnly)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = $PSScriptRoot
@@ -13,7 +13,8 @@ $cmake = if ($cmakeCommand) { $cmakeCommand.Source } else {
 }
 $cpack = Join-Path (Split-Path $cmake) 'cpack.exe'
 if (!(Test-Path -LiteralPath $cmake) -or !(Test-Path -LiteralPath $cpack)) { throw 'CMake/CPack is unavailable.' }
-& $cmake -S $repo -B (Join-Path $repo 'build')
+$installer = if ($PortableOnly) { 'OFF' } else { 'ON' }
+& $cmake -S $repo -B (Join-Path $repo 'build') "-DTOCCO_BUILD_INSTALLER=$installer"
 if ($LASTEXITCODE -ne 0) { throw "Package configure failed ($LASTEXITCODE)." }
 if (!$SkipBuild) {
     & $cmake --build (Join-Path $repo 'build') --config Release --target Tocco
@@ -26,6 +27,8 @@ New-Item -ItemType Directory -Path $artifactRoot | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "CPack failed ($LASTEXITCODE); partial output retained at $artifactRoot" }
 $zips = @(Get-ChildItem -LiteralPath $artifactRoot -Filter 'Tocco-*.zip' -File)
 if ($zips.Count -ne 1) { throw "Expected one newly generated ZIP, found $($zips.Count)." }
+$installers = @(Get-ChildItem -LiteralPath $artifactRoot -Filter 'Tocco-*.exe' -File)
+if (!$PortableOnly -and $installers.Count -ne 1) { throw 'Required Windows installer is missing.' }
 # Keep executable/cwd ancestry outside the checkout: development fallbacks cannot find it.
 $extract = Join-Path ([IO.Path]::GetTempPath()) ('Tocco-F52-runtime-' + $stamp)
 Expand-Archive -LiteralPath $zips[0].FullName -DestinationPath $extract
@@ -47,12 +50,15 @@ foreach ($row in $manifest.files) {
 }
 $actual = @(Get-ChildItem -LiteralPath $installed -Recurse -File | Where-Object { $_.Name -ne 'package-manifest.json' })
 if ($actual.Count -ne $seen.Count) { throw 'Installed file inventory differs from the manifest.' }
-if (@($actual | Where-Object { $_.Name -like '*mock_*' -or $_.Name -eq 'Tocco_testing.exe' }).Count) { throw 'Testing content leaked into production package.' }
-foreach ($binary in @('Tocco.exe','verovio.dll')) {
+if (@($actual | Where-Object { $_.Name -like '*mock_*' -or $_.Name -eq 'Tocco_testing.exe' -or $_.Name -eq 'ToccoMovieFaultWorker.exe' }).Count) { throw 'Testing content leaked into production package.' }
+foreach ($binary in @('Tocco.exe','verovio.dll','ToccoMovieWorker.exe')) {
     if (!$seen.Contains($binary)) { throw "Required binary missing: $binary" }
     if ((Get-FileHash -LiteralPath (Join-Path $installed $binary)).Hash -ne (Get-FileHash -LiteralPath (Join-Path $repo "build/Release/$binary")).Hash) {
         throw "Packaged binary differs from the Release build: $binary"
     }
+}
+foreach ($required in @('mcp_gui_bridge.py', 'developer/PREVIEW.md')) {
+    if (!$seen.Contains($required)) { throw "Required collaboration/preview file missing: $required" }
 }
 # Compare to source assets too: a self-consistent manifest cannot excuse an omission.
 foreach ($source in Get-ChildItem -LiteralPath (Join-Path $repo 'assets') -Recurse -File) {
@@ -66,6 +72,10 @@ $identity = [ordered]@{
     installed = $installed; manifest_sha256 = (Get-FileHash -LiteralPath $manifests[0].FullName).Hash.ToLowerInvariant()
     executable_sha256 = (Get-FileHash -LiteralPath (Join-Path $installed 'Tocco.exe')).Hash.ToLowerInvariant()
     verified_files = $seen.Count; status = 'verified'; build_skipped = [bool]$SkipBuild
+    portable_only = [bool]$PortableOnly
+    installer = if ($installers.Count) { $installers[0].FullName } else { $null }
+    installer_sha256 = if ($installers.Count) { (Get-FileHash -LiteralPath $installers[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() } else { $null }
+    installer_validation = if ($installers.Count) { 'built; Windows install/uninstall cycle requires separate qualification' } else { 'not built' }
 }
 $identity | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $artifactRoot 'identity.json') -Encoding utf8
 Write-Host "PACKAGE VERIFIED: $($seen.Count) files; $($zips[0].FullName)"

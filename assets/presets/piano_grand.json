@@ -1,0 +1,15 @@
+{
+    "name": "Grand Piano",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Acoustic Piano",
+    "family": "piano",
+    "tags": [
+        "acoustic",
+        "piano",
+        "full"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/acoustic_piano/PianoFB 20200401.sfz",
+    "insertion_trim_db": 2.5
+}

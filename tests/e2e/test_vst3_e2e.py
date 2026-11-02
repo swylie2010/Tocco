@@ -14,6 +14,35 @@ from harness import StreamQueue, send_request, parse_or_fail, terminate_and_wait
 from vst3_mock_absence import (verify_binaries, verify_shadow_plugin_list,
                                report_shadow_evidence, selftest)
 
+def wait_for_scan(proc, timeout=125.0):
+    """Read the completed asynchronous scan, with one fixed wall-clock bound."""
+    deadline = time.monotonic() + timeout
+    request_id = 1000
+    while time.monotonic() < deadline:
+        remaining = deadline - time.monotonic()
+        res = send_request(proc, "get_shadow_state", req_id=request_id,
+                           timeout=min(5.0, remaining))
+        request_id += 1
+        assert res is not None and "result" in res, f"Scan state query failed: {res}"
+        shadow = parse_or_fail(res["result"]["content"][0]["text"], "VST3 scan state")
+        status = shadow.get("project_metadata", {}).get("plugin_scan_status")
+        if status != "scanning":
+            return shadow
+        time.sleep(0.05)
+    raise AssertionError(f"VST3 scan did not finish within {timeout}s; inspect the isolated app log")
+
+
+def stop_vst3_host(proc):
+    """Cancel owned scanner work before terminating its host and deleting its profile."""
+    try:
+        if proc.poll() is None:
+            send_request(proc, "cancel_plugin_scan", req_id=9000, timeout=5.0)
+            wait_for_scan(proc, timeout=15.0)
+    finally:
+        proc.stdin.close()
+        terminate_and_wait(proc, name="Tocco (VST3 test)")
+
+
 def run_vst3_e2e_tests():
     print("Launching Tocco MCP Server in headless test mode...")
     proc = subprocess.Popen(
@@ -121,8 +150,8 @@ def run_vst3_e2e_tests():
         assert res.get("result", {}).get("success") == True, f"Failed to trigger scan_plugins: {res}"
         
         # Check if Dexed is in the scanned plugins list and run optional load/unload test
-        res = send_request(proc, "get_shadow_state", req_id=11)
-        shadow_data = parse_or_fail(res["result"]["content"][0]["text"], "test_vst3 shadow state (plugins)")
+        shadow_data = wait_for_scan(proc)
+        assert shadow_data["project_metadata"]["plugin_scan_status"] == "completed", shadow_data["project_metadata"]
         # R29: read the list through the SHAPE check, so a nested or renamed
         # field is a sentence rather than an AttributeError twenty lines later.
         # forbid_mocks is off here: this is Tocco_testing.exe, which is built to
@@ -162,8 +191,7 @@ def run_vst3_e2e_tests():
         print("All G3/B3 VST3 hosting E2E integration test assertions passed successfully!")
         
     finally:
-        proc.stdin.close()
-        terminate_and_wait(proc, name="Tocco (vst3 test)")
+        stop_vst3_host(proc)
 
 def verify_release_mock_absence():
     # R29 §3. Two instruments of different shapes; see tests/e2e/vst3_mock_absence.py
@@ -218,19 +246,17 @@ def verify_release_mock_absence():
         # An empty list before a scan says only that nothing has looked yet, so
         # ask the app to look, then read it again.
         if examined == 0:
-            send_request(proc, "scan_plugins", req_id=3, timeout=300.0)
-            res = send_request(proc, "get_shadow_state", req_id=4)
-            assert res is not None and "result" in res
-            shadow_data = parse_or_fail(res["result"]["content"][0]["text"],
-                                        "test_vst3 release mock check (after scan)")
+            res = send_request(proc, "scan_plugins", req_id=3, timeout=5.0)
+            assert res.get("result", {}).get("success") is True, res
+            shadow_data = wait_for_scan(proc)
+            assert shadow_data["project_metadata"]["plugin_scan_status"] == "completed", shadow_data["project_metadata"]
             meta = shadow_data.get("project_metadata")
             examined = verify_shadow_plugin_list(meta)
 
         report_shadow_evidence(examined, meta.get("plugin_scan_status"), release_exe)
         print("[test] Verified absence of mock plugins in production executable successfully.")
     finally:
-        proc.stdin.close()
-        terminate_and_wait(proc, name="Tocco (vst3 release mock test)")
+        stop_vst3_host(proc)
         shutil.rmtree(data_root)
 
 if __name__ == "__main__":

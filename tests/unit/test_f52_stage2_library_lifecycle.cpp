@@ -16,6 +16,7 @@
 #include <catch2/catch_approx.hpp>
 
 #include <engine/AudioEngine.h>
+#include <engine/JobQueue.h>
 #include <state/StateModels.h>
 #include <state/LoopFolderRegistry.h>
 #include <state/LoopPreparation.h>
@@ -24,6 +25,7 @@
 #include <ui/MainComponent.h>
 
 #include "TestFixtures.h"
+#include "MessageDispatchProof.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -51,6 +53,26 @@ juce::File writeLoop(const juce::File& folder,
     audio.clear();
     REQUIRE(writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples()));
     return file;
+}
+
+// A later job on the same single-worker lane proves prior callbacks were posted,
+// without dispatching them. This makes cancellation-before-delivery reproducible.
+void finishBackgroundJobsWithoutDispatch() {
+    auto& queue = JobQueue::getSharedJobQueue();
+    const auto id = queue.enqueue("test_barrier", "Browser callback barrier", 0,
+        [](auto, auto, std::string&, std::string&) { return true; },
+        {}, "", nullptr, {}, JobLane::Background);
+    Job barrier;
+    const double deadline = juce::Time::getMillisecondCounterHiRes() + 5000.0;
+    bool found = false;
+    while (juce::Time::getMillisecondCounterHiRes() < deadline) {
+        found = queue.getJob(id, barrier);
+        if (found && barrier.status == JobStatus::Done) break;
+        juce::Thread::sleep(1);
+    }
+    INFO("Background callback barrier must finish within five seconds before UI delivery");
+    REQUIRE(found);
+    REQUIRE(barrier.status == JobStatus::Done);
 }
 
 struct BrowserFixture {
@@ -164,6 +186,10 @@ TEST_CASE("F52 s2: a disconnected user library is visibly missing",
     f.panel.setVisible(true);
     CHECK(f.panel.getLoopsFolder() == folder);
     CHECK(f.panel.getScanStatusLabel().getText().containsIgnoreCase("missing folder"));
+    CHECK(f.panel.getScanStatusLabel().getText().contains("Finding available loops"));
+    finishBackgroundJobsWithoutDispatch();
+    pumpProofMessages(100);
+    CHECK(f.panel.getScanStatusLabel().getText().containsIgnoreCase("missing folder"));
 }
 
 TEST_CASE("F52 s2: a missing indexed loop stays visible beside loose local files",
@@ -186,16 +212,19 @@ TEST_CASE("F52 s2: a missing indexed loop stays visible beside loose local files
 
 TEST_CASE("F52 s2: a person can cancel a library scan and sees the result",
           "[f52][f52_stage2][library]") {
+    const auto starter = freshFolder("cancel_starter");
+    TestFixtures::ScopedStarterLoopsFolderOverride starterOverride(starter.getFullPathName().toStdString());
     BrowserFixture f;
     const auto folder = freshFolder("cancel");
     writeLoop(folder);
     f.panel.setLoopsFolder(folder);
-
+    finishBackgroundJobsWithoutDispatch();
     f.panel.buttonClicked(&f.panel.getCancelScanButton());
-
+    pumpProofMessages(100); // queued verdicts must not overwrite the person's cancellation
     CHECK(f.panel.getScanStatusLabel().getText().containsIgnoreCase("cancelled"));
     CHECK_FALSE(f.panel.getCancelScanButton().isVisible());
     folder.deleteRecursively();
+    starter.deleteRecursively();
 }
 
 TEST_CASE("F52 s2: edited unknown metadata is shared by preview and insertion",
@@ -428,9 +457,9 @@ TEST_CASE("F52 s2: metadata can be saved for any registered folder, not only the
           "[f52][f52_stage2][metadata][multi_folder]") {
     BrowserFixture f;
     const auto folderA = freshFolder("meta_a");
-    const auto loopA = writeLoop(folderA, "phrase a.wav");
+    const auto loopA = writeLoop(folderA, "phrase.wav");
     const auto folderB = freshFolder("meta_b");
-    writeLoop(folderB, "phrase b.wav");
+    const auto loopB = writeLoop(folderB, "phrase.wav");
 
     f.panel.setLoopsFolder(folderA);
     f.panel.setLoopsFolder(folderB);   // B is now selected; A remains registered
@@ -439,6 +468,21 @@ TEST_CASE("F52 s2: metadata can be saved for any registered folder, not only the
     REQUIRE(f.panel.setUserMetadata(loopA, 100.0, "G", error));
     INFO(error.toStdString());
     CHECK(lookupPackAnnotation(loopA).bpm == Catch::Approx(100.0));
+    REQUIRE(f.panel.setUserMetadata(loopB, 120.0, "D", error));
+    CHECK(f.panel.getMetadataForFile(loopA).bpm == Catch::Approx(100.0));
+    CHECK(f.panel.getMetadataForFile(loopA).key == "G");
+    CHECK(f.panel.getMetadataForFile(loopB).bpm == Catch::Approx(120.0));
+    CHECK(f.panel.getMetadataForFile(loopB).key == "D");
+    // Finish a visibility discovery without dispatching its GUI callback. A
+    // newer explicit edit must supersede that queued, now-stale snapshot.
+    f.panel.setVisible(false);
+    f.panel.setVisible(true);
+    finishBackgroundJobsWithoutDispatch();
+    // Refresh must replace the indexed metadata, not retain the first snapshot.
+    REQUIRE(f.panel.setUserMetadata(loopA, 80.0, "C", error));
+    pumpProofMessages(100);
+    CHECK(f.panel.getMetadataForFile(loopA).bpm == Catch::Approx(80.0));
+    CHECK(f.panel.getMetadataForFile(loopB).bpm == Catch::Approx(120.0));
 
     folderA.deleteRecursively();
     folderB.deleteRecursively();

@@ -1,0 +1,57 @@
+{
+    "name": "Dark Drone",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Synth Pad",
+    "family": "synth_pad",
+    "tags": [
+        "synth",
+        "texture",
+        "drone",
+        "film"
+    ],
+    "type": "synth",
+    "wave_shape": 3,
+    "attack": 1.5,
+    "decay": 1.0,
+    "sustain": 1.0,
+    "release": 2.0,
+    "inserts": [
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 150.0,
+                "peak_q": 0.7,
+                "peak_gain": 3.0
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 4500.0,
+                "peak_q": 0.5,
+                "peak_gain": -12.0
+            }
+        },
+        {
+            "type": "ModulationDelay",
+            "parameters": {
+                "delay_ms": 20.0,
+                "rate": 0.15,
+                "depth": 6.0,
+                "feedback": 0.4,
+                "mix": 0.5
+            }
+        },
+        {
+            "type": "Reverb",
+            "parameters": {
+                "room_size": 0.9,
+                "damping": 0.5,
+                "wet_level": 0.4,
+                "dry_level": 0.6
+            }
+        }
+    ],
+    "insertion_trim_db": -8.0
+}

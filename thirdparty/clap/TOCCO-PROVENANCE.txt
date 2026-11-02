@@ -1,0 +1,5 @@
+Official CLAP SDK 1.2.7, MIT license (LICENSE retained).
+Source: https://github.com/free-audio/clap/tree/1.2.7
+Archive: https://codeload.github.com/free-audio/clap/zip/refs/tags/1.2.7
+Downloaded 2026-10-22 by Codex. Only include/ and LICENSE are vendored.
+Archive SHA256: 7fe908e6c4244e791db43a6106938ceda96081ea4dc5f739755e68edb9e2ed42

@@ -380,7 +380,15 @@ TEST_CASE("F52 s1: the complete shipped starter shelf passes its package gate",
     INFO(result.output);
     CHECK(result.exitCode == 0);
     CHECK(result.says("48 decoded, hash-pinned loops"));
-    CHECK(result.says("12 loadable SFZ presets audited"));
+    // F64: the rule, not the census. "12" was the count on the day this was written;
+    // the shelf now ships ~86. Every sfz preset on disk must be audited AND loadable,
+    // so the gate's count must equal the number of sfz presets there are.
+    int sfzPresets = 0;
+    for (const auto& f : juce::File::getCurrentWorkingDirectory().getChildFile("assets/presets")
+                             .findChildFiles(juce::File::findFiles, false, "*.json"))
+        if (juce::JSON::parse(f)["type"].toString() == "sfz") ++sfzPresets;
+    REQUIRE(sfzPresets >= 12);
+    CHECK(result.says(std::to_string(sfzPresets) + " loadable SFZ presets audited"));
 }
 
 TEST_CASE("F52 s1: a sample-based claim without source hashes is refused",

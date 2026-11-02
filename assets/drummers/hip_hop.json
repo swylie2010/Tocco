@@ -1,0 +1,29 @@
+{
+  "id": "hip_hop",
+  "version": 1,
+  "order": 6,
+  "displayName": "Laid-back boom-bap",
+  "description": "Heavy kick, snare on 2 and 4 sitting slightly late, lazily swung sixteenth hats. Circuit kit, made in Tocco.",
+  "kit": "circuit",
+  "replaces": [
+    "kai_rnb"
+  ],
+  "swing": 0.55,
+  "swingGrid": 16,
+  "pushPull": 0.02,
+  "velocityVar": 0.09,
+  "fill": "snare_roll",
+  "groove": {
+    "kick": "9......6..7.....",
+    "snare": "....9.......9...",
+    "ghost": ".......3.....3..",
+    "closed_hat": "7.5.7.5.7.5.7.5.",
+    "open_hat": "...3.......3...."
+  },
+  "variation": {
+    "kick": "9.6.......7..5.."
+  },
+  "intense": {
+    "clap": "....8.......8..."
+  }
+}

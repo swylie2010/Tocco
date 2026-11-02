@@ -57,6 +57,8 @@ public:
     std::function<void(const std::string& voiceId)> onVoiceChanged;
     std::function<void(const std::string& voiceId)> onAuditionVoice;
     std::function<void(const MidiNote& note)> onAuditionDrummer;
+    /** F65: picking a style here chooses it for the track (same command as the sidebar). */
+    std::function<void(const std::string& styleId)> onDrummerStyleChosen;
     std::function<void(int vcaGroup)> onVcaGroupChanged;
     std::function<void(const std::string& presetNameOrPath)> onApplyChannelStripPreset;
     std::function<void()> onSuggestPart;
@@ -66,6 +68,7 @@ public:
     std::function<void(bool isSource, bool isDucked)> onDuckingToggled;
     std::function<void()> onFreezeToggled;
     std::function<void()> onEditLockToggled; // F59 s1: "Lock Edits" menu item
+    std::function<void(int)> onHearFrozenComparison; // F68 s3: 0 = hear live, 1 = hear frozen, 2 = stop
     /** Why "Suggest a Part" cannot be used now, or "" when it can (greys the item). */
     std::function<std::string()> suggestRefusal;
     std::function<void(const juce::MouseEvent&)> onHeaderDragged;
@@ -105,6 +108,11 @@ public:
     void serviceAuditionTimerForTest() { timerCallback(); }
     juce::TextButton& duckingChipForTest() { return mDuckingChip; }
     juce::TextButton& freezeChipForTest() { return mFreezeChip; }
+    /** F68 s3: the freeze button tells its own story while a freeze runs and when one
+        fails (beside the Jobs entry), instead of only the status line saying it. */
+    enum class FreezeJob { None, Running, Failed };
+    void setFreezeJob(FreezeJob state, const juce::String& why = {});
+    FreezeJob freezeJobForTest() const { return mFreezeJob; }
     bool isFrozen() const { return mIsFrozen; }
     bool isEditLocked() const { return mEditLocked; }
     // T3.5: lets tests assert the armed sub-label ("...armed") without
@@ -143,7 +151,8 @@ private:
     bool mIsDuckSource{false};
     bool mIsDucked{false};
     std::string mDuckSourceTrackId;
-    std::string mDrummerCharacterId{"jack_rock"};
+    std::string mDrummerCharacterId{"straight_acoustic"};
+    std::vector<std::string> mDrummerStyleIds;   // F65: combo item i+1 -> style id (items show names)
     std::vector<MidiNote> mDrummerAuditionNotes;
     std::size_t mDrummerAuditionIndex{0};
     int64_t mDrummerAuditionStartedMs{0};
@@ -164,6 +173,9 @@ private:
     juce::TextButton mArmChip{juce::String::charToString(0x25cf)}; // filled dot glyph
     juce::TextButton mDuckingChip{"DUCK"};
     juce::TextButton mFreezeChip{juce::String::fromUTF8("❄")};
+    FreezeJob mFreezeJob{FreezeJob::None};
+    juce::String mFreezeFailure;
+    void paintFreezeChip();
     juce::Slider mFader;
     juce::TextButton mInstrumentChip;
     juce::TextButton mTimebaseChip;

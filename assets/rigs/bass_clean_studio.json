@@ -1,0 +1,39 @@
+{
+  "schema": "tocco.rig/1",
+  "name": "Clean Bass",
+  "family": "bass",
+  "path": "bass_clean",
+  "description": "A clean, even bass with firm lows -- the safe choice under anything.",
+  "stages": [
+    {
+      "stage": "comp",
+      "type": "Compressor",
+      "parameters": {
+        "threshold": -22.0,
+        "ratio": 4.0,
+        "attack": 10.0,
+        "release": 120.0,
+        "makeup_gain": 3.0
+      },
+      "enabled": true
+    },
+    {
+      "stage": "amp",
+      "type": "AmpSim",
+      "parameters": {
+        "amp_model": 4.0,
+        "input_gain": 0.0,
+        "gain": 3.0,
+        "bass": 2.0,
+        "mid": 0.0,
+        "treble": 1.0,
+        "presence": 0.0,
+        "master": 1.303,
+        "cab_model": 5.0,
+        "mic_position": 0.0,
+        "cab_sim": 1.0
+      },
+      "enabled": true
+    }
+  ]
+}

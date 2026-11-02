@@ -1,0 +1,50 @@
+{
+  "schema": "tocco.rig/1",
+  "name": "Boosted Rhythm",
+  "family": "guitar",
+  "path": "guitar_edge",
+  "description": "Edge-of-breakup amp pushed by an overdrive pedal: chunky rhythm crunch.",
+  "stages": [
+    {
+      "stage": "drive",
+      "type": "Pedalboard",
+      "parameters": {
+        "overdrive_enable": 1.0,
+        "overdrive_drive": 2.0,
+        "overdrive_tone": 2.0,
+        "overdrive_level": 0.35
+      },
+      "enabled": true
+    },
+    {
+      "stage": "amp",
+      "type": "AmpSim",
+      "parameters": {
+        "amp_model": 2.0,
+        "input_gain": 0.0,
+        "gain": 6.0,
+        "bass": 0.0,
+        "mid": 3.0,
+        "treble": 1.0,
+        "presence": 0.0,
+        "master": 0.647,
+        "cab_model": 2.0,
+        "mic_position": 0.1,
+        "cab_sim": 1.0
+      },
+      "enabled": true
+    },
+    {
+      "stage": "reverb",
+      "type": "Reverb",
+      "parameters": {
+        "room_size": 0.3,
+        "damping": 0.5,
+        "wet_level": 0.072,
+        "dry_level": 0.5,
+        "width": 1.0
+      },
+      "enabled": true
+    }
+  ]
+}

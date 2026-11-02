@@ -1,5 +1,14 @@
 {
     "name": "Acoustic Piano",
     "type": "sfz",
-    "sfz_path": "assets/sounds/acoustic_piano/PianoFB small 20200401.sfz"
+    "sfz_path": "assets/sounds/acoustic_piano/PianoFB small 20200401.sfz",
+    "category": "Acoustic Piano",
+    "family": "piano",
+    "tags": [
+        "acoustic",
+        "piano",
+        "light",
+        "honky"
+    ],
+    "insertion_trim_db": 0.0
 }

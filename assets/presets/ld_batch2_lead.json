@@ -1,0 +1,16 @@
+{
+    "name": "Sampled Square Lead",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Synth Lead",
+    "family": "synth_lead",
+    "tags": [
+        "synth",
+        "lead",
+        "square",
+        "multisampled"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/synth_lead_square/SynthSquare 20200512.sfz",
+    "insertion_trim_db": -3.0
+}

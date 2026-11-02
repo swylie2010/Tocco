@@ -34,6 +34,7 @@
 #include <ui/MetalLookAndFeel.h>
 
 #include "TestFixtures.h"
+#include "MessageDispatchProof.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -135,6 +136,96 @@ TEST_CASE("F51 s1 every showing control is inside the window, at least 24x24 and
     }
 }
 
+/** F74 minimum-window regression. Cost: one fixture, no files/audio rendering.
+ * A selected dock must remain reachable at the app's declared 800x600 minimum.
+ */
+TEST_CASE("F74 minimum window keeps selected Loops and Mixer reachable", "[f74][gui][layout]") {
+    ProjectState project; auto engine = TestFixtures::makeEngine(); UndoStack undo(10);
+    auto owner = TestFixtures::makeMainComponent(project, *engine, undo);
+    auto& ui = *owner;
+    ui.getDeviceManager().removeAudioCallback(&ui);
+    ui.setVisible(true);
+    ui.setSize(800, 600);
+    addSong(project, ui);
+    if (!ui.isLoopBrowserVisible()) ui.buttonClicked(&ui.getLoopBrowserButton());
+    ui.resized();
+    REQUIRE(ui.getLoopBrowserPanel() != nullptr);
+    CHECK(ui.getLoopBrowserPanel()->isVisible());
+    CHECK(ui.getLocalBounds().contains(ui.getLoopBrowserPanel()->getBounds()));
+    ui.buttonClicked(&ui.getMixerToggleButtonForTest());
+    REQUIRE(ui.getMixerPanelForTest() != nullptr);
+    CHECK(ui.getMixerPanelForTest()->isVisible());
+    CHECK(ui.getLocalBounds().contains(ui.getMixerPanelForTest()->getBounds()));
+    // At this width the remaining toolbar actions live in the real drawer.
+    ui.getOverflowButtonForTest().triggerClick();
+    pumpProofMessages(30);
+    int checked = 0, scrolledAway = 0;
+    const auto problems = controlProblems(ui, checked, scrolledAway);
+    std::string details;
+    for (const auto& problem : problems) details += problem + "\n";
+    INFO(details);
+    CHECK(checked >= 20);
+    CHECK(problems.empty());
+}
+
+/** One failed import per section; no recording or disk writes. The production
+ * dialog must release its modal state on dismissal and on owner destruction. */
+TEST_CASE("F74 import errors release focus and cannot outlive their song window", "[f74][gui][accessibility]") {
+    ProjectState project; auto engine = TestFixtures::makeEngine(); UndoStack undo(10);
+    auto owner = TestFixtures::makeMainComponent(project, *engine, undo);
+    owner->getDeviceManager().removeAudioCallback(owner.get());
+    owner->setTopLeftPosition(-4000, -4000);
+    owner->addToDesktop(juce::ComponentPeer::windowIsTemporary);
+    owner->setVisible(true);
+    owner->setSize(800, 600);
+    const auto missing = juce::File::getSpecialLocation(juce::File::tempDirectory)
+        .getChildFile(juce::Uuid().toString() + ".wav");
+    REQUIRE_FALSE(missing.exists());
+    owner->filesDropped({missing.getFullPathName()}, 300, 200);
+    CHECK(project.tracks.empty());
+
+    SECTION("Dismissal restores useful focus") {
+        pumpProofMessages(50);
+        auto* alert = dynamic_cast<juce::AlertWindow*>(juce::Component::getCurrentlyModalComponent());
+        REQUIRE(alert != nullptr);
+        REQUIRE(alert->getName() == "Import Failed");
+        alert->triggerButtonClick("OK");
+        pumpProofMessages(50);
+        CHECK(juce::Component::getCurrentlyModalComponent() == nullptr);
+        CHECK(owner->hasKeyboardFocus(true));
+    }
+    SECTION("Escape restores useful focus") {
+        pumpProofMessages(50);
+        auto* alert = dynamic_cast<juce::AlertWindow*>(juce::Component::getCurrentlyModalComponent());
+        REQUIRE(alert != nullptr);
+        REQUIRE(static_cast<juce::Component*>(alert)->keyPressed(juce::KeyPress(juce::KeyPress::escapeKey)));
+        pumpProofMessages(50);
+        CHECK(juce::Component::getCurrentlyModalComponent() == nullptr);
+        CHECK(owner->hasKeyboardFocus(true));
+    }
+    SECTION("Window close restores useful focus") {
+        pumpProofMessages(50);
+        auto* alert = dynamic_cast<juce::AlertWindow*>(juce::Component::getCurrentlyModalComponent());
+        REQUIRE(alert != nullptr);
+        static_cast<juce::Component*>(alert)->userTriedToCloseWindow();
+        pumpProofMessages(50);
+        CHECK(juce::Component::getCurrentlyModalComponent() == nullptr);
+        CHECK(owner->hasKeyboardFocus(true));
+    }
+    SECTION("A queued alert dies with its owner") {
+        owner.reset();
+        pumpProofMessages(50);
+        CHECK(juce::Component::getCurrentlyModalComponent() == nullptr);
+    }
+    SECTION("A visible alert dies with its owner") {
+        pumpProofMessages(50);
+        REQUIRE(juce::Component::getCurrentlyModalComponent() != nullptr);
+        owner.reset();
+        pumpProofMessages(50);
+        CHECK(juce::Component::getCurrentlyModalComponent() == nullptr);
+    }
+}
+
 TEST_CASE("R30 s5 capture every Finish at every supported size and painted scale", "[.f51capture][.r30s5capture]")
 {
     const auto folder = juce::File::getCurrentWorkingDirectory()
@@ -194,6 +285,8 @@ TEST_CASE("R30 s5 accessibility exposes names values and checked states for core
         auto* handler = found->second->getAccessibilityHandler();
         REQUIRE(handler != nullptr);
         INFO(key << " exposed as '" << handler->getTitle() << "'");
+        INFO("Blocking modal: " << (juce::Component::getCurrentlyModalComponent()
+            ? juce::Component::getCurrentlyModalComponent()->getName().toStdString() : "none"));
         CHECK(handler->getTitle() == expected);
         CHECK_FALSE(handler->isIgnored());
         CHECK(handler->getCurrentState().isFocusable());

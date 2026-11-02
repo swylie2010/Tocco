@@ -2,6 +2,7 @@
  * documented rolling retention window; candidate song copies and preview files
  * never enter it. Queries are pure and return at most 8 KiB per page. */
 #include <agent/CollaborationHistory.h>
+#include <agent/CollaborationComparisons.h>
 #include <agent/FocusedMusicalContext.h>
 #include <shadow/ShadowState.h>
 #include <juce_cryptography/juce_cryptography.h>
@@ -139,12 +140,16 @@ void retain(juce::var& root) {
     }
 }
 /** The default handoff points to full history instead of repeating operation payloads. */
-juce::var handoffDecision(const juce::var& row) {
+juce::var handoffDecision(const juce::var& root, const juce::var& row) {
     auto out = obj();
     for (const auto* key : {"id", "status", "intention_id", "source_revision"}) put(out, key, row.getProperty(key, ""));
     for (const auto* key : {"concern", "decision_reason", "expected_effect"})
         put(out, key, row.getProperty(key, "").toString().substring(0, 160));
     put(out, "detail_tool", "read_musical_history"); put(out, "summary_may_be_shortened", true);
+    // F75: an action is not an opinion. Point at the question the person was asked instead of guessing why.
+    juce::Array<juce::var> asked;
+    for (const auto& id : comparisonsMentioning(root, text(row, "id"))) asked.add(juce::String(id));
+    if (!asked.isEmpty()) put(out, "comparison_ids", asked);
     return out;
 }
 /** Older songs retain attribution without inventing missing dates or comparison evidence. */
@@ -225,7 +230,7 @@ bool validateCollaborationHistory(const std::string& json, std::string& error) {
             }
         }
     }
-    return true;
+    return validateComparisons(root, error);
 }
 
 CollaborationHistoryCommand::CollaborationHistoryCommand(std::string action, juce::var data)
@@ -237,10 +242,13 @@ bool CollaborationHistoryCommand::execute(ProjectState& p) {
     auto root = collaborationHistory(p);
     const auto generation = static_cast<juce::int64>(root.getProperty("generation", 0)) + 1;
     put(mData, "generation", generation);
-    if (mAction != "record" && mAction != "create" && mAction != "revise" && mAction != "archive" && mAction != "clear" && mAction != "prune") {
+    const bool comparison = mAction == "ask" || mAction == "respond" || mAction == "clarify";
+    if (!comparison && mAction != "record" && mAction != "create" && mAction != "revise" && mAction != "archive" && mAction != "clear" && mAction != "prune") {
         mError = "Unknown intention action."; return false;
     }
-    if (mAction == "record") {
+    if (comparison) {
+        if (!applyComparisonAction(root, p, mAction, mData, mId, mError)) return false;
+    } else if (mAction == "record") {
         if (encode(mData).size() > 160 * 1024) {
             mError = "Candidate history record exceeds 160 KiB; request a smaller passage."; return false;
         }
@@ -251,7 +259,7 @@ bool CollaborationHistoryCommand::execute(ProjectState& p) {
         pruneConcerns(root);
     } else if (!intention(root, p, mAction, mData, mId, mError)) return false;
     put(root, "generation", static_cast<juce::int64>(root.getProperty("generation", 0)) + 1);
-    retain(root); auto json = encode(root);
+    retain(root); retainComparisons(root); auto json = encode(root);
     if (!validateCollaborationHistory(json, mError)) return false;
     p.collaborationHistoryJson = std::move(json); return true;
 }
@@ -262,10 +270,13 @@ juce::var collaborationHandoff(const ProjectState& p) {
     if (auto* row = find(root, "intentions", text(root, "active_intention"))) put(out, "intention", summary(*row));
     juce::Array<juce::var> recent; auto candidates = root.getProperty("candidates", {});
     for (int i = candidates.getArray()->size(); --i >= 0 && recent.size() < 3;) {
-        auto row = handoffDecision(candidates.getArray()->getReference(i));
+        auto row = handoffDecision(root, candidates.getArray()->getReference(i));
         recent.add(row);
     }
     put(out, "recent_decisions", recent); put(out, "expired_records", root.getProperty("expired_records", 0));
+    put(out, "recent_comparisons", comparisonHandoff(root, 2));
+    put(out, "interpretation_rule", "Keep, Reject and Defer say only whether an option was applied. What the person "
+        "was asked and answered is in recent_comparisons; read each answer only as an answer to its own question.");
     put(out, "expired_intentions", root.getProperty("expired_intentions", 0));
     put(out, "detail_tool", "read_musical_history"); put(out, "measurement_status", "not_measured_for_current_revision; invite render_musical_proposal");
     put(out, "native_operations", "list_musical_operations"); put(out, "style_packs", "list_style_packs");
@@ -275,6 +286,9 @@ juce::var collaborationHandoff(const ProjectState& p) {
 
 juce::var collaborationHistoryPage(const ProjectState& p, const juce::var& args, std::string& error) {
     const auto expected = text(args, "history_revision");
+    if (text(args, "project_id").empty()) {   // say what is missing instead of calling it "stale"
+        error = "read_musical_history needs project_id (from get_selected_musical_context)."; return {};
+    }
     if (static_cast<int>(args.getProperty("offset", 0)) > 0 && expected.empty()) {
         error = "History continuation needs the previous page's history_revision."; return {};
     }
@@ -283,7 +297,9 @@ juce::var collaborationHistoryPage(const ProjectState& p, const juce::var& args,
     }
     auto root = collaborationHistory(p), out = obj();
     if (static_cast<bool>(args.getProperty("export", false))) { put(root, "project_id", juce::String(p.projectId)); return root; }
-    auto rows = root.getProperty(text(args, "collection") == "intentions" ? "intentions" : "candidates", {});
+    const auto collection = text(args, "collection");
+    auto rows = root.getProperty(collection == "intentions" || collection == "comparisons" ? collection.c_str() : "candidates", {});
+    if (!rows.isArray()) rows = juce::Array<juce::var>{};
     const int offset = args.getProperty("offset", 0);
     if (offset < 0 || offset > rows.getArray()->size()) { error = "Invalid history offset."; return {}; }
     int next = offset; auto page = historySlice(rows, args, next, error);
@@ -291,7 +307,8 @@ juce::var collaborationHistoryPage(const ProjectState& p, const juce::var& args,
     put(out, "project_id", juce::String(p.projectId)); put(out, "history_revision", juce::String(revision(p)));
     put(out, "records", page); put(out, "next_offset", next < rows.getArray()->size() ? next : -1);
     put(out, "history_gap_possible", static_cast<int>(root.getProperty("expired_records", 0)) > 0
-        || static_cast<int>(root.getProperty("expired_intentions", 0)) > 0);
+        || static_cast<int>(root.getProperty("expired_intentions", 0)) > 0
+        || static_cast<int>(root.getProperty("expired_comparisons", 0)) > 0);
     put(out, "source_revision", juce::String(focusedSongRevision(p)));
     put(out, "total", rows.getArray()->size()); put(out, "generation", root.getProperty("generation", 0)); return out;
 }

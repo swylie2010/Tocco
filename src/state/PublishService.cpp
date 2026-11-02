@@ -6,6 +6,8 @@
  */
 
 #include "state/PublishService.h"
+#include "state/ProjectArchive.h"
+#include "engine/ExportFormats.h"
 #include "state/PathUtils.h"
 #include "state/ProjectVersions.h"
 #include "state/LyricMapper.h"
@@ -42,119 +44,25 @@ std::vector<std::string> PublishService::collectReferencedAssetPaths(const Proje
     return unique;
 }
 
-// R22 s1 rule 5: collectReferencedAssetPaths had zero callers -- dead code that
-// looked like a safety net. It gathers the takes and the reference track as well
-// as the regions, and this function used to ignore all three, so an archive of a
-// song with comped takes arrived on the other machine with the takes uncopied and
-// absolute paths baked in, and resolveAssetPath then refused them with no error.
-// The archive now copies exactly what that function returns.
-static bool buildArchivedState(const ProjectState& orig, const juce::File& recDir,
-                               ProjectState& arch, int& copyCount, std::string& error) {
-    arch = orig;
-    copyCount = 0;
-
-    std::map<std::string, std::string> rewritten;
-    for (const auto& ref : PublishService::collectReferencedAssetPaths(orig)) {
-        juce::File src = juce::File::isAbsolutePath(ref) ? juce::File(ref) : resolveAssetPath(ref, orig);
-        if (!src.existsAsFile()) { error = "Archive asset is missing: " + ref; return false; }
-
-        juce::File dest = recDir.getChildFile(src.getFileName());
-        // Two different sources can share a filename ("vocal.wav" twice); the
-        // second must not silently overwrite the first inside the archive.
-        for (int suffix = 2; suffix < 1000 && dest.existsAsFile() && !dest.hasIdenticalContentTo(src); ++suffix) {
-            dest = recDir.getChildFile(src.getFileNameWithoutExtension()
-                                       + "_" + juce::String(suffix) + src.getFileExtension());
-        }
-        if (dest.existsAsFile() && !dest.hasIdenticalContentTo(src)) {
-            error = "Could not choose a unique archive name for asset: " + ref; return false;
-        }
-        if (!dest.existsAsFile() && !src.copyFileTo(dest)) {
-            error = "Could not copy archive asset: " + ref; return false;
-        }
-
-        rewritten[ref] = "recorded_audio/" + dest.getFileName().toStdString();
-        copyCount++;
-    }
-
-    auto rewrite = [&rewritten](std::string& ref) {
-        auto it = rewritten.find(ref);
-        if (it != rewritten.end()) ref = it->second;
-    };
-    rewrite(arch.referenceTrackPath);
-    for (auto& trk : arch.tracks) {
-        for (auto& reg : trk.regions) {
-            rewrite(reg.fileReference);
-            for (auto& tk : reg.takes) {
-                rewrite(tk.fileReference);
-            }
-        }
-    }
-    return true;
-}
-
+// F72: the archive is written by the Save transaction (ProjectArchive.cpp), so it carries
+// exactly what File > Save As carries -- frozen renders and imported instruments with their
+// samples included, which the archive's own copier used to leave behind -- and it appears
+// whole or not at all. Named versions travel beside the song as before (F49 s2).
 ArchiveResult PublishService::archiveProject(const ProjectState& project, const ArchiveParams& params) {
-    ArchiveResult res;
-    juce::File destFolder;
-    // A refusal is a refusal. This used to fall back to the raw argument when the
-    // resolver returned nothing, which turned "I will not resolve that" into
-    // "proceed unchecked" (R21 s1 item 2).
-    if (!resolveExportDestination("destination_folder", params.destinationFolder, project, destFolder, res.errorMessage)) {
-        return res;
-    }
-    if (!isSafeFileName(params.archiveName)) {
-        res.errorMessage = fileNameRefusal("archive_name", params.archiveName);
-        return res;
-    }
-
-    juce::File archiveDir = destFolder.getChildFile(params.archiveName);
-    if (!archiveDir.createDirectory()) {
-        res.errorMessage = "Failed to create archive directory: " + archiveDir.getFullPathName().toStdString();
-        return res;
-    }
-    juce::File recDir = archiveDir.getChildFile("recorded_audio");
-    recDir.createDirectory();
-
-    int count = 0;
-    ProjectState archState;
-    if (!buildArchivedState(project, recDir, archState, count, res.errorMessage)) return res;
-    juce::File mbxFile = archiveDir.getChildFile(params.archiveName + ".mbx");
-    archState.projectFilePath = mbxFile.getFullPathName().toStdString();
-    archState.sandboxProjectRoot = archiveDir.getFullPathName().toStdString();
-
-    std::string jsonStr = serializeProject(archState, 0.0, false);
-    bool writeOk = writeJobFileAtomically(mbxFile.getFullPathName().toStdString(), [&jsonStr](const std::string& tmp) {
-        juce::File f(tmp);
-        return f.replaceWithText(juce::String(jsonStr));
-    });
-
-    if (!writeOk) {
-        res.errorMessage = "Failed to write project archive file";
-        return res;
-    }
-    // F49 s2: the song's named versions travel with it. They sit beside the archived
-    // file under that file's name, which is where the store is looked for on reopen,
-    // so they survive the archive folder being moved anywhere. An archive that
-    // silently left the versions behind would look complete and not be.
-    std::string versionsError;
-    if (!copyVersionStore(versionStoreFolder(project), versionStoreFolder(archState), res.versionCountCopied, versionsError)) {
-        res.errorMessage = "The archive's song and sounds were written, but its named versions were not: " + versionsError;
-        return res;
-    }
-    res.success = true;
-    res.archiveDirectoryPath = archiveDir.getFullPathName().toStdString();
-    res.projectFilePath = mbxFile.getFullPathName().toStdString();
-    res.assetCountCopied = count;
-    return res;
+    return buildProjectArchive(project, params);
 }
 
 static void applyPublishDefaults(const ProjectState& project, PublishParams& p, DestinationDefinition& destDef) {
     DestinationRegistry::getInstance().scanDefaultDestinationsDirectory();
     if (DestinationRegistry::getInstance().findDestination(p.destinationId, destDef)) {
         if (p.destinationFolder.empty()) p.destinationFolder = destDef.defaultFolder;
-        if (p.format == "wav" && !destDef.format.empty()) p.format = destDef.format;
-        p.bitDepth = destDef.bitDepth;
-        p.bitrateKbps = destDef.bitrateKbps;
+        if (p.format.empty()) p.format = destDef.format;
+        if (p.bitDepth == 0) p.bitDepth = destDef.bitDepth;
+        if (p.bitrateKbps == 0) p.bitrateKbps = destDef.bitrateKbps;
     }
+    if (p.format.empty()) p.format = "wav";
+    if (p.bitDepth == 0) p.bitDepth = 16;
+    if (p.bitrateKbps == 0) p.bitrateKbps = 192;
     if (p.destinationFolder.empty()) p.destinationFolder = "exports";
 }
 
@@ -178,6 +86,18 @@ static bool selectPublishSource(const ProjectState& current, const PublishParams
     result.sourceRevision = prep.version.revision;
     result.sourceVersionId = prep.version.id;
     return true;
+}
+
+/** F72: Finish Song proves each file by decoding it (verifyPublishedAudio). A format this copy of
+    Tocco cannot read back (AAC) is refused before any rendering, rather than rendered and then
+    failed -- or, worse, delivered unchecked. Export Audio can still write it. */
+static std::string undecodableDeliveryRefusal(const std::string& format) {
+    juce::AudioFormatManager readers;
+    readers.registerBasicFormats();
+    const auto* chosen = findExportFormat(format);
+    if (chosen == nullptr || readers.findFormatForFileExtension(chosen->extension) != nullptr) return {};
+    return "Finish Song checks every file it delivers by playing it back, and Tocco cannot read "
+        + chosen->description + " files on this computer. Choose WAV, AIFF or MP3 here; File > Export Audio can still write AAC.";
 }
 
 /** A decoded file, rather than an encoder return code, establishes delivery. */
@@ -284,10 +204,12 @@ PublishResult PublishService::publishSong(const ProjectState& project, const Pub
     PublishParams p = params;
     DestinationDefinition destDef;
     applyPublishDefaults(project, p, destDef);
-    if (p.format != "wav" && p.format != "mp3" && p.format != "m4a" && p.format != "aac") {
-        res.errorMessage = "Finish Song does not support the requested audio format: " + p.format;
+    // F72: the one export-format table decides, for every surface (engine/ExportFormats.h).
+    if (auto refusal = exportFormatRefusal(p.format, p.sampleRate, p.bitDepth, p.bitrateKbps); !refusal.empty()) {
+        res.errorMessage = "Finish Song: " + refusal;
         return res;
     }
+    if (auto refusal = undecodableDeliveryRefusal(p.format); !refusal.empty()) { res.errorMessage = refusal; return res; }
 
     juce::File outDir;
     if (!resolveExportDestination("destination_folder", p.destinationFolder, project, outDir, res.errorMessage)) {
@@ -301,7 +223,7 @@ PublishResult PublishService::publishSong(const ProjectState& project, const Pub
     struct RemoveStage { juce::File path; ~RemoveStage() { if (path != juce::File()) path.deleteRecursively(); } } removeStage{stage};
 
     std::string songTitle = project.projectFilePath.empty() ? "master_export" : juce::File(project.projectFilePath).getFileNameWithoutExtension().toStdString();
-    const juce::String audioName = juce::String(songTitle + "." + p.format);
+    const juce::String audioName = juce::String(songTitle + findExportFormat(p.format)->extension);
     std::string audioPath = stage.getChildFile(audioName).getFullPathName().toStdString();
 
     OfflineRenderParams rParams;
@@ -334,6 +256,14 @@ PublishResult PublishService::publishSong(const ProjectState& project, const Pub
     card.rangeStartBeat = rParams.startBeat;
     card.rangeEndBeat = rParams.endBeat;
     card.tailMode = p.tailMode;
+    std::vector<juce::String> artifacts{audioName, "song_card.json", "SONG_CARD.md"};
+    if (!source.songNotes.empty()) {
+        if (!writeSongNotesFile(stage.getChildFile(kSongNotesFileName), source.songNotes, res.errorMessage)) return res;
+        artifacts.push_back(kSongNotesFileName);
+    }
+    if (p.archiveProject) artifacts.push_back(juce::String(songTitle + "_Archive"));
+    if (p.exportStems) artifacts.push_back("stems");
+    for (const auto& name : artifacts) card.deliveredFiles.push_back(name.toStdString());
     if (!card.writeFiles(stage.getFullPathName().toStdString(), "song_card")) {
         res.errorMessage = "Failed to write song card files.";
         return res;
@@ -358,6 +288,8 @@ PublishResult PublishService::publishSong(const ProjectState& project, const Pub
         sParams.sampleRate = rParams.sampleRate;
         sParams.destinationFolder = stage.getChildFile("stems").getFullPathName().toStdString();
         sParams.format = p.format;
+        sParams.bitDepth = p.bitDepth;       // F72: stems match the master they belong to
+        sParams.bitrateKbps = p.bitrateKbps;
         sParams.isCancelled = p.isCancelled;
         sParams.onProgress = p.onProgress;
         res.stemResult = OfflineRenderService::exportStems(source, sParams);
@@ -368,9 +300,6 @@ PublishResult PublishService::publishSong(const ProjectState& project, const Pub
     }
 
     if (p.isCancelled && p.isCancelled()) { res.errorMessage = "Publish cancelled."; return res; }
-    std::vector<juce::String> artifacts{audioName, "song_card.json", "SONG_CARD.md"};
-    if (p.archiveProject) artifacts.push_back(juce::String(songTitle + "_Archive"));
-    if (p.exportStems) artifacts.push_back("stems");
     if (!commitPublishArtifacts(stage, outDir, artifacts, res.errorMessage)) {
         juce::Array<juce::File> backups;
         stage.getChildFile(".previous").findChildFiles(backups, juce::File::findFilesAndDirectories, false);
@@ -395,7 +324,18 @@ PublishResult PublishService::publishSong(const ProjectState& project, const Pub
             path = outDir.getChildFile("stems").getChildFile(juce::File(path).getFileName()).getFullPathName().toStdString();
     }
     res.songCard = card;
+    for (const auto& name : artifacts) res.deliveredFiles.push_back(outDir.getChildFile(name).getFullPathName().toStdString());
+    res.dependencies = pluginDependencySentences(source);
     return res;
+}
+
+bool writeSongNotesFile(const juce::File& file, const std::string& notes, std::string& error) {
+    // UTF-8 with a byte-order mark, so a Windows text editor shows "café" and not "cafÃ©".
+    if (!file.replaceWithText(juce::String::fromUTF8(notes.c_str(), static_cast<int>(notes.size())), false, true, "\r\n")) {
+        error = "Could not write the song notes to '" + file.getFullPathName().toStdString() + "'.";
+        return false;
+    }
+    return true;
 }
 
 ExportLyricsResult PublishService::exportLyrics(const ProjectState& project, const ExportLyricsParams& params) {

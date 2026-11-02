@@ -9,6 +9,7 @@
 #include <engine/LoopAudition.h>
 #include <atomic>
 #include <memory>
+#include <map>
 #include <set>
 #include <utility>
 #include <vector>
@@ -102,6 +103,7 @@ public:
         std::string key;
         std::string role;
         std::string sourceCategory;
+        std::string author, licence;
         std::string bpmConfidence;
         std::string keyConfidence;
         double pickupBeats{0.0};
@@ -132,7 +134,8 @@ private:
     juce::ToggleButton mFavoriteButton{"Favorite"};
     void initLayout();
     void initPreviewControls();
-    void refreshFileList();
+    void refreshFileList(bool discoverInBackground = false);
+    void applyDiscoveredLibrary(const LoopLibrary& library);
     void rebuildMetadataFromLibrary(const LoopLibrary& library);
     void appendMetadataEntry(const LoopAsset& asset,
                              std::set<std::string>& keys, std::set<std::string>& genres,
@@ -145,7 +148,9 @@ private:
     juce::String scanStatusText(const LoopLibrary& library) const;
     void chooseFolder();
     void showPackMenu();
-    void choosePack();
+    void choosePack(std::string action = "install");
+    void inspectPackBeforeAcquire(const std::string& target, const std::string& action);
+    void createSelectedLoop();
     void runPackOperation(const std::string& action, const std::string& target);
     void removeUserFolder();
     void cancelValidationScan(const juce::String& status);
@@ -164,7 +169,9 @@ private:
     juce::Array<juce::File> mAllFiles;
     juce::StringArray mMissingFiles;
     juce::Array<juce::File> mFilteredFiles;
-    std::vector<LoopMetadata> mMetadataList;
+    // Folder identity matters: two registered folders may contain the same name.
+    // Index once per refresh instead of linearly searching every row for each filter.
+    std::map<std::pair<std::string, std::string>, LoopMetadata> mMetadataByFile;
 
     juce::Label mTitleLabel;
     juce::TextButton mSetFolderButton{"Add..."};
@@ -176,6 +183,7 @@ private:
         mLoopsFolder names. Replaces the old single-folder mFolderLabel. */
     juce::ComboBox mFolderSelectCombo;
     juce::Label mScanStatusLabel;
+    juce::String mDiscoveryProblem;
     juce::TextEditor mSearchBox;
     juce::ComboBox mKeyFilterCombo;
     juce::ComboBox mGenreFilterCombo;
@@ -285,6 +293,12 @@ private:
     /** The scan currently running, kept so it can be cancelled when the folder
         changes or the panel goes away. Null when none is running. */
     std::shared_ptr<ValidationScan> mValidationScan;
+    void beginLibraryDiscovery(const juce::File& starter);
+    void queueLibraryDiscovery(std::shared_ptr<ValidationScan> scan,
+        std::shared_ptr<LoopLibrary> library, juce::File starter, std::vector<juce::File> folders);
+    void finishLibraryDiscovery(const std::shared_ptr<ValidationScan>& scan,
+        const LoopLibrary& library, JobStatus status, const std::string& error);
+
 
     /** Verifies every file in the folder at BROWSER VERDICT depth (R27 sitting 2),
         on the JobQueue (R27 sitting 2b). It used to run a full YIN pitch analysis

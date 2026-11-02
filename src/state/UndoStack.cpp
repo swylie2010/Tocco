@@ -9,6 +9,7 @@
 #include <state/TranspositionAdmission.h>
 #include <common/AppLogger.h>
 #include <juce_core/juce_core.h>
+#include <algorithm>
 #include <optional>
 #include <set>
 
@@ -16,11 +17,9 @@ namespace MusiqueBox {
 
 namespace {
 
-/** The current song owns conversation history; duplicating it per edit wastes the Undo budget. */
-std::string musicalSnapshot(const ProjectState& project) {
-    auto music = project;
-    music.collaborationHistoryJson.clear();
-    auto snapshot = juce::JSON::parse(juce::String(serializeProject(music, 0.0, false)));
+/** Which conversation proposals were accepted or undone: the small map an Undo side keeps
+    instead of the whole conversation history (which the current song owns). */
+juce::var collaborationStatuses(const ProjectState& project) {
     juce::var statuses(new juce::DynamicObject());
     const auto rows = collaborationHistory(project).getProperty("candidates", {});
     for (const auto& row : *rows.getArray()) {
@@ -28,14 +27,116 @@ std::string musicalSnapshot(const ProjectState& project) {
         if (status == "accepted" || status == "undone")
             statuses.getDynamicObject()->setProperty(row.getProperty("id", "").toString(), status);
     }
-    snapshot.getDynamicObject()->setProperty("_collaboration_statuses", statuses);
-    return juce::JSON::toString(snapshot, true).toStdString();
+    return statuses;
+}
+
+/** F73: one side of an Undo entry -- a COPY of the song, not its JSON.
+ *
+ *  WHY. Until F73 every edit serialised the whole song to JSON before and after it
+ *  (serialise, parse, print again: ~257 ms each for a 255-track, 1,000-region song,
+ *  measured by test_f73_edit_cost.cpp), so a mute took half a second. Copying the
+ *  same song takes about a third of a millisecond. JSON is now made only where it is
+ *  needed: saving the history, and the locked-track check.
+ *  The copy also restores EXACTLY; the JSON round trip "upgraded" older-shaped regions. */
+struct MusicalState {
+    std::shared_ptr<const ProjectState> song;  // conversation history cleared
+    juce::var statuses;
+    size_t bytes{0};                           // F73: approxSongBytes(*song)
+};
+
+/* F73: about how much memory one copy of a song holds -- what an Undo side costs.
+   WHY. A side is a whole copy of the song (F73's Undo by copy), and the history keeps
+   two per step: on the 64-track qualification song (~1,150 regions) that came to
+   hundreds of MiB for 100 steps, kept even after the agent's New Project (which an
+   agent can undo). The history now keeps itself under a byte budget, so it needs a size.
+   HOW. The struct sizes plus what the big variable parts hold on the heap: regions,
+   notes, controller events, takes and their timing, automation, plugin states and the
+   long strings. Small fixed fields are inside sizeof. It errs LOW (strings of 15 bytes
+   or fewer live inside their struct; some rarely-large fields are not walked), so the
+   budget it guards is, if anything, a little more generous than it says. */
+size_t heapBytes(const std::string& s) { return s.capacity() > 15 ? s.capacity() + 1 : 0; }
+
+template <typename T>
+size_t vectorBytes(const std::vector<T>& v) { return v.capacity() * sizeof(T); }
+
+size_t notesBytes(const std::vector<MidiNote>& notes) {
+    size_t total = vectorBytes(notes);
+    for (const auto& note : notes) total += heapBytes(note.id) + heapBytes(note.lyric);
+    return total;
+}
+
+size_t timingBytes(const TimingMap& map) { return vectorBytes(map.anchors); }
+
+size_t takeBytes(const Take& take) {
+    size_t total = notesBytes(take.midiNotes) + vectorBytes(take.controllerEvents)
+                 + heapBytes(take.fileReference) + heapBytes(take.pitchProfileJson)
+                 + timingBytes(take.timingMap) + timingBytes(take.proposedTimingMap)
+                 + vectorBytes(take.timingAlternatives) + vectorBytes(take.capturedTempoMap.events);
+    for (const auto& alternative : take.timingAlternatives) total += timingBytes(alternative);
+    return total;
+}
+
+size_t regionBytes(const Region& region) {
+    size_t total = notesBytes(region.midiNotes) + vectorBytes(region.controllerEvents)
+                 + heapBytes(region.id) + heapBytes(region.name) + heapBytes(region.fileReference)
+                 + heapBytes(region.lyrics) + heapBytes(region.singingRequestPayload)
+                 + vectorBytes(region.takes);
+    for (const auto& take : region.takes) total += takeBytes(take);
+    return total;
+}
+
+size_t insertBytes(const InsertEffect& insert) {
+    return heapBytes(insert.stateBase64) + heapBytes(insert.pluginPath)
+         + insert.parameters.size() * 64 + vectorBytes(insert.pluginAssetPaths);
+}
+
+size_t lanesBytes(const std::vector<AutomationLane>& lanes) {
+    size_t total = vectorBytes(lanes);
+    for (const auto& lane : lanes) total += vectorBytes(lane.points);
+    return total;
+}
+
+size_t approxSongBytes(const ProjectState& song) {
+    size_t total = sizeof(ProjectState) + vectorBytes(song.tracks) + lanesBytes(song.masterAutomationLanes);
+    for (const auto& insert : song.masterInserts) total += sizeof(InsertEffect) + insertBytes(insert);
+    for (const auto& track : song.tracks) {
+        total += vectorBytes(track.regions) + vectorBytes(track.inserts) + lanesBytes(track.automationLanes);
+        for (const auto& region : track.regions) total += regionBytes(region);
+        for (const auto& insert : track.inserts) total += insertBytes(insert);
+    }
+    return total;
+}
+
+MusicalState captureMusic(const ProjectState& project) {
+    auto music = std::make_shared<ProjectState>(project);
+    music->collaborationHistoryJson.clear();
+    const size_t bytes = approxSongBytes(*music);
+    return {std::move(music), collaborationStatuses(project), bytes};
+}
+
+/** The JSON form of one side: the song as a save writes it, with the statuses added.
+    F73: the statuses go in as text before the closing brace. This used to parse the
+    whole song back and print it again just to add one small property -- two more
+    passes over ~2 MB for the biggest qualified song (~150 ms of ~257). */
+std::string snapshotJson(const ProjectState& music, const juce::var& statuses) {
+    std::string json = serializeProject(music, 0.0, false);
+    // A history saved before the statuses existed has none, and keeps none.
+    if (!statuses.isObject()) return json;
+    const auto close = json.find_last_of('}');
+    if (close == std::string::npos) return json;
+    json.insert(close, ",\"_collaboration_statuses\":" + juce::JSON::toString(statuses, true).toStdString());
+    return json;
+}
+
+/** The current song owns conversation history; duplicating it per edit wastes the Undo budget. */
+std::string musicalSnapshot(const ProjectState& project) {
+    const auto music = captureMusic(project);
+    return snapshotJson(*music.song, music.statuses);
 }
 
 /** A tiny status map distinguishes Undo from eviction out of the 64-entry attribution window. */
-void restoreConversation(const std::string& json, const ProjectState& current, ProjectState& restored) {
+void restoreConversationStatuses(const juce::var& statuses, const ProjectState& current, ProjectState& restored) {
     preserveCollaborationHistory(current, restored);
-    const auto statuses = juce::JSON::parse(juce::String(json)).getProperty("_collaboration_statuses", {});
     if (!statuses.isObject()) return; // Older sidecars keep their existing attribution-based migration.
     auto root = collaborationHistory(restored);
     auto* rows = root.getDynamicObject()->getProperty("candidates").getArray();
@@ -61,31 +162,53 @@ void restoreConversation(const std::string& json, const ProjectState& current, P
  * garbage collector be trusted; without it the collector is guessing, and
  * guessing wrong costs Sowily a take he could otherwise have got back.
  */
-void logReleasedFiles(const Command& cmd, const ProjectState& project, const char* why) {
-    std::vector<std::string> files;
-    cmd.collectReferencedFiles(files, project);
-    std::set<std::string> unique(files.begin(), files.end());
-    for (const auto& f : unique) {
-        if (f.empty()) continue;
-        writeGlobalAppLog("UNDO_RELEASE", std::string("released (") + why + "): " + f);
-    }
+void logReleasedFiles(const Command& cmd, const ProjectState& project, const char* why);   // after SnapshotCommand
+
+/** The audio files one song refers to, as it stores them (unresolved). */
+void addSongRefs(const ProjectState& song, std::set<std::string>& refs) {
+    for (const auto& track : song.tracks)
+        for (const auto& region : track.regions) {
+            if (region.type == RegionType::Audio) refs.insert(region.fileReference);
+            for (const auto& take : region.takes) refs.insert(take.fileReference);
+        }
 }
 
 } // namespace
 
 class SnapshotCommand : public Command {
 public:
-    SnapshotCommand(const std::string& name, const std::string& jsonBefore, const std::string& jsonAfter,
-                    bool replacesWholeSong = false)
-        : mName(name), mJsonBefore(jsonBefore), mJsonAfter(jsonAfter), mReplacesWholeSong(replacesWholeSong) {}
+    /** One side: a captured copy of the song (a live edit), or its JSON (read from a saved history). */
+    struct Side {
+        MusicalState music;
+        std::string json;
+        /** The JSON form: kept, or made from the copy (not cached -- that would double the memory). */
+        std::string asJson() const { return music.song ? snapshotJson(*music.song, music.statuses) : json; }
+        /** The song this side holds, parsed from the JSON when it was loaded from disk. */
+        bool songInto(ProjectState& out) const {
+            if (music.song) { out = *music.song; return true; }
+            return deserializeProject(json, out);
+        }
+        juce::var statuses() const {
+            return music.song ? music.statuses
+                              : juce::JSON::parse(juce::String(json)).getProperty("_collaboration_statuses", {});
+        }
+        /** About what this side keeps in memory: its copy of the song, or its JSON. */
+        size_t bytes() const { return music.song ? music.bytes : json.capacity(); }
+    };
+
+    SnapshotCommand(const std::string& name, MusicalState before, MusicalState after, bool replacesWholeSong)
+        : mName(name), mBefore{std::move(before), {}}, mAfter{std::move(after), {}}, mReplacesWholeSong(replacesWholeSong) {}
+    SnapshotCommand(const std::string& name, const std::string& jsonBefore, const std::string& jsonAfter)
+        : mName(name), mBefore{{}, jsonBefore}, mAfter{{}, jsonAfter} {}
     bool replacesWholeSong() const override { return mReplacesWholeSong; }
+    size_t approxMemoryBytes() const override { return mBefore.bytes() + mAfter.bytes(); }
 
     bool execute(ProjectState& project) override {
-        return restoreSnapshot(mJsonAfter, project);
+        return restoreSnapshot(mAfter, project);
     }
 
     bool undo(ProjectState& project) override {
-        return restoreSnapshot(mJsonBefore, project);
+        return restoreSnapshot(mBefore, project);
     }
 
     std::string getName() const override { return mName; }
@@ -101,18 +224,10 @@ public:
             juce::File f = resolveAssetPath(ref, project);
             outFiles.push_back(f == juce::File() ? ref : f.getFullPathName().toStdString());
         };
-        ProjectState stateBefore;
-        if (deserializeProject(mJsonBefore, stateBefore)) {
-            for (const auto& track : stateBefore.tracks) {
-                for (const auto& region : track.regions) {
-                    if (region.type == RegionType::Audio) add(region.fileReference);
-                    for (const auto& take : region.takes) add(take.fileReference);
-                }
-            }
-        }
-        ProjectState stateAfter;
-        if (deserializeProject(mJsonAfter, stateAfter)) {
-            for (const auto& track : stateAfter.tracks) {
+        for (const Side* side : {&mBefore, &mAfter}) {
+            ProjectState state;
+            if (!side->songInto(state)) continue;
+            for (const auto& track : state.tracks) {
                 for (const auto& region : track.regions) {
                     if (region.type == RegionType::Audio) add(region.fileReference);
                     for (const auto& take : region.takes) add(take.fileReference);
@@ -121,13 +236,19 @@ public:
         }
     }
 
-    std::string getJsonBefore() const { return mJsonBefore; }
-    std::string getJsonAfter() const { return mJsonAfter; }
+    std::string getJsonBefore() const { return mBefore.asJson(); }
+    std::string getJsonAfter() const { return mAfter.asJson(); }
+    const Side& before() const { return mBefore; }
+    const Side& after() const { return mAfter; }
 
 private:
-    static bool restoreSnapshot(const std::string& json, ProjectState& project) {
+    static bool restoreSnapshot(const Side& side, ProjectState& project) {
         ProjectState restored;
-        if (!deserializeProject(json, restored)) return false;
+        if (!side.songInto(restored)) return false;
+        // The load migration the JSON round trip used to apply on every Undo (F62 and F68 s2
+        // tests pin it): a take-less region comes back with its payload as Take 1.
+        for (auto& track : restored.tracks)
+            for (auto& region : track.regions) materializeLegacyTake(region);
         // The open file, sandbox boundary and durable song identity belong to
         // the container being edited, not to an individual musical revision.
         // Restoring an older snapshot must not turn a saved song back into an
@@ -135,14 +256,14 @@ private:
         restored.projectFilePath = project.projectFilePath;
         restored.sandboxProjectRoot = project.sandboxProjectRoot;
         if (!project.projectId.empty()) restored.projectId = project.projectId;
-        restoreConversation(json, project, restored);
+        restoreConversationStatuses(side.statuses(), project, restored);
         project = std::move(restored);
         return true;
     }
 
     std::string mName;
-    std::string mJsonBefore;
-    std::string mJsonAfter;
+    Side mBefore;
+    Side mAfter;
     bool mReplacesWholeSong{false}; // F59: Undo/Redo of New/Open/Restore is not a lockable edit
 };
 
@@ -183,7 +304,11 @@ bool UndoStack::wouldBreakProtection(Command& entry, const ProjectState& project
     ProjectState candidate = project;
     const bool replayed = isUndo ? entry.undo(candidate) : entry.execute(candidate);
     if (!replayed) return false; // the ordinary path reports its own failure
-    const auto refusal = protectedEditRefusal(musicalSnapshot(loadedNow), musicalSnapshot(candidate),
+    // F73: an entry restores a COPY now, not a re-loaded JSON, so the candidate is put in
+    // the loaded form too -- the two sides are compared as the same kind of thing.
+    ProjectState loadedCandidate;
+    if (!deserializeProject(musicalSnapshot(candidate), loadedCandidate)) loadedCandidate = candidate;
+    const auto refusal = protectedEditRefusal(musicalSnapshot(loadedNow), musicalSnapshot(loadedCandidate),
                                               std::string(isUndo ? "Undo " : "Redo ") + entry.getName());
     if (refusal.empty()) return false;
     mLastErrorMsg = refusal;
@@ -204,7 +329,7 @@ bool UndoStack::executeCommand(std::unique_ptr<Command> cmd, ProjectState& proje
         if (outCreatedId) *outCreatedId = cmd->getCreatedId();
         return queued;
     }
-    std::string jsonBefore = musicalSnapshot(project);
+    MusicalState before = captureMusic(project);   // F73: a copy, ~0.3 ms, not JSON
     std::string cmdName = cmd->getName();
     // F59: read protection BEFORE the edit, and keep an exact copy to put back. (Restoring
     // from the JSON snapshot is not exact: loading upgrades older-shaped regions.)
@@ -221,8 +346,12 @@ bool UndoStack::executeCommand(std::unique_ptr<Command> cmd, ProjectState& proje
             mLastErrorMsg = pitchError;
             return false;
         }
-        std::string jsonAfter = musicalSnapshot(project);
-        if (guardProtected && refuseProtectedChange(jsonBefore, jsonAfter, cmdName, *exactBefore, project)) return false;
+        MusicalState after = captureMusic(project);
+        // The locked-track check compares the songs in their saved form, so only a song
+        // with a locked or frozen track pays for the JSON.
+        if (guardProtected && refuseProtectedChange(snapshotJson(*before.song, before.statuses),
+                                                    snapshotJson(*after.song, after.statuses),
+                                                    cmdName, *exactBefore, project)) return false;
         mLastResultMessage = cmd->getResultMessage();
         if (outCreatedId) {
             *outCreatedId = cmd->getCreatedId();
@@ -239,7 +368,7 @@ bool UndoStack::executeCommand(std::unique_ptr<Command> cmd, ProjectState& proje
         mIsDirty = true;
         mVersion++;
         
-        auto snapCmd = std::make_unique<SnapshotCommand>(cmdName, jsonBefore, jsonAfter, cmd->replacesWholeSong());
+        auto snapCmd = std::make_unique<SnapshotCommand>(cmdName, std::move(before), std::move(after), cmd->replacesWholeSong());
         snapCmd->setVersionStamp(mVersion);
         mUndoHistory.push_back(std::move(snapCmd));
 
@@ -251,6 +380,7 @@ bool UndoStack::executeCommand(std::unique_ptr<Command> cmd, ProjectState& proje
             }
             mUndoHistory.erase(mUndoHistory.begin());
         }
+        keepWithinMemoryBudget(project);
         mHasUnsavedChanges = true;
         return true;
     }
@@ -329,6 +459,41 @@ bool UndoStack::redo(ProjectState& project) {
     return false;
 }
 
+size_t UndoStack::approxHistoryBytes() const {
+    size_t total = 0;
+    for (const auto* history : {&mUndoHistory, &mRedoHistory})
+        for (const auto& cmd : *history)
+            if (cmd) total += cmd->approxMemoryBytes();
+    return total;
+}
+
+/** F73: drops the OLDEST Undo steps while the whole history (Undo and Redo) is over
+    mMemoryBudgetBytes. Always keeps the newest step, so the last edit can be undone
+    whatever the song's size. Side effects: logs each dropped step's released files
+    (R22 s3 rule 5) and one line saying how many steps the budget dropped. */
+void UndoStack::keepWithinMemoryBudget(const ProjectState& project) {
+    size_t total = approxHistoryBytes();
+    size_t dropped = 0;
+    while (total > mMemoryBudgetBytes && mUndoHistory.size() > 1) {
+        const auto& oldest = mUndoHistory.front();
+        if (oldest) {
+            total -= std::min(total, oldest->approxMemoryBytes());
+            logReleasedFiles(*oldest, project, "undo memory budget");
+        }
+        mUndoHistory.erase(mUndoHistory.begin());
+        ++dropped;
+    }
+    // Said once per history: past the budget every edit drops a step, and a line per edit
+    // is how the app log once reached 20 MB.
+    if (dropped > 0 && !mBudgetReachedLogged) {
+        mBudgetReachedLogged = true;
+        writeGlobalAppLog("UNDO_BUDGET", "dropped the oldest " + std::to_string(dropped)
+            + " Undo step(s): the history keeps about " + std::to_string(total / (1024 * 1024))
+            + " MiB in " + std::to_string(mUndoHistory.size()) + " step(s) (budget "
+            + std::to_string(mMemoryBudgetBytes / (1024 * 1024)) + " MiB); older steps go as new ones come");
+    }
+}
+
 void UndoStack::clear(const ProjectState* project) {
     // R22 s3 rule 5: clearing the history drops every entry at once, so every
     // file those entries were holding is released at once. Say so.
@@ -342,6 +507,7 @@ void UndoStack::clear(const ProjectState* project) {
     }
     mUndoHistory.clear();
     mRedoHistory.clear();
+    mBudgetReachedLogged = false;
     mIsDirty = true;
     mVersion++;
     mMidiNotesDirty = true;
@@ -360,9 +526,9 @@ void UndoStack::collectReferencedFiles(std::vector<std::string>& outFiles, const
 
 void UndoStack::collectReferencedAssets(std::vector<std::pair<std::string, std::string>>& outAssets,
                                         const ProjectState& project) const {
-    auto collectSnapshot = [&](const std::string& json) {
+    auto collectSnapshot = [&](const SnapshotCommand::Side& side) {
         ProjectState snapshot;
-        if (!deserializeProject(json, snapshot)) return;
+        if (!side.songInto(snapshot)) return;
         snapshot.projectFilePath = project.projectFilePath;
         snapshot.sandboxProjectRoot = project.sandboxProjectRoot;
         forEachAssetRef(snapshot, [&](const std::string& ref, const AssetRefSite&) {
@@ -374,14 +540,112 @@ void UndoStack::collectReferencedAssets(std::vector<std::pair<std::string, std::
     auto visit = [&](const auto& history) {
         for (const auto& cmd : history) {
             if (const auto* snapshot = dynamic_cast<const SnapshotCommand*>(cmd.get())) {
-                collectSnapshot(snapshot->getJsonBefore());
-                collectSnapshot(snapshot->getJsonAfter());
+                collectSnapshot(snapshot->before());
+                collectSnapshot(snapshot->after());
             }
         }
     };
     visit(mUndoHistory);
     visit(mRedoHistory);
 }
+
+namespace {
+
+/** R22 s3 rule 5 (comment above the declaration), F73: only the files the CURRENT song no
+    longer refers to are named -- the song still holds the rest, so dropping this entry
+    releases nothing of theirs. References are compared as the song stores them first
+    (cheap), and only the leftovers are resolved and logged. Until F73 every file the entry
+    referred to was resolved and logged on every eviction: with 255 files and a full
+    history that was ~200 ms and 255 log lines on EVERY edit (probe 5). */
+void logReleasedFiles(const Command& cmd, const ProjectState& project, const char* why) {
+    const auto* snap = dynamic_cast<const SnapshotCommand*>(&cmd);
+    if (snap == nullptr) {   // not a song snapshot: name what it says it holds, as before
+        std::vector<std::string> files;
+        cmd.collectReferencedFiles(files, project);
+        for (const auto& f : std::set<std::string>(files.begin(), files.end()))
+            if (!f.empty()) writeGlobalAppLog("UNDO_RELEASE", std::string("released (") + why + "): " + f);
+        return;
+    }
+    std::set<std::string> kept, dropped;
+    addSongRefs(project, kept);
+    for (const auto* side : {&snap->before(), &snap->after()}) {
+        ProjectState s;
+        if (side->songInto(s)) addSongRefs(s, dropped);
+    }
+    for (const auto& ref : dropped) {
+        if (ref.empty() || kept.count(ref) != 0) continue;
+        // R22 s1 rule 3: a reference that will not resolve is still a reference -- name it as it stands.
+        const juce::File f = resolveAssetPath(ref, project);
+        writeGlobalAppLog("UNDO_RELEASE", std::string("released (") + why + "): "
+                          + (f == juce::File() ? ref : f.getFullPathName().toStdString()));
+    }
+}
+
+/** F73: the most Undo history one save writes. A history is two whole songs per step:
+    for a 255-track, 1,000-region song that is ~4 MB a step, so 100 steps were ~400 MB
+    -- over a minute of the window frozen at every save, and a file the loader refuses
+    (its limit is 64 MiB). The newest steps that fit are kept; for an ordinary song
+    (tens of KB a step) all 100 fit, as before. 8 MiB is MY call: the biggest song
+    qualified keeps its last step or two and its save stays well under a second;
+    a 24 MiB first try took 5 s (test_f73_edit_cost.cpp). */
+constexpr size_t kPersistedHistoryBytes = 8u * 1024u * 1024u;
+
+/** One side as saved: this song's id, its files' new names (Save As, archive), its statuses. */
+std::string savedSide(const SnapshotCommand::Side& side, const std::string& projectId,
+                      const std::map<std::string, std::string>* rewrites) {
+    ProjectState snapshot;
+    if (!side.songInto(snapshot)) return side.json;
+    snapshot.projectId = projectId;
+    if (rewrites) {
+        forEachAssetRef(snapshot, [&](std::string& ref, const AssetRefSite&) {
+            if (const auto it = rewrites->find(ref); it != rewrites->end()) ref = it->second;
+        });
+    }
+    return snapshotJson(snapshot, side.statuses());
+}
+
+/** One history entry as saved; `bytes` = the size of its two songs. */
+juce::var savedEntry(const Command& cmd, const ProjectState& current, const std::string& projectId,
+                     const std::map<std::string, std::string>* rewrites, size_t& bytes) {
+    juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+    obj->setProperty("name", juce::String(cmd.getName()));
+    std::string before, after;
+    if (const auto* snap = dynamic_cast<const SnapshotCommand*>(&cmd)) {
+        before = savedSide(snap->before(), projectId, rewrites);
+        after = savedSide(snap->after(), projectId, rewrites);
+    } else {
+        before = after = musicalSnapshot(current);
+    }
+    bytes = before.size() + after.size();
+    obj->setProperty("json_before", juce::String(before));
+    obj->setProperty("json_after", juce::String(after));
+    return juce::var(obj.get());
+}
+
+/** The entries nearest the present (the back of the list) first, until `budgetLeft` is
+    spent; returned in their original order. `omitted` = how many older ones did not fit. */
+juce::Array<juce::var> savedHistory(const std::vector<std::unique_ptr<Command>>& history, const ProjectState& current,
+                                    const std::string& projectId, const std::map<std::string, std::string>* rewrites,
+                                    size_t& budgetLeft, int& omitted) {
+    std::vector<juce::var> newestFirst;
+    omitted = 0;
+    size_t lastBytes = 0; // a step costs about what the one after it did: stop BEFORE writing one that won't fit
+    for (auto it = history.rbegin(); it != history.rend(); ++it) {
+        if (!*it) continue;
+        size_t bytes = 0;
+        if (lastBytes > budgetLeft) { omitted = static_cast<int>(std::distance(it, history.rend())); break; }
+        auto entry = savedEntry(**it, current, projectId, rewrites, bytes);
+        if (bytes > budgetLeft) { omitted = static_cast<int>(std::distance(it, history.rend())); break; }
+        budgetLeft -= bytes;
+        lastBytes = bytes;
+        newestFirst.push_back(std::move(entry));
+    }
+    juce::Array<juce::var> inOrder;
+    for (auto it = newestFirst.rbegin(); it != newestFirst.rend(); ++it) inOrder.add(*it);
+    return inOrder;
+}
+
+} // namespace
 
 bool UndoStack::saveToFile(const std::string& filePath, const ProjectState& currentProject,
                            const std::string& projectId, const std::string& contentHash,
@@ -392,57 +656,19 @@ bool UndoStack::saveToFile(const std::string& filePath, const ProjectState& curr
     root->setProperty("project_id", juce::String(projectId));
     root->setProperty("project_content_hash", juce::String(contentHash));
 
-    auto rewrittenSnapshot = [&](const std::string& json) {
-        ProjectState snapshot;
-        if (!deserializeProject(json, snapshot)) return json;
-        snapshot.projectId = projectId;
-        if (referenceRewrites) {
-            forEachAssetRef(snapshot, [&](std::string& ref, const AssetRefSite&) {
-                if (const auto it = referenceRewrites->find(ref); it != referenceRewrites->end()) ref = it->second;
-            });
-        }
-        auto rewritten = juce::JSON::parse(juce::String(serializeProject(snapshot, 0.0, false)));
-        const auto statuses = juce::JSON::parse(juce::String(json)).getProperty("_collaboration_statuses", {});
-        if (statuses.isObject()) rewritten.getDynamicObject()->setProperty("_collaboration_statuses", statuses);
-        return juce::JSON::toString(rewritten, true).toStdString();
-    };
-
-    juce::Array<juce::var> undoArr;
-    for (const auto& cmd : mUndoHistory) {
-        if (!cmd) continue;
-        juce::DynamicObject::Ptr obj = new juce::DynamicObject();
-        obj->setProperty("name", juce::String(cmd->getName()));
-        
-        auto* snapCmd = dynamic_cast<const SnapshotCommand*>(cmd.get());
-        if (snapCmd) {
-            obj->setProperty("json_before", juce::String(rewrittenSnapshot(snapCmd->getJsonBefore())));
-            obj->setProperty("json_after", juce::String(rewrittenSnapshot(snapCmd->getJsonAfter())));
-        } else {
-            std::string stateJson = musicalSnapshot(currentProject);
-            obj->setProperty("json_before", juce::String(stateJson));
-            obj->setProperty("json_after", juce::String(stateJson));
-        }
-        undoArr.add(juce::var(obj.get()));
+    // F73: newest first, until the budget is spent (see kPersistedHistoryBytes).
+    size_t budgetLeft = kPersistedHistoryBytes;
+    int omittedUndo = 0, omittedRedo = 0;
+    root->setProperty("undo_history", savedHistory(mUndoHistory, currentProject, projectId, referenceRewrites, budgetLeft, omittedUndo));
+    root->setProperty("redo_history", savedHistory(mRedoHistory, currentProject, projectId, referenceRewrites, budgetLeft, omittedRedo));
+    if (omittedUndo + omittedRedo > 0) {
+        root->setProperty("omitted_undo_entries", omittedUndo);
+        root->setProperty("omitted_redo_entries", omittedRedo);
+        writeGlobalAppLog("UNDO_SAVE", "kept the newest " + std::to_string(mUndoHistory.size() - static_cast<size_t>(omittedUndo))
+            + " Undo steps in the saved history; " + std::to_string(omittedUndo) + " older Undo and "
+            + std::to_string(omittedRedo) + " Redo steps were not saved (the song is large; budget "
+            + std::to_string(kPersistedHistoryBytes / (1024 * 1024)) + " MiB).");
     }
-    root->setProperty("undo_history", undoArr);
-
-    juce::Array<juce::var> redoArr;
-    for (const auto& cmd : mRedoHistory) {
-        if (!cmd) continue;
-        juce::DynamicObject::Ptr obj = new juce::DynamicObject();
-        obj->setProperty("name", juce::String(cmd->getName()));
-        auto* snapCmd = dynamic_cast<const SnapshotCommand*>(cmd.get());
-        if (snapCmd) {
-            obj->setProperty("json_before", juce::String(rewrittenSnapshot(snapCmd->getJsonBefore())));
-            obj->setProperty("json_after", juce::String(rewrittenSnapshot(snapCmd->getJsonAfter())));
-        } else {
-            std::string stateJson = musicalSnapshot(currentProject);
-            obj->setProperty("json_before", juce::String(stateJson));
-            obj->setProperty("json_after", juce::String(stateJson));
-        }
-        redoArr.add(juce::var(obj.get()));
-    }
-    root->setProperty("redo_history", redoArr);
 
     juce::String jsonStr = juce::JSON::toString(juce::var(root.get()));
     juce::File targetFile(filePath);

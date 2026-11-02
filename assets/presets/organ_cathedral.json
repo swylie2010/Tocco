@@ -1,0 +1,60 @@
+{
+    "name": "Cathedral Organ",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Organ",
+    "family": "organ",
+    "tags": [
+        "organ",
+        "pipe",
+        "cathedral",
+        "hall"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/pipe_organ/OrganLoud.sfz",
+    "inserts": [
+        {
+            "type": "Reverb",
+            "parameters": {
+                "room_size": 0.95,
+                "damping": 0.3,
+                "wet_level": 0.4,
+                "dry_level": 0.6
+            }
+        }
+    ],
+    "insertion_trim_db": 7.5,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "space",
+            "label": "Space",
+            "purpose": "The size of the church and how much of it you hear",
+            "kind": "pad",
+            "x_label": "Size",
+            "y_label": "Distance",
+            "smoothing_ms": 60,
+            "targets": [
+                {
+                    "min": 0.9,
+                    "max": 1.0,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "room_size"
+                },
+                {
+                    "min": 0.2,
+                    "max": 0.6,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "wet_level",
+                    "axis": "y"
+                }
+            ],
+            "default": [
+                0.5,
+                0.5
+            ]
+        }
+    ]
+}

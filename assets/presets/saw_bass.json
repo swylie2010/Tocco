@@ -1,9 +1,90 @@
 {
     "name": "Saw Bass",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Bass",
+    "family": "bass",
+    "tags": [
+        "bass",
+        "synth",
+        "saw",
+        "edm"
+    ],
     "type": "synth",
-    "attack": 0.02,
+    "wave_shape": 3,
+    "attack": 0.004,
     "decay": 0.25,
-    "sustain": 0.5,
-    "release": 0.15,
-    "wave_shape": 3
+    "sustain": 0.6,
+    "release": 0.1,
+    "inserts": [
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 150.0,
+                "peak_q": 0.7,
+                "peak_gain": 2.0
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 4500.0,
+                "peak_q": 0.5,
+                "peak_gain": -6.0
+            }
+        },
+        {
+            "type": "Saturation",
+            "parameters": {
+                "drive": 3.0,
+                "warmth": 2.0,
+                "mix": 0.5
+            }
+        }
+    ],
+    "insertion_trim_db": -9.5,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "bite",
+            "label": "Bite",
+            "purpose": "Deep and dark, or biting through the mix",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": -12,
+                    "max": 0,
+                    "curve": "linear",
+                    "insert": 2,
+                    "param": "peak_gain"
+                }
+            ],
+            "default": 0.5
+        },
+        {
+            "id": "fuzz",
+            "label": "Fuzz",
+            "purpose": "Clean, or fuzzy and thick",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 1,
+                    "max": 5,
+                    "curve": "linear",
+                    "insert": 3,
+                    "param": "drive"
+                },
+                {
+                    "min": 0,
+                    "max": 1,
+                    "curve": "linear",
+                    "insert": 3,
+                    "param": "mix"
+                }
+            ],
+            "default": 0.5
+        }
+    ]
 }

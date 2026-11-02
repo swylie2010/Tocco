@@ -1,0 +1,32 @@
+{
+  "schema": "tocco.f64.listening_set/1",
+  "note": "F64 stage 3. The AUTHOR'S pick per family (Claude, who built the shelf), each for a stated purpose. The INDEPENDENT pick is not listed here: tests/unit/test_f64_stage3_listening_clips.cpp takes it by a fixed hash rule, so no one's taste chose it.",
+  "author_picks": {
+    "piano": "piano_grand",
+    "electric_piano": "ep_fm1",
+    "organ": "organ_pipe_full",
+    "plucked_strings": "harp",
+    "electric_guitar": "eg_jazz",
+    "bass": "bass_upright",
+    "bowed_strings": "str_violins",
+    "brass": "br_trumpet",
+    "winds": "wn_tenor_sax",
+    "tuned_percussion": "tp_marimba",
+    "synth_lead": "ld_driven",
+    "synth_pad": "pd_string_machine"
+  },
+  "why": {
+    "piano": "the reference piano every other piano variant is built from",
+    "electric_piano": "the plain FM piano recording, the source of the shelf's four EP variants",
+    "organ": "the VSCO pipe organ installed 10-11, never heard inside a phrase yet",
+    "plucked_strings": "harp crosses the widest range of the plucked family",
+    "electric_guitar": "batch 2, trimmed to two takes per note (2026-10-12): hear that nothing was lost",
+    "bass": "upright bass: the corpus check measured it the quietest bass, so its trim is the biggest",
+    "bowed_strings": "the violin section had its soft layers rebalanced (2026-10-13): hear the hand-over",
+    "brass": "the trumpet had a loud layer quieter than its medium one before the rebalance",
+    "winds": "the tenor sax is the only reed recording on the shelf",
+    "tuned_percussion": "marimba's top bars lean hard to one side in the recording: hear whether it bothers",
+    "synth_lead": "a built-in synth with three effects: the clearest test that effects arrive with a patch",
+    "synth_pad": "a recorded pad with effects and a long release: the stuck-note check's hardest case"
+  }
+}

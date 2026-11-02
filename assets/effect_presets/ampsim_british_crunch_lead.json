@@ -1,0 +1,17 @@
+{
+  "name": "Crunch Lead",
+  "effect_type": "AmpSim",
+  "parameters": {
+    "amp_model": 2.0,
+    "input_gain": 0.0,
+    "gain": 7.2,
+    "bass": 1.0,
+    "mid": 4.5,
+    "treble": 3.0,
+    "presence": 4.0,
+    "master": 1.0,
+    "cab_model": 2.0,
+    "mic_position": 0.2,
+    "cab_sim": 1.0
+  }
+}

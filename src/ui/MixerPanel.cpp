@@ -6,7 +6,9 @@
  * "Master Preset" button. MainComponent owns and wires both; this file gives
  * them somewhere to be.
  */
+#include <state/MixReport.h>   // F68: what the master meter measures
 #include <ui/MixerPanel.h>
+#include <ui/DrummerControls.h>
 #include <ui/MetalLookAndFeel.h>
 #include <ui/Finish.h>
 #include <common/AppLogger.h>
@@ -54,6 +56,9 @@ MixerPanel::MixerPanel(const Widgets& w) : mW(w) {
     adopt(mW.drummerComplexityLabel); adopt(mW.drummerComplexitySlider);
     adopt(mW.drummerFillButton);      adopt(mW.drummerGenerateButton);
     adopt(mW.drummerMeterWarningLabel);
+    adopt(mW.drummerControls);
+    adopt(mW.soundControlsButton);
+    adopt(mW.rigButton);   // F70
     writeGlobalAppLog("MixerPanel", "Adopt completed");
 
     if (mW.masterLabel)              addAndMakeVisible(*mW.masterLabel);
@@ -344,7 +349,7 @@ void MixerPanel::resized() {
         }
 
         // Row 1: OutputCombo, Mute, Dim, Mono
-        auto row1 = masterArea.removeFromTop(22);
+        auto row1 = masterArea.removeFromTop(26); // 24px targets after the 1px inset
         int itemW1 = row1.getWidth() / 4;
         if (mW.masterOutputCombo && mW.masterOutputCombo->isVisible()) {
             mW.masterOutputCombo->setBounds(row1.removeFromLeft(itemW1).reduced(1));
@@ -361,7 +366,7 @@ void MixerPanel::resized() {
         masterArea.removeFromTop(4);
 
         // Row 2: Ref A/B, Match LUFS, Loudness readout, Clip Reset
-        auto row2 = masterArea.removeFromTop(22);
+        auto row2 = masterArea.removeFromTop(26);
         int itemW2 = row2.getWidth() / 4;
         if (mW.referenceActiveButton && mW.referenceActiveButton->isVisible()) {
             mW.referenceActiveButton->setBounds(row2.removeFromLeft(itemW2).reduced(1));
@@ -382,7 +387,7 @@ void MixerPanel::resized() {
         // label has to be readable enough to say what the thing IS to somebody
         // who has never used a reference track.
         if (mW.referenceLoadButton && mW.referenceLoadButton->isVisible()) {
-            mW.referenceLoadButton->setBounds(masterArea.removeFromTop(22).reduced(1));
+            mW.referenceLoadButton->setBounds(masterArea.removeFromTop(26).reduced(1));
             masterArea.removeFromTop(4);
         }
 
@@ -407,9 +412,21 @@ void MixerPanel::resized() {
         mW.editRegionButton->setBounds(area.removeFromTop(24));
         area.removeFromTop(6);
     }
+    if (mW.soundControlsButton != nullptr && mW.soundControlsButton->isVisible()) {   // F67
+        mW.soundControlsButton->setBounds(area.removeFromTop(26));
+        area.removeFromTop(6);
+    }
+    if (mW.rigButton != nullptr && mW.rigButton->isVisible()) {   // F70: audio tracks only
+        mW.rigButton->setBounds(area.removeFromTop(26));
+        area.removeFromTop(6);
+    }
     layoutPair(area, mW.drummerStyleLabel,      mW.drummerStyleCombo,     16, 24);
     layoutPair(area, mW.drummerIntensityLabel,  mW.drummerIntensitySlider, 15, 18);
     layoutPair(area, mW.drummerComplexityLabel, mW.drummerComplexitySlider,15, 18);
+    if (mW.drummerControls != nullptr && mW.drummerControls->isVisible()) {
+        mW.drummerControls->setBounds(area.removeFromTop(mW.drummerControls->preferredHeight()));
+        area.removeFromTop(4);
+    }
     if (mW.drummerFillButton != nullptr && mW.drummerFillButton->isVisible()) {
         auto btnRow = area.removeFromTop(24);
         int halfW = (btnRow.getWidth() - 4) / 2;
@@ -440,6 +457,10 @@ void MixerPanel::resized() {
     }
 
     layoutPair(area, &mInputLabel,  mInput,  15, 24);
+}
+
+juce::String MixerPanel::getTooltip() {
+    return mMasterMeterArea.contains(getMouseXYRelative()) ? juce::String(kMasterMeterTap) : juce::String();
 }
 
 } // namespace MusiqueBox

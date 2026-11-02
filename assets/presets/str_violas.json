@@ -1,0 +1,15 @@
+{
+    "name": "Viola Section",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Strings",
+    "family": "bowed_strings",
+    "tags": [
+        "strings",
+        "violas",
+        "ensemble"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/viola_section/ViolaEnsSusVib.sfz",
+    "insertion_trim_db": 2.0
+}

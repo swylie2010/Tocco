@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "id": "guitar-04",
+  "version": 1,
+  "task_id": "main",
+  "title": "Change between two strings",
+  "instrument": "guitar",
+  "order": 4,
+  "explanation": "Play open string 2 (B3), then open string 1 (E4), alternating. Stop the previous string before plucking the next.",
+  "practice_hint": "A ringing overlap makes this polyphonic; mute carefully so feedback remains meaningful.",
+  "assessment": "monophonic_audio",
+  "assessment_note": "Pitch and note starts only. Timing target is +/-80 ms after input compensation. Quiet input, unavailable input and uncertain pitch are not a poor-performance score.",
+  "tempo_bpm": 60,
+  "practice_start_beat": 0,
+  "practice_end_beat": 8,
+  "license": "CC0-1.0",
+  "author": "Tocco",
+  "media": [],
+  "chord_reference": "Strings: 2/0 1/0 2/0 1/0 | 2/0 1/0 2/0 1/0",
+  "events": [
+    {
+      "beat": 0,
+      "duration_beats": 0.8,
+      "note": 59,
+      "velocity": 0.63
+    },
+    {
+      "beat": 1,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 2,
+      "duration_beats": 0.8,
+      "note": 59,
+      "velocity": 0.63
+    },
+    {
+      "beat": 3,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 4,
+      "duration_beats": 0.8,
+      "note": 59,
+      "velocity": 0.63
+    },
+    {
+      "beat": 5,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 6,
+      "duration_beats": 0.8,
+      "note": 59,
+      "velocity": 0.63
+    },
+    {
+      "beat": 7,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    }
+  ]
+}
+

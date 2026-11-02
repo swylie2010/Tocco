@@ -1,0 +1,11 @@
+{
+  "name": "Tight Drum Bleed Gate",
+  "effect_type": "Gate",
+  "parameters": {
+    "threshold": -28.0,
+    "attack": 1.5,
+    "hold": 35.0,
+    "release": 85.0,
+    "range": -42.0
+  }
+}

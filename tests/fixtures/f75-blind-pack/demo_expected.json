@@ -1,0 +1,11 @@
+{
+  "$comment": "What the demonstration must produce with default choices and seed 23.",
+  "A": {
+    "notes": 48,
+    "notes_sha256": "d0d5a19d15ea60f5beab5c705b633b7f0697d2cb96c4eebe0e2e9783fdfebbf3"
+  },
+  "B": {
+    "notes": 32,
+    "notes_sha256": "eb5876a0144ca4c8c84a141d02a972be9addc15bc1bea665f79a5b4f59f94916"
+  }
+}

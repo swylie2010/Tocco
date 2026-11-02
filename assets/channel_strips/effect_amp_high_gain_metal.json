@@ -1,1 +1,1 @@
-{"name":"Amp — High Gain Metal","preset_kind":"insert","inserts":[{"type":"AmpSim","parameters":{"gain":9.5,"bass":4.0,"mid":-4.0,"treble":5.0,"presence":4.0,"master":0.8,"cab_sim":1.0}}]}
+{"name": "Amp — High Gain Metal", "preset_kind": "insert", "inserts": [{"type": "AmpSim", "parameters": {"gain": 9.5, "bass": 4.0, "mid": -4.0, "treble": 5.0, "presence": 4.0, "master": 0.8, "cab_sim": 1.0, "amp_model": 3.0, "cab_model": 3.0}}]}

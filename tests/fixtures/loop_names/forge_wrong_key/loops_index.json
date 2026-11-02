@@ -1,0 +1,18 @@
+{
+  "loops": [
+    {
+      "filename": "Pop_Bass_120BPM_Fsm.wav",
+      "name": "Pop_Bass_120BPM_Fsm",
+      "bpm": 120.0,
+      "key": "D#",
+      "mode": "major",
+      "genre": "Pop",
+      "instrument": "Bass",
+      "duration_beats": 8.0,
+      "tags": [
+        "bass"
+      ],
+      "placeholder": true
+    }
+  ]
+}

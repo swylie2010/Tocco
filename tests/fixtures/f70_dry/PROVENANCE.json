@@ -1,0 +1,75 @@
+{
+  "made_by": "tools/f70/make_dry_phrases.py",
+  "tempo_bpm": 120,
+  "licence": "CC0 1.0 (both source banks); these phrases are likewise CC0",
+  "guitar_source": "FreePats Electric Guitar FSBS (direct) 2022-09-11, direct recordings, no amp",
+  "bass_source": "FreePats Finger Bass YR 2019-09-30 (assets/sounds/electric_bass)",
+  "synthesis": "none -- recorded notes placed in time; up to 2 semitones of resampling where a note was not recorded",
+  "phrases": [
+    {
+      "file": "guitar_riff_picked.wav",
+      "seconds": 8.5,
+      "peak_dbfs": -6.0,
+      "gain_applied_db": -11.03,
+      "sha256": "f5a68a1f0dfeec088111b5d5d09668c27830b283e515dcfd004984d7a3da7494"
+    },
+    {
+      "file": "guitar_chords_ringing.wav",
+      "seconds": 9.0,
+      "peak_dbfs": -6.0,
+      "gain_applied_db": -14.19,
+      "sha256": "3a5de12d8a2cb27c03cb15f879b3dc779408cf7765bcb69c42b3ce6258e6b9cb"
+    },
+    {
+      "file": "guitar_lead_sustained.wav",
+      "seconds": 9.0,
+      "peak_dbfs": -6.0,
+      "gain_applied_db": -6.03,
+      "sha256": "fe212de1993043fb119d0e4a8be608a473a857138eb1302945fe66cd32562533"
+    },
+    {
+      "file": "bass_groove_low_sustain.wav",
+      "seconds": 9.0,
+      "peak_dbfs": -6.0,
+      "gain_applied_db": -6.0,
+      "sha256": "73c1227e598eaba2db7c96d25c6face419bb49b95cd9b1d89abeb1930ab90d33"
+    }
+  ],
+  "source_files": {
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\E2_s1_02.flac": "e791bd2676708c6d8a2f510f6736b0e18b3a53c7bf856decb3236afe1878d39c",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\C3_s2_03.flac": "b370c294e9203df64d0b628cc4290aca80de474cb0582afcfe9a9cbf4521296c",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\E2_s1_04.flac": "74ea0e0113fce6ac3db46c1d398e60dd4a97f37d3e752818c6c655d9372cf6ef",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\C3_s2_01.flac": "6441eedef137c2d6742f33646db4a179ac34916ebb865b224a4cafc8323a3a81",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\A2_s2_02.flac": "6390f960e5029ab8029a6dc6e24c9a5576eb8154474291c98f689be6d70cb82a",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\D3_s3_03.flac": "e4c616938a0e6cace33fac11a6aed278b2e7bb22052c454d05b994e0c0f07d73",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\E3_s3_03.flac": "47e9404807dc6c719cee9f302f1cc00d88d4df27de63e69a0cf4110246f3d0da",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\A2_s2_04.flac": "dab1217691b5880f4081c0ca3ae488b2bb790946ebf01cb19b4c197b22e6a4ec",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\E3_s3_01.flac": "420d4fa81d9f5c1905f5d048ef486347d67c1cef1876a7acbbd4a6a9ca4d4203",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\F2_s1_04.flac": "f5021b3d7380af720a0bedb72df6ad3d07c58d4497f7d01c18bb8519705a7012",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\E3_s3_04.flac": "d3755301253fb921e6458af882a22a242cff381c3ebc44288c89de65cc80f1b7",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\G3_s4_01.flac": "fc223a92e0ad8bd2b9575e820e40345d48a666e5576a2a135302fd2db674eb15",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\B3_s5_02.flac": "1d87c099c43e9f58fed0a8d0d46e168c1fa077604cee38a77015dc0a79f8250e",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\E4_s6_03.flac": "c9062016df62bd43085b3fbf1208d8228fccafc367709505f56b4b058b41653c",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\E3_s3_02.flac": "b0bce1b5506413b7fb83798663dcc6bdcaad1a4e365c58d5df695a1a88a2deb6",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\G3_s4_03.flac": "021729d4a82b8574f7d72eaa74fc4c87e58da20c52a5746ec57749550698f259",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\B3_s5_04.flac": "1979977f54c4e2afe8902a6d9df6d14d0c640816bdecc48c14aa09c593c73c9d",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\E4_s6_01.flac": "33bec0258a3a371b0eb305195905eccdb9ba17800a1bb85d812fdcd067a95058",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\C#4_s5_01.flac": "5bebd65b80fca5e1cc41c3fb79b6eb1fbb459f3376d0a8efdab1efb0d3a778a3",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\E4_s6_02.flac": "3e26adc1888753eca27e40fbc6e0af833426dddce74257a36badb6637c98a7d8",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\A2_s2_03.flac": "a2cce2f585b76cef903e0460103956e64e17bf6108821a453590d59e2087c621",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\B3_s5_01.flac": "3d83e01cebe55364931d015ddf818b1d5689ff169660ff4ad84130dec8f63977",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\C#4_s5_02.flac": "55a39e56fe81d2cce654e4ccb79d605752a1fbb0485c2f118554cd09748b2914",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\D3_s3_04.flac": "9bc20e18dba8c395818fc5a9a056fba325a820e49e8359f982338c6b7fc06425",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\G4_s6_03.flac": "4970bd18d9f49ffc2e63474df071d58907aa126327bb278e670868fc076a6345",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\E4_s6_04.flac": "261b821a461dcb2b6ff0fd0aa53d26eca4c9954e7031785036b46ffc947162ba",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\G4_s6_01.flac": "c083786a9a6de635f4aada74a010693ae77f83038b46497399fcf0a9206d5765",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\B4_s6_02.flac": "f466665c374155457448261b84acb7cb139cba5cde63ae10628a10cf87e5c531",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\B4_s6_03.flac": "b227d0288d8520a1571b82e4b753609bb666207576a6888079a00fa63f947fae",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\D5_s6_01.flac": "f758c2d590b182a2248db3f449ea34db897ebb1f20cfb30cf08dbeda069f1aef",
+    "EGuitarFSBS-direct SFZ+FLAC-20220911\\samples\\bridge\\B4_s6_01.flac": "8998c48d602488348c869a9b6f5b71b8ea517e3123ac1893fa45687a0ba33e98",
+    "electric_bass\\samples\\finger\\E.flac": "1e6ccfc378443626e2d581ea8ff7c8c455e55467fccdb85d8321344a43e26d46",
+    "electric_bass\\samples\\finger\\G.flac": "48c14de530c005366b51a534fd7d3179a8765a4fa3c12dd3194c0eab4f87bb51",
+    "electric_bass\\samples\\finger\\A.flac": "c7efb91b6f7a668939b3237e8ca82955697cc7c6c59736768d02c535169dd7e2",
+    "electric_bass\\samples\\finger\\F#.flac": "a314889f2f58f87c5db479b88fb19448d83fab6aa7023094d8ddfeb0a4dc3b36"
+  }
+}

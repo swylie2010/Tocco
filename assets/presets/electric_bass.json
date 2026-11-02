@@ -1,5 +1,12 @@
 {
     "name": "Finger Bass",
     "type": "sfz",
-    "sfz_path": "assets/sounds/electric_bass/FingerBassYR 20190930.sfz"
+    "sfz_path": "assets/sounds/electric_bass/FingerBassYR 20190930.sfz",
+    "category": "Bass",
+    "family": "bass",
+    "tags": [
+        "bass",
+        "electric",
+        "finger"
+    ]
 }

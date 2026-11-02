@@ -1,0 +1,19 @@
+{
+  "loops": [
+    {
+      "filename": "generated_loop.wav",
+      "name": "generated_loop",
+      "bpm": 100.0,
+      "key": "Am",
+      "mode": "minor",
+      "genre": "Pop",
+      "instrument": "Piano",
+      "duration_beats": 8.0,
+      "tags": [
+        "keys",
+        "pop"
+      ],
+      "placeholder": false
+    }
+  ]
+}

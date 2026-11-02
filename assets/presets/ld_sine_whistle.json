@@ -1,0 +1,31 @@
+{
+    "name": "Whistle Lead",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Synth Lead",
+    "family": "synth_lead",
+    "tags": [
+        "synth",
+        "lead",
+        "sine",
+        "soft"
+    ],
+    "type": "synth",
+    "wave_shape": 0,
+    "attack": 0.04,
+    "decay": 0.2,
+    "sustain": 0.85,
+    "release": 0.3,
+    "inserts": [
+        {
+            "type": "Reverb",
+            "parameters": {
+                "room_size": 0.5,
+                "damping": 0.5,
+                "wet_level": 0.25,
+                "dry_level": 0.75
+            }
+        }
+    ],
+    "insertion_trim_db": -12.0
+}

@@ -28,6 +28,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <set>
+#include <string>
 #include <vector>
 
 using namespace MusiqueBox;
@@ -75,32 +77,40 @@ int parseSfzNote(const juce::String& token) {
     return semitones[letter] + accidental + (lower.substring(cursor).getIntValue() + 1) * 12;
 }
 
-/** Pick a mapped note from the instrument's own declared range. Drum/percussion
-    maps often contain one-key regions, while chromatic instruments use ranges. */
+/** Pick a mapped note from the instrument's own declared range: the key some region
+    really answers that is nearest the middle of the range. Drum/percussion maps have
+    gaps -- F64 (2026-10-13) found this test had been probing the drum kit's middle
+    key, which no drum answers, and passing on the sine wave the player then
+    substituted. The player no longer substitutes, so the probe must hit a drum. */
 int representativeNote(const juce::File& sfz) {
-    int low = 127;
-    int high = 0;
-    bool found = false;
+    std::set<int> mapped;
     juce::StringArray lines;
     sfz.readLines(lines);
+    int lo = -1, hi = -1;   // this region's range; files write hikey before lokey too
+    auto closeRegion = [&] {
+        if (lo >= 0 && hi >= lo) for (int k = lo; k <= hi; ++k) mapped.insert(k);
+        lo = hi = -1;
+    };
     for (const auto& line : lines) {
+        if (line.contains("<region>")) closeRegion();
         juce::StringArray tokens;
         tokens.addTokens(line, " \t", "");
         for (const auto& token : tokens) {
             const int equals = token.indexOfChar('=');
             if (equals <= 0) continue;
             const auto opcode = token.substring(0, equals).toLowerCase();
-            if (opcode != "key" && opcode != "lokey" && opcode != "hikey") continue;
             const int note = parseSfzNote(token.substring(equals + 1).trim());
             if (note < 0 || note > 127) continue;
-            if (opcode == "key" || opcode == "lokey") low = std::min(low, note);
-            if (opcode == "key" || opcode == "hikey") high = std::max(high, note);
-            found = true;
+            if (opcode == "key") mapped.insert(note);
+            if (opcode == "lokey") lo = note;
+            if (opcode == "hikey") hi = note;
         }
     }
-    if (!found) return -1;
-    if (high < low) high = low;
-    return low + (high - low) / 2;
+    closeRegion();
+    if (mapped.empty()) return -1;
+    const int middle = *mapped.begin() + (*mapped.rbegin() - *mapped.begin()) / 2;
+    return *std::min_element(mapped.begin(), mapped.end(),
+                             [middle](int a, int b) { return std::abs(a - middle) < std::abs(b - middle); });
 }
 
 double windowRms(const juce::AudioBuffer<float>& audio, int first, int count) {
@@ -188,6 +198,9 @@ TEST_CASE("F52 s2: every retained sampled instrument answers a three-velocity re
 
         // A 12 dB step is a factor of four in amplitude. The three reference
         // velocities should grow, but adjacent notes must not contain that jump.
+        // F64 (2026-10-13): the seven VSCO presets that broke this on 10-12 (their soft
+        // recordings were boosted for the SFZ standard's steeper velocity curve) were
+        // rebalanced by tools/f64_content/balance_velocity_layers.py; no exceptions remain.
         CHECK(rms[1] >= rms[0] * 0.75);
         CHECK(rms[2] >= rms[1] * 0.75);
         CHECK(rms[1] < rms[0] * 4.0);

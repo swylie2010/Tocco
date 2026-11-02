@@ -1,0 +1,9 @@
+{
+  "name": "Warm Tape Glue",
+  "effect_type": "Saturation",
+  "parameters": {
+    "drive": 5.5,
+    "warmth": 0.65,
+    "mix": 0.55
+  }
+}

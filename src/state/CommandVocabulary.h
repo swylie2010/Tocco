@@ -1,3 +1,4 @@
+#include <juce_cryptography/juce_cryptography.h>
 /**
  * CommandVocabulary defines the core, undoable mutation commands for transport,
  * track structures, parameter mixing, and project sessions in MusiqueBox.
@@ -15,11 +16,15 @@
 #include <state/DrummerPatternEngine.h>
 #include <state/DrummerCharacterRegistry.h>
 #include <state/PathUtils.h>
+#include <state/UserPatches.h>
 #include <state/ProjectPersistence.h>
 #include <state/MidiScanUtils.h>
 #include <state/LoopPreparation.h>
 #include <state/LyricMapper.h>
 #include <state/EffectMetadata.h>
+#include <state/PatchControls.h>
+#include <state/PatchControlCatalogue.h>
+#include <state/ArpeggiatorExpand.h>
 #include <state/PublishService.h>
 #include <state/RecordReadiness.h>
 #include <state/RecordSetup.h>
@@ -57,6 +62,7 @@ namespace MusiqueBox {
 
 void syncEngineMidiNotes(const ProjectState& project, AudioEngine& engine);
 bool syncEngineTracks(const ProjectState& project, AudioEngine& engine, std::string* outError = nullptr);
+inline std::vector<InsertEffect> insertsAsHeard(const Track& track);   // F70, defined below
 bool syncInsertChain(const ProjectState& project, AudioEngine& engine,
                      const std::string& destinationId, std::string* outError = nullptr);
 
@@ -865,6 +871,12 @@ private:
     double mOldPosition{0.0};
 };
 
+/** F73: the furthest beat a cycle or a render may reach -- six hours at 300 BPM. Until
+    F73 the cycle stopped at 4,000 beats (33 minutes at 120 BPM), so the end of a
+    60-minute song (7,200 beats) could not be looped. One number for the ruler drag,
+    the cycle command and the render length, so they cannot disagree. */
+inline constexpr double kMaxTimelineBeats = 108000.0;
+
 class SetCycleRegionCommand : public DescriptiveCommand {
 public:
     SetCycleRegionCommand(double startBeat, double endBeat, AudioEngine* engine = nullptr)
@@ -879,8 +891,9 @@ public:
             mErrorMsg = "Cycle region length (" + std::to_string(mEndBeat - mStartBeat) + " beats) must be at least 0.25 beats (a sixteenth note at 4/4).";
             return false;
         }
-        if (mEndBeat > 4000.0) {
-            mErrorMsg = "Cycle end beat (" + std::to_string(mEndBeat) + ") exceeds the maximum allowed limit of 4000 beats.";
+        if (mEndBeat > kMaxTimelineBeats) {
+            mErrorMsg = "Cycle end beat (" + std::to_string(mEndBeat) + ") is past the furthest beat Tocco can loop ("
+                + std::to_string(static_cast<int64_t>(kMaxTimelineBeats)) + ").";
             return false;
         }
 
@@ -2100,7 +2113,12 @@ public:
             fm.registerBasicFormats();
             std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(file));
             if (!reader) {
-                mErrorMsg = "Failed to parse audio format or create reader for file: '" + mFilePath + "'.";
+                // F72: say what Tocco reads and what to do, not just that it failed.
+                mErrorMsg = "Tocco cannot read the audio in '" + mFilePath + "'. It imports WAV, AIFF, FLAC, Ogg and MP3; "
+                    + (file.hasFileExtension("m4a;aac;mp4")
+                           ? std::string("AAC (.m4a) is not among them on this computer. ")
+                           : std::string("this file is another kind, or damaged. "))
+                    + "Convert it to WAV or MP3 and import that.";
                 return false;
             }
             double lenSec = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
@@ -2143,6 +2161,7 @@ public:
             double detected = 0.0;
             std::string questionText = "";
             LoopBpmDecision decision = getBpmDecision(projectBpmAtDrop, file.getFileNameWithoutExtension().toStdString(), mLoopOriginalBpm, mLoopBpmPolicy, detected, questionText, packAnnotation.bpm);
+            if (prep.freeTime) { decision = LoopBpmDecision::ignored; questionText.clear(); }
             
             double finalLoopBpm = mLoopOriginalBpm;
             bool autoBpm = false;
@@ -2179,6 +2198,8 @@ public:
             }
             
             double lengthBeats = (finalLoopBpm > 0.0) ? (lenSec * finalLoopBpm / 60.0) : tc.secondsToBeats(lenSec);
+            if (prep.freeTime)
+                lengthBeats = project.tempoMap.secondsToBeats(project.tempoMap.beatsToSeconds(mStartBeat, project.bpm) + lenSec, project.bpm) - mStartBeat;
             if (mIsGenerated && mGeneratedWindowLengthBeats > 0.0) {
                 if (lengthBeats < mGeneratedWindowLengthBeats) {
                     lengthBeats = mGeneratedWindowLengthBeats;
@@ -2206,6 +2227,8 @@ public:
             Region r{mRegionId, RegionType::Audio, displayName,
                      mStartBeat, lengthBeats, storedRef, {}, 0.0, finalLoopBpm};
             r.transposeSemitones = transposeSemitones;
+            r.fixedPitch = prep.fixedPitch;
+            if (prep.freeTime) { r.loopBpmPolicy = "ignore"; r.loopOriginalBpm = 0; }
             r.isGenerated = mIsGenerated;
             r.voiceId = mVoiceId;
             r.modelVersion = mModelVersion;
@@ -2551,8 +2574,9 @@ public:
         std::vector<MidiControllerEvent> controllerEvents;
     };
 
-    ImportMidiFileCommand(std::string trackId, std::string filePath, double startBeat, std::string regionId, AudioEngine* engine = nullptr, std::string tempoPolicy = "")
-        : mTrackId(trackId), mFilePath(filePath), mStartBeat(startBeat), mRegionId(regionId), mEngine(engine), mTempoPolicy(tempoPolicy) {}
+    /** Preview requests one part; ordinary import retains all musical tracks. */
+    ImportMidiFileCommand(std::string trackId, std::string filePath, double startBeat, std::string regionId, AudioEngine* engine = nullptr, std::string tempoPolicy = "", bool singlePartOnly = false)
+        : mTrackId(trackId), mFilePath(filePath), mStartBeat(startBeat), mRegionId(regionId), mEngine(engine), mTempoPolicy(tempoPolicy), mSinglePartOnly(singlePartOnly) {}
         
     std::string getResultMessage() const override { return mResultMessage; }
 
@@ -2592,12 +2616,7 @@ public:
         
         applyMidiInfo(scanMidiTempos(mf), ppq, fileBpm);
         scanTimeSignature(mf, fileNum, fileDen);
-        parseTracks(project, mf, ppq, allTrackNotes);
-
-        if (allTrackNotes.empty()) {
-            mErrorMsg = "MIDI file '" + mFilePath + "' does not contain any MIDI notes or controller events.";
-            return false;
-        }
+        if (!parseAcceptedTracks(project, mf, ppq, allTrackNotes)) return false;
 
         if (!applyTempoPolicy(project, fileBpm, fileNum, fileDen)) return false;
         materializeTracks(project, targetTrack, allTrackNotes, juce::File(mFilePath));
@@ -2701,6 +2720,22 @@ private:
                 }
             }
         }
+    }
+
+    /** Preview admits one musical part, ignoring conductor-only tracks. Refusal
+     * restores allocated IDs before any tracks, regions or tempo are changed. */
+    bool parseAcceptedTracks(ProjectState& project, const juce::MidiFile& mf, double ppq, std::vector<TrackData>& tracks) {
+        const auto previousNoteId = project.nextNoteId;
+        const auto previousPointId = project.nextAutomationPointId;
+        parseTracks(project, mf, ppq, tracks);
+        if (tracks.empty())
+            mErrorMsg = "MIDI file '" + mFilePath + "' does not contain any MIDI notes or controller events.";
+        else if (mSinglePartOnly && tracks.size() > 1)
+            mErrorMsg = "Preview one MIDI part at a time; this file creates multiple tracks.";
+        else return true;
+        project.nextNoteId = previousNoteId;
+        project.nextAutomationPointId = previousPointId;
+        return false;
     }
 
     void parseTracks(ProjectState& project, const juce::MidiFile& mf, double ppq, std::vector<TrackData>& allTrackNotes) {
@@ -2807,10 +2842,25 @@ private:
                       mStartBeat, maxLen, "", trackNotes.notes, 0.0, 0.0, 1.0f, 0.0, 0.0, false, 0.0, trackNotes.controllerEvents};
     }
 
+    /** Library annotations share audio's key calculation; ordinary MIDI is untouched. */
+    void prepareLibraryMidi(Region& region, const LoopAsset* loop, const ProjectState& project) {
+        if (!loop) return;
+        const auto preparation = prepareLoopAsset(*loop, project, mStartBeat);
+        region.fixedPitch = preparation.fixedPitch;
+        for (auto& note : region.midiNotes)
+            note.pitch = std::clamp(note.pitch + int(std::lround(preparation.semitones)), 0, 127);
+    }
+
     void materializeTracks(ProjectState& project, Track* targetTrack, const std::vector<TrackData>& allTrackNotes, const juce::File& file) {
+        // Adding parts may reallocate project.tracks and invalidate targetTrack.
+        const auto targetName = targetTrack->name;
+        const auto asset = lookupLibraryAsset(file);
+        const auto* loop = asset ? &*asset : nullptr;
+        const double declaredSpan = loop && std::isfinite(loop->durationBeats) && loop->durationBeats > 0
+            && loop->durationBeats <= 256 ? loop->durationBeats : 0;
         for (size_t k = 0; k < allTrackNotes.size(); ++k) {
             const auto& trackNotes = allTrackNotes[k];
-            double maxLen = calculateMaxLen(trackNotes);
+            double maxLen = std::max(calculateMaxLen(trackNotes), declaredSpan);
             std::string regId;
             if (k == 0) {
                 if (mRegionId.empty()) {
@@ -2820,14 +2870,16 @@ private:
                 }
                 regId = mRegionId;
                 Region r = createImportedRegion(regId, file.getFileNameWithoutExtension().toStdString(), maxLen, trackNotes);
+                prepareLibraryMidi(r, loop, project);
                 targetTrack->regions.push_back(r);
                 mAddedRegionIds.push_back({ mTrackId, regId });
             } else {
                 std::string newTrackId = "trk_" + std::to_string(project.nextTrackId++);
-                project.tracks.push_back(Track{newTrackId, targetTrack->name + " " + std::to_string(k + 1), TrackType::Midi, 0.0f, 0.0f, false, false, {}});
+                project.tracks.push_back(Track{newTrackId, targetName + " " + std::to_string(k + 1), TrackType::Midi, 0.0f, 0.0f, false, false, {}});
                 mAddedTrackIds.push_back(newTrackId);
                 regId = "rgn_" + std::to_string(project.nextRegionId++);
                 Region r = createImportedRegion(regId, file.getFileNameWithoutExtension().toStdString() + " " + std::to_string(k + 1), maxLen, trackNotes);
+                prepareLibraryMidi(r, loop, project);
                 project.tracks.back().regions.push_back(r);
                 mAddedRegionIds.push_back({ newTrackId, regId });
             }
@@ -3003,6 +3055,7 @@ private:
     std::string mRegionId;
     AudioEngine* mEngine{nullptr};
     std::string mTempoPolicy;
+    bool mSinglePartOnly{false};
     std::string mResultMessage;
     
     bool mChangedTempo{false};
@@ -3099,6 +3152,40 @@ inline std::string layeredTakeTrackId(const Track& track, const Region& region, 
 }
 
 
+/** F67: a region's controllers, as syncEngineMidiNotes sends them (repeated when looping),
+ *  minus the sustain pedal: on an arpeggiated region the pedal already shaped which keys
+ *  are held, and passing it on too would hold every arpeggio note into the next. */
+inline void appendControllersExceptPedal(const Track& track, const Region& region,
+                                         std::vector<EngineMidiControllerEvent>& controllers) {
+    const double loopLen = region.loopLengthBeats > 0.0 ? region.loopLengthBeats : region.lengthBeats;
+    const bool looping = region.loopEnabled && loopLen > 0.0;
+    const auto events = looping ? region.controllerEvents : visibleMidiControllers(region);
+    for (double offset = 0.0; offset == 0.0 || (looping && offset < region.lengthBeats - 1e-4); offset += loopLen) {
+        for (const auto& evt : events) {
+            const double at = offset + evt.beat;
+            if (evt.type == 0 && evt.num == 64) continue;
+            if (at >= 0.0 && at <= region.lengthBeats)
+                controllers.push_back({region.startBeat + at, evt.type, evt.num, evt.value, track.id});
+        }
+        if (!looping) break;
+    }
+}
+
+/**
+ * F67: if `track`'s arpeggiator is on, add the arpeggio `region` plays (and its other
+ * controllers) and return true; otherwise add nothing and return false so the region's
+ * notes play as written. A captured-arpeggio take plays as written. One expansion
+ * function serves Play, render, export and Capture alike.
+ */
+inline bool appendArpeggiatedRegion(const Track& track, const Region& region, std::vector<EngineMidiNote>& notes,
+                                    std::vector<EngineMidiControllerEvent>& controllers) {
+    if (track.type != TrackType::Midi || !track.arpeggiator.enabled || regionIsCapturedArpeggio(region)) return false;
+    for (const auto& n : expandRegionArpeggio(region, track.arpeggiator).notes)
+        notes.push_back({n.pitch, n.start, n.end, n.velocity, track.id, n.cents, region.fixedPitch});
+    appendControllersExceptPedal(track, region, controllers);
+    return true;
+}
+
 inline void syncEngineMidiNotes(const ProjectState& project, AudioEngine& engine) {
     std::vector<EngineMidiNote> engineNotes;
     std::vector<EngineMidiControllerEvent> engineControllers;
@@ -3107,12 +3194,14 @@ inline void syncEngineMidiNotes(const ProjectState& project, AudioEngine& engine
             for (const auto& region : track.regions) {
                 if (region.type == RegionType::Midi) {
                     double loopLen = (region.loopLengthBeats > 0.0) ? region.loopLengthBeats : region.lengthBeats;
-                    if (!region.loopEnabled || loopLen <= 0.0) {
+                    if (appendArpeggiatedRegion(track, region, engineNotes, engineControllers)) {
+                        // F67: the arpeggio of this region's chords plays instead of the chords.
+                    } else if (!region.loopEnabled || loopLen <= 0.0) {
                         for (const auto& note : region.midiNotes) {
                             if (note.startBeat >= 0.0 && note.startBeat < region.lengthBeats) {
                                 double end = std::min(region.lengthBeats, note.startBeat + note.lengthBeats);
                                 engineNotes.push_back({note.pitch, region.startBeat + note.startBeat,
-                                                     region.startBeat + end, note.velocity, track.id, note.pitchOffsetCents});
+                                                     region.startBeat + end, note.velocity, track.id, note.pitchOffsetCents, region.fixedPitch});
                             }
                         }
                         for (const auto& evt : visibleMidiControllers(region)) {
@@ -3129,7 +3218,7 @@ inline void syncEngineMidiNotes(const ProjectState& project, AudioEngine& engine
                                     double endInRegion = std::min(region.lengthBeats, noteStartInRegion + note.lengthBeats);
                                     if (endInRegion > noteStartInRegion) {
                                         engineNotes.push_back({note.pitch, region.startBeat + noteStartInRegion,
-                                                             region.startBeat + endInRegion, note.velocity, track.id, note.pitchOffsetCents});
+                                                             region.startBeat + endInRegion, note.velocity, track.id, note.pitchOffsetCents, region.fixedPitch});
                                     }
                                 }
                             }
@@ -4159,6 +4248,16 @@ private:
  * command never does behind the user's back.
  * The earlier region keeps its id and name; argument order does not matter.
  */
+/**
+ * A reversed audio region that is not a loop runs BACKWARDS through its source window
+ * [clipStartBeat, clipStartBeat + lengthBeats]: its left edge on the timeline plays the END of
+ * the window (AudioEngine regionStretchNeed). Split, Trim and Join must place that window by its
+ * end, or a cut swaps the halves and a left trim removes the wrong end.
+ */
+inline bool playsWindowBackwards(const Region& r) {
+    return r.type == RegionType::Audio && r.reversed && !r.loopEnabled;
+}
+
 class JoinRegionsCommand : public DescriptiveCommand {
 public:
     JoinRegionsCommand(std::string trackId, std::string regionId1, std::string regionId2)
@@ -4226,13 +4325,20 @@ private:
         if (first.fileReference != second.fileReference || first.activeTakeId != second.activeTakeId)
             return "Join refused: these audio regions play different recordings, so joining them would need new "
                    "audio. Keep them as separate regions.";
-        if (std::abs(second.clipStartBeat - (first.clipStartBeat + first.lengthBeats)) > eps)
+        if (first.reversed != second.reversed)
+            return "Join refused: one region plays reversed and the other forward, so one of them would flip. "
+                   "Reverse them to match first.";
+        // Backwards, the second (later) region plays the part of the recording BEFORE the first's.
+        const bool continues = playsWindowBackwards(first)
+            ? std::abs(first.clipStartBeat - (second.clipStartBeat + second.lengthBeats)) <= eps
+            : std::abs(second.clipStartBeat - (first.clipStartBeat + first.lengthBeats)) <= eps;
+        if (!continues)
             return "Join refused: the second region does not continue the recording where the first stops (part "
                    "of the recording is skipped or repeated between them). Keep them separate, or trim them so they meet.";
         if (first.loopEnabled || second.loopEnabled)
             return "Join refused: a looped region cannot be joined. Turn its loop off first.";
         if (first.gain != second.gain || first.loopOriginalBpm != second.loopOriginalBpm
-            || first.loopBpmPolicy != second.loopBpmPolicy)
+            || first.loopBpmPolicy != second.loopBpmPolicy || first.fixedPitch != second.fixedPitch)
             return "Join refused: the two regions have different volume (gain) or tempo-follow settings. "
                    "Make them match first.";
         return {};
@@ -4242,6 +4348,7 @@ private:
     static const std::string& label(const Region& r) { return r.name.empty() ? r.id : r.name; }
 
     static void joinAudio(Region& first, const Region& second) {
+        if (playsWindowBackwards(first)) first.clipStartBeat = second.clipStartBeat;
         first.lengthBeats += second.lengthBeats;
         first.fadeOutBeats = second.fadeOutBeats; // the joined region ends where the second did
     }
@@ -4465,7 +4572,11 @@ inline void syncSingleTrack(const ProjectState& project, const Track& track, Aud
         engineSends.push_back({ s.targetTrackId, s.sendLevelDb, s.isPreFader, s.isBypassed });
     }
 
-    if (track.isFrozen && !track.frozenFileReference.empty()) {
+    // F68 s3: a frozen track whose render is missing plays LIVE (its instrument and
+    // effects are kept while frozen) and says so -- never silence under a frozen name.
+    const bool frozenFileThere = track.isFrozen && !track.frozenFileReference.empty()
+        && juce::File(juce::String(paths.fullPath(track.frozenFileReference))).existsAsFile();
+    if (frozenFileThere) {
         std::string resolvedFrozenPath = paths.fullPath(track.frozenFileReference);
         engineTracks.push_back({
             track.id, TrackType::Audio, track.isArmed, track.isMuted, track.isSoloed,
@@ -4474,10 +4585,9 @@ inline void syncSingleTrack(const ProjectState& project, const Track& track, Aud
             track.automationLanes, track.inputChannel, "",
             track.outputTrackId, engineSends, track.vcaGroup
         });
-        double frozenLengthBeats = 16.0;
-        for (const auto& r : track.regions) {
-            frozenLengthBeats = std::max(frozenLengthBeats, r.startBeat + r.lengthBeats);
-        }
+        // The render runs past the last region by its tail (OfflineRenderService::freezeEndBeat);
+        // the region must be as long, or the frozen reverb tail is cut where the live one rang on.
+        const double frozenLengthBeats = OfflineRenderService::freezeEndBeat(project, track);
         engineRegions.push_back({
             "frozen_" + track.id, track.id, resolvedFrozenPath, 0.0, frozenLengthBeats, 0.0, 0.0,
             1.0f, 0.0f, 0.0f, false, 0.0, "ignore" // unity: region playback no longer adds 1.5x to cancel
@@ -4502,7 +4612,7 @@ inline void syncSingleTrack(const ProjectState& project, const Track& track, Aud
     }
     engineTracks.push_back({
         track.id, track.type, track.isArmed, track.isMuted, track.isSoloed,
-        track.volumeDb, track.pan, meterIdx, track.inserts,
+        track.volumeDb, track.pan, meterIdx, insertsAsHeard(track),
         track.synthAttack, track.synthDecay, track.synthSustain, track.synthRelease, track.synthWaveShape, track.drummerStyle,
         track.automationLanes, resolvedChannel, resolvedSfzPath,
         track.outputTrackId, engineSends, track.vcaGroup
@@ -4511,6 +4621,15 @@ inline void syncSingleTrack(const ProjectState& project, const Track& track, Aud
     engineTracks.back().inputChannelCount = track.inputChannelCount;
     engineTracks.back().monitorInput = track.monitorInput;
     engineTracks.back().midiChannel = track.midiChannel;
+    engineTracks.back().patchTrimDb = track.patchTrimDb;   // F64: the patch's measured level
+    // F67: recorded control motion plays as lanes on the parameters it moves, and live
+    // keys on an arpeggiated track are arpeggiated by the engine with these settings.
+    appendPatchControlLanes(track, engineTracks.back().automationLanes);
+    engineTracks.back().arpeggiator = track.type == TrackType::Midi ? track.arpeggiator : ArpeggiatorSettings{};
+    if (!track.sfzPath.empty() && resolvedSfzPath.empty())
+        engineTracks.back().unfoundSfzRef = track.sfzPath;  // F65: silent and named, not the synth
+    if (track.isFrozen && !frozenFileThere)
+        engineTracks.back().missingFrozenRef = track.frozenFileReference.empty() ? "(no file recorded)" : track.frozenFileReference;
     // Take lanes live in the region model, but generated doubles must sound at
     // once. Publish a lightweight engine track for each one so Take::pan reaches
     // the same real mixer path as Track::pan.
@@ -4521,7 +4640,7 @@ inline void syncSingleTrack(const ProjectState& project, const Track& track, Aud
             const int laneMeter = const_cast<AudioEngine&>(engine).getOrCreateMeterIndex(laneTrackId);
             engineTracks.push_back({
                 laneTrackId, track.type, false, track.isMuted, track.isSoloed,
-                track.volumeDb, take.pan, laneMeter, track.inserts,
+                track.volumeDb, take.pan, laneMeter, insertsAsHeard(track),
                 track.synthAttack, track.synthDecay, track.synthSustain, track.synthRelease,
                 track.synthWaveShape, track.drummerStyle, track.automationLanes, -1,
                 resolvedSfzPath, track.outputTrackId, engineSends, track.vcaGroup
@@ -4549,6 +4668,7 @@ inline void syncSingleTrack(const ProjectState& project, const Track& track, Aud
                 engineRegions.back().capturedTempoMap = take.capturedTempoMap;
                 engineRegions.back().reversed = region.reversed;
                 engineRegions.back().timingShortWindow = region.timingShortWindow;
+                engineRegions.back().fixedPitch = region.fixedPitch;
                 engineRegions.back().lengthBeats = playback.lengthBeats;
             }
         }
@@ -4570,6 +4690,7 @@ inline void syncSingleTrack(const ProjectState& project, const Track& track, Aud
                 // F48 s1: the region plays its ACTIVE take, so it plays that take's
                 engineRegions.back().reversed = r.reversed;
                 engineRegions.back().timingShortWindow = r.timingShortWindow;
+                engineRegions.back().fixedPitch = r.fixedPitch;
                 // timing edits. Assigned by name (see the take-lane note above).
                 for (const auto& take : r.takes) {
                     if (take.takeId != r.activeTakeId) continue;
@@ -4637,6 +4758,20 @@ inline bool syncEngineTracks(const ProjectState& project, AudioEngine& engine, s
  * reopened. The command says which chain it changed; this decides which door the
  * engine hears it through, so no command has to know.
  */
+/**
+ * F70: the insert chain the engine should PLAY for `track`. Identical to track.inserts except
+ * that, while the rig's on/off switch is off, every rig stage plays bypassed. Done here -- the
+ * one place a song's chain becomes the engine's -- so playback, input monitoring, freeze and
+ * export all hear the same thing; each stage's own on/off in the song is left as it was.
+ */
+inline std::vector<InsertEffect> insertsAsHeard(const Track& track) {
+    if (!track.rigBypassed) return track.inserts;
+    auto heard = track.inserts;
+    for (auto& fx : heard)
+        if (!fx.ownerRig.empty()) fx.isBypassed = true;
+    return heard;
+}
+
 inline bool syncInsertChain(const ProjectState& project, AudioEngine& engine,
                             const std::string& destinationId, std::string* outError) {
     if (isMasterDestination(destinationId)) {
@@ -4777,6 +4912,7 @@ public:
             return false;
         }
         mOldLength = region->lengthBeats;
+        mOldClipStart = region->clipStartBeat;
         
         if (mNewRegionId.empty()) {
             mNewRegionId = "rgn_" + std::to_string(project.nextRegionId++);
@@ -4823,6 +4959,10 @@ public:
                 }
             }
             region->controllerEvents = firstEvents;
+        } else if (playsWindowBackwards(*region)) {
+            // The right part plays the START of the window, the left part its end.
+            secondPart.clipStartBeat = region->clipStartBeat;
+            region->clipStartBeat += secondPart.lengthBeats;
         } else {
             secondPart.clipStartBeat = region->clipStartBeat + splitRel;
         }
@@ -4835,6 +4975,7 @@ public:
         auto [track2, reg2] = findRegion(project, mNewRegionId);
         if (!reg1 || !reg2 || track1 != track2) return false;
         reg1->lengthBeats = mOldLength;
+        reg1->clipStartBeat = mOldClipStart;
         if (reg1->type == RegionType::Midi) {
             reg1->midiNotes = mSavedNotes; // Lossless notes restore
             reg1->controllerEvents = mSavedControllerEvents; // Lossless controller events restore
@@ -4852,7 +4993,7 @@ public:
 
 private:
     std::string mRegionId, mNewRegionId;
-    double mAtBeat{0.0}, mOldLength{0.0};
+    double mAtBeat{0.0}, mOldLength{0.0}, mOldClipStart{0.0};
     std::vector<MidiNote> mSavedNotes;
     std::vector<MidiControllerEvent> mSavedControllerEvents;
 };
@@ -4898,7 +5039,9 @@ private:
         const auto* source = takeById(region, region.activeTakeId);
         region.startBeat = mNewStartBeat;
         region.lengthBeats = mNewEndBeat - mNewStartBeat;
-        if (region.type == RegionType::Audio || source) region.clipStartBeat += shift;
+        if (playsWindowBackwards(region))
+            region.clipStartBeat += (mOriginal.startBeat + mOriginal.lengthBeats) - mNewEndBeat; // placed by its end
+        else if (region.type == RegionType::Audio || source) region.clipStartBeat += shift;
         if (shift > 0) region.fadeInBeats = 0;
         if (mNewEndBeat < mOriginal.startBeat + mOriginal.lengthBeats) region.fadeOutBeats = 0;
         region.fadeInBeats = std::min(region.fadeInBeats, region.lengthBeats * 0.5);
@@ -6389,11 +6532,17 @@ public:
     SetMasterVolumeCommand(AudioEngine& engine, float db) : mEngine(engine), mNewVolume(db) {}
     
     bool execute(ProjectState& project) override {
+        // F68: the master fader's range is the track fader's range, and NaN is not a level.
+        if (!std::isfinite(mNewVolume) || mNewVolume < -100.0f || mNewVolume > 12.0f) {
+            mErrorMsg = "Master volume must be a number from -100 to +12 dB.";
+            return false;
+        }
         mOldVolume = project.masterVolumeDb;
         project.masterVolumeDb = mNewVolume;
         mEngine.setMasterVolumeDb(mNewVolume);
         return true;
     }
+    std::string getErrorMessage() const override { return mErrorMsg; }
     
     bool undo(ProjectState& project) override {
         project.masterVolumeDb = mOldVolume;
@@ -6408,6 +6557,7 @@ private:
     AudioEngine& mEngine;
     float mNewVolume;
     float mOldVolume{0.0f};
+    std::string mErrorMsg;
 };
 
 class SetPanCommand : public DescriptiveCommand {
@@ -6501,6 +6651,32 @@ private:
     bool mOldSoloed{false};
 };
 
+/** Commit a native editor's draft state through Undo; audio callbacks only flag pending work. */
+class CapturePluginStateCommand : public DescriptiveCommand {
+public:
+    CapturePluginStateCommand(AudioEngine& engine, std::string track, std::string id)
+        : mEngine(engine), mTrack(std::move(track)), mId(std::move(id)) {}
+    bool execute(ProjectState& project) override {
+        auto* fx = find(project); if (!fx) return false;
+        mBefore = *fx; auto captured = *fx;
+        if (!mEngine.capturePluginState(mTrack, captured, mErrorMsg)) return false;
+        *fx = std::move(captured); return true;
+    }
+    bool undo(ProjectState& project) override {
+        auto* fx = find(project); if (!fx) return false; *fx = mBefore; return true;
+    }
+    std::string getName() const override { return "Edit Plugin Settings"; }
+private:
+    InsertEffect* find(ProjectState& project) {
+        if (auto* chain = resolveInsertChain(project, mTrack))
+            for (auto& fx : *chain) if (fx.id == mId && fx.type == EffectType::VstPlugin) return &fx;
+        return nullptr;
+    }
+    AudioEngine& mEngine;
+    std::string mTrack, mId;
+    InsertEffect mBefore;
+};
+
 class SetPluginParameterCommand : public DescriptiveCommand {
 public:
     SetPluginParameterCommand(AudioEngine& engine, std::string trackId, std::string pluginId, std::string paramId, float value)
@@ -6565,6 +6741,39 @@ private:
     float mOldValue{0.0f};
 };
 
+/** Declare external resources without claiming the opaque plugin has no others. */
+class SetPluginDependenciesCommand : public DescriptiveCommand {
+public:
+    SetPluginDependenciesCommand(std::string track, std::string id, std::vector<std::string> paths)
+        : mTrack(std::move(track)), mId(std::move(id)), mPaths(std::move(paths)) {}
+    bool execute(ProjectState& project) override {
+        auto* fx = find(project); if (!fx) { mErrorMsg = "Plugin slot not found."; return false; }
+        if (mPaths.size() > 128) { mErrorMsg = "Plugin dependencies exceed 128 files."; return false; }
+        for (const auto& path : mPaths) {
+            const juce::String literal(path);
+            if (literal.contains("..") || literal.startsWith("\\\\") || literal.startsWith("//")) {
+                mErrorMsg = "Dependency path cannot contain traversal or a network share."; return false;
+            }
+            if (!juce::File::isAbsolutePath(juce::String(path))) { mErrorMsg = "Dependency path must be absolute."; return false; }
+            juce::File file{juce::String(path)};
+            if (!file.existsAsFile() || file.isSymbolicLink()) { mErrorMsg = "Dependency file is missing or a symlink."; return false; }
+        }
+        mBefore = fx->pluginAssetPaths; fx->pluginAssetPaths = mPaths; return true;
+    }
+    bool undo(ProjectState& project) override {
+        auto* fx = find(project); if (!fx) return false; fx->pluginAssetPaths = mBefore; return true;
+    }
+    std::string getName() const override { return "Set Plugin Dependencies"; }
+private:
+    InsertEffect* find(ProjectState& project) {
+        if (auto* chain = resolveInsertChain(project, mTrack))
+            for (auto& fx : *chain) if (fx.id == mId && fx.type == EffectType::VstPlugin) return &fx;
+        return nullptr;
+    }
+    std::string mTrack, mId;
+    std::vector<std::string> mPaths, mBefore;
+};
+
 class ScanPluginsCommand : public DescriptiveCommand {
 public:
     ScanPluginsCommand(AudioEngine& engine) : mEngine(engine) {}
@@ -6580,6 +6789,17 @@ public:
     
     std::string getName() const override { return "Scan Plugins"; }
     
+private:
+    AudioEngine& mEngine;
+};
+
+/** Scanner cancellation is a setting/job operation, not a song edit. */
+class CancelPluginScanCommand : public DescriptiveCommand {
+public:
+    explicit CancelPluginScanCommand(AudioEngine& engine) : mEngine(engine) {}
+    bool execute(ProjectState&) override { mEngine.cancelPluginScan(); return true; }
+    bool undo(ProjectState&) override { return false; }
+    std::string getName() const override { return "Cancel Plugin Scan"; }
 private:
     AudioEngine& mEngine;
 };
@@ -6821,14 +7041,15 @@ private:
         more than a control that lies (CONVENTIONS.md 3, No Fabricated
         Fallbacks). */
     bool checkVstIsAllowed(const std::vector<InsertEffect>& chain) {
+        if (!mEffect.unknownTypeName.empty()) return true;
         if (isMasterDestination(mTrackId)) {
             mErrorMsg = "The master bus cannot host VST plugins: the master chain runs built-in effects only "
-                        "(EQ, Compressor, Reverb, Delay, Chorus, Limiter). Put the plugin on a track instead.";
+                        "(EQ, Compressor, Reverb, Delay, Chorus, Limiter, AmpSim, Pedalboard, Gate, DeEsser, Saturation, StereoWidth, PitchShift, ModulationDelay). Put the plugin on a track instead.";
             return false;
         }
         int vstCount = 0;
         for (const auto& fx : chain) {
-            if (fx.type == EffectType::VstPlugin) vstCount++;
+            if (fx.type == EffectType::VstPlugin && fx.unknownTypeName.empty()) vstCount++;
         }
         if (vstCount >= TrackDsp::kMaxPluginsPerTrack) {
             mErrorMsg = "Cannot add VST plugin: track exceeds the maximum limit of "
@@ -7164,12 +7385,12 @@ private:
     bool checkVstsAreAllowed() {
         int vstCount = 0;
         for (const auto& fx : mNewInserts) {
-            if (fx.type == EffectType::VstPlugin) vstCount++;
+            if (fx.type == EffectType::VstPlugin && fx.unknownTypeName.empty()) vstCount++;
         }
         if (vstCount == 0) return true;
         if (isMasterDestination(mTrackId)) {
             mErrorMsg = "The master bus cannot host VST plugins: the master chain runs built-in effects only "
-                        "(EQ, Compressor, Reverb, Delay, Chorus, Limiter). Put the plugin on a track instead.";
+                        "(EQ, Compressor, Reverb, Delay, Chorus, Limiter, AmpSim, Pedalboard, Gate, DeEsser, Saturation, StereoWidth, PitchShift, ModulationDelay). Put the plugin on a track instead.";
             return false;
         }
         if (vstCount > TrackDsp::kMaxPluginsPerTrack) {
@@ -7178,7 +7399,7 @@ private:
             return false;
         }
         for (const auto& fx : mNewInserts) {
-            if (fx.type == EffectType::VstPlugin
+            if (fx.type == EffectType::VstPlugin && fx.unknownTypeName.empty()
                 && !mEngine.validatePlugin(fx.pluginName, fx.pluginPath, mErrorMsg)) {
                 return false;
             }
@@ -7214,40 +7435,16 @@ public:
             return false;
         }
 
-        auto pIt = it->parameters.find(mParamName);
-        if (pIt != it->parameters.end()) {
-            mOldValue = pIt->second;
-        } else {
-            if (mParamName == "delay_ms") mOldValue = it->delayMs;
-            else if (mParamName == "feedback") mOldValue = it->delayFeedback;
-            else if (mParamName == "mix") mOldValue = (it->type == EffectType::Chorus ? it->chorusMix : it->delayMix);
-            else if (mParamName == "rate") mOldValue = it->chorusRate;
-            else if (mParamName == "depth") mOldValue = it->chorusDepth;
-            else if (mParamName == "ceiling") mOldValue = it->limiterCeiling;
-            else if (mParamName == "release") mOldValue = (it->type == EffectType::Limiter ? it->limiterRelease : it->compReleaseMs);
-            else {
-                const auto* meta = findParamMeta(it->type, mParamName);
-                mOldValue = meta ? meta->defaultValue : 0.0f;
-            }
-        }
-        it->parameters[mParamName] = mNewValue;
-        if (mParamName == "delay_ms") it->delayMs = mNewValue;
-        else if (mParamName == "feedback") it->delayFeedback = mNewValue;
-        else if (mParamName == "mix") { it->delayMix = mNewValue; it->chorusMix = mNewValue; }
-        else if (mParamName == "rate") it->chorusRate = mNewValue;
-        else if (mParamName == "depth") it->chorusDepth = mNewValue;
-        else if (mParamName == "ceiling") it->limiterCeiling = mNewValue;
-        else if (mParamName == "release") { if (it->type == EffectType::Limiter) it->limiterRelease = mNewValue; }
+        // F67: one reader and one writer for effect parameters (EffectMetadata.h), shared
+        // with the patch controls, so the older named fields can never drift apart again.
+        if (!readInsertParameter(*it, mParamName, mOldValue)) mOldValue = 0.0f;
+        mOldPresetName = it->presetName;
+        writeInsertParameter(*it, mParamName, mNewValue);
+        if (mParamName != "bypassed") it->presetName.clear();
 
         if (!syncInsertChain(project, mEngine, mTrackId, &mErrorMsg)) {
-            it->parameters[mParamName] = mOldValue;
-            if (mParamName == "delay_ms") it->delayMs = mOldValue;
-            else if (mParamName == "feedback") it->delayFeedback = mOldValue;
-            else if (mParamName == "mix") { it->delayMix = mOldValue; it->chorusMix = mOldValue; }
-            else if (mParamName == "rate") it->chorusRate = mOldValue;
-            else if (mParamName == "depth") it->chorusDepth = mOldValue;
-            else if (mParamName == "ceiling") it->limiterCeiling = mOldValue;
-            else if (mParamName == "release") { if (it->type == EffectType::Limiter) it->limiterRelease = mOldValue; }
+            writeInsertParameter(*it, mParamName, mOldValue);
+            it->presetName = mOldPresetName;
             return false;
         }
         return true;
@@ -7259,14 +7456,8 @@ public:
         auto it = std::find_if(chain->begin(), chain->end(),
             [this](const InsertEffect& fx) { return fx.id == mEffectId; });
         if (it == chain->end()) return false;
-        it->parameters[mParamName] = mOldValue;
-        if (mParamName == "delay_ms") it->delayMs = mOldValue;
-        else if (mParamName == "feedback") it->delayFeedback = mOldValue;
-        else if (mParamName == "mix") { it->delayMix = mOldValue; it->chorusMix = mOldValue; }
-        else if (mParamName == "rate") it->chorusRate = mOldValue;
-        else if (mParamName == "depth") it->chorusDepth = mOldValue;
-        else if (mParamName == "ceiling") it->limiterCeiling = mOldValue;
-        else if (mParamName == "release") { if (it->type == EffectType::Limiter) it->limiterRelease = mOldValue; }
+        writeInsertParameter(*it, mParamName, mOldValue);
+        it->presetName = mOldPresetName;
         syncInsertChain(project, mEngine, mTrackId);
         return true;
     }
@@ -7281,6 +7472,7 @@ private:
     std::string mParamName;
     float mNewValue;
     float mOldValue{0.0f};
+    std::string mOldPresetName;
 };
 
 class SetTrackInstrumentCommand : public DescriptiveCommand {
@@ -7314,35 +7506,37 @@ public:
         mOldWaveShape = track->synthWaveShape;
         mOldSfzPath = track->sfzPath;
         mOldInserts = track->inserts;
+        mOldPatchTrimDb = track->patchTrimDb;
+        mOldControls = track->patchControls;
+        mPatchInserts.clear(); mPatchName.clear(); mPatchTrimDb = 0.0f;
+        mPatchControls = PatchControlSet{}; mControlNotes.clear();
+        // F64: whatever the new instrument is, the effects the OLD patch brought go;
+        // effects the musician placed stay. Done first so every route below agrees.
+        mRemoved = removePatchOwnedInserts(*track);
         bool ok = false;
         if (mUsePreset) ok = executePreset(project, track);
         else if (mUsePlugin) ok = executePlugin(project, track);
         else ok = executeRaw(track);
-        if (ok && mEngine != nullptr) {
-            if (!syncEngineTracks(project, *mEngine, &mErrorMsg)) {
-                track->synthAttack = mOldAttack;
-                track->synthDecay = mOldDecay;
-                track->synthSustain = mOldSustain;
-                track->synthRelease = mOldRelease;
-                track->synthWaveShape = mOldWaveShape;
-                track->sfzPath = mOldSfzPath;
-                track->inserts = mOldInserts;
-                return false;
-            }
+        if (ok) placePatchControls(*track, addPatchInserts(project, *track));
+        // F64: the trim belongs to the patch; any other kind of instrument has none.
+        if (ok) track->patchTrimDb = mUsePreset ? mPatchTrimDb : 0.0f;
+        if (ok && mEngine != nullptr) ok = syncEngineTracks(project, *mEngine, &mErrorMsg);
+        if (!ok) {
+            // Any refusal leaves the track exactly as it was -- including the old
+            // patch's effects, which were removed above before we knew.
+            restoreOld(*track);
+            return false;
         }
-        return ok;
+        mResultMessage = describeSwitch(*track);
+        return true;
     }
+
+    std::string getResultMessage() const override { return mResultMessage; }
 
     bool undo(ProjectState& project) override {
         auto* track = findTrack(project, mTrackId);
         if (!track) return false;
-        track->synthAttack = mOldAttack;
-        track->synthDecay = mOldDecay;
-        track->synthSustain = mOldSustain;
-        track->synthRelease = mOldRelease;
-        track->synthWaveShape = mOldWaveShape;
-        track->sfzPath = mOldSfzPath;
-        track->inserts = mOldInserts;
+        restoreOld(*track);
         if (mEngine != nullptr) {
             syncEngineTracks(project, *mEngine);
         }
@@ -7352,6 +7546,150 @@ public:
     std::string getName() const override { return "Set Track Instrument"; }
 
 private:
+    struct RemovedPatchEffects { int count{0}; std::string owner; };
+
+    /** Put back everything execute() saved. Used by Undo and by every refusal. */
+    void restoreOld(Track& track) const {
+        track.synthAttack = mOldAttack;
+        track.synthDecay = mOldDecay;
+        track.synthSustain = mOldSustain;
+        track.synthRelease = mOldRelease;
+        track.synthWaveShape = mOldWaveShape;
+        track.sfzPath = mOldSfzPath;
+        track.inserts = mOldInserts;
+        track.patchTrimDb = mOldPatchTrimDb;
+        track.patchControls = mOldControls;
+    }
+
+    /** F67: the new patch's controls go on the track, bound to the ids its effects just got
+     *  and set to their starting positions; any other instrument leaves the track with none.
+     *  A patch whose controls would fight over one parameter brings none, and says why. */
+    void placePatchControls(Track& track, const std::vector<std::string>& patchInsertIds) {
+        track.patchControls = PatchControlSet{};
+        if (!mUsePreset || mPatchControls.controls.empty()) return;
+        PatchControlSet set = mPatchControls;
+        bindPatchControls(set, patchInsertIds);
+        if (auto conflict = patchControlMapConflict(set); !conflict.empty()) {
+            mControlNotes.push_back("its controls were left off: " + conflict);
+            return;
+        }
+        for (const auto& control : set.controls) applyPatchControl(track, control);
+        track.patchControls = std::move(set);
+    }
+
+    /** Remove every effect a patch brought (ownerPatch set); return how many and whose.
+     *  Effects with no owner were placed by the musician and are never touched. */
+    static RemovedPatchEffects removePatchOwnedInserts(Track& track) {
+        RemovedPatchEffects removed;
+        for (const auto& fx : track.inserts)
+            if (!fx.ownerPatch.empty()) { ++removed.count; removed.owner = fx.ownerPatch; }
+        track.inserts.erase(std::remove_if(track.inserts.begin(), track.inserts.end(),
+            [](const InsertEffect& fx) { return !fx.ownerPatch.empty(); }), track.inserts.end());
+        return removed;
+    }
+
+    /** Read the effects a preset file brings, each marked with the patch's name.
+     *  Refuses the WHOLE preset on the first unreadable entry, naming its number, so
+     *  a half-applied patch can never sound like the finished one. */
+    bool readPatchInserts(juce::DynamicObject& obj) {
+        if (obj.hasProperty("name")) mPatchName = obj.getProperty("name").toString().toStdString();
+        if (!readPatchTrim(obj)) return false;
+        if (!obj.hasProperty("inserts")) return true;
+        const auto* list = obj.getProperty("inserts").getArray();
+        if (list == nullptr) {
+            mErrorMsg = "Preset '" + mPatchName + "' cannot be used: its \"inserts\" is not a list of effects.";
+            return false;
+        }
+        for (int i = 0; i < list->size(); ++i) {
+            InsertEffect fx;
+            const bool readable = parseInsertEffectFromJson(list->getReference(i), fx);
+            // A shipped patch uses Tocco's own effects only: an external plugin may be absent.
+            if (!readable || fx.type == EffectType::VstPlugin) {
+                mErrorMsg = "Preset '" + mPatchName + "' cannot be used: effect " + std::to_string(i + 1)
+                          + " of " + std::to_string(list->size()) + " is not one of Tocco's built-in effects."
+                          + " Nothing on the track was changed.";
+                mPatchInserts.clear();
+                return false;
+            }
+            // The reader checks only the "parameters" block; the older named fields
+            // (chorusDepth, delayMs...) land in fx.parameters unchecked. A shipped
+            // patch must never put an out-of-range value on a track, so check all.
+            for (const auto& [id, value] : fx.parameters) {
+                std::string why;
+                if (!validateEffectParamValue(fx.type, id, value, &why)) {
+                    // Name the settings this effect DOES have, so the file can be fixed
+                    // from the message alone (the old eqHighGain/reverbMix fields were
+                    // silently ignored by the engine for months).
+                    std::string has;
+                    for (const auto& meta : getEffectParamMetadata(fx.type)) has += (has.empty() ? "" : ", ") + meta.id;
+                    mErrorMsg = "Preset '" + mPatchName + "' cannot be used: effect " + std::to_string(i + 1)
+                              + " -- " + why + " This effect's settings are: " + has
+                              + ". Nothing on the track was changed.";
+                    mPatchInserts.clear();
+                    return false;
+                }
+            }
+            fx.ownerPatch = mPatchName;
+            mPatchInserts.push_back(fx);
+        }
+        return true;
+    }
+
+    /** F64: the patch's measured level trim ("insertion_trim_db", written by the corpus
+     *  check). Absent = 0. Anything but a finite number of decibels in -24..24 refuses
+     *  the whole patch -- a typo must not become a 40 dB jump in someone's speakers. */
+    bool readPatchTrim(juce::DynamicObject& obj) {
+        if (!obj.hasProperty("insertion_trim_db")) return true;
+        const auto value = obj.getProperty("insertion_trim_db");
+        const double db = (value.isDouble() || value.isInt() || value.isInt64()) ? double(value) : std::nan("");
+        if (!std::isfinite(db) || db < -24.0 || db > 24.0) {
+            mErrorMsg = "Preset '" + mPatchName + "' cannot be used: its insertion_trim_db must be a number of "
+                        "decibels from -24 to 24 (it is '" + value.toString().toStdString() + "'). Nothing on the track was changed.";
+            return false;
+        }
+        mPatchTrimDb = static_cast<float>(db);
+        return true;
+    }
+
+    /** Place the patch's effects first in the chain (after a plugin instrument, if one
+     *  leads it): they are part of the instrument's sound, so the musician's own
+     *  effects keep processing what comes out of them, as before. */
+    std::vector<std::string> addPatchInserts(ProjectState& project, Track& track) const {
+        auto at = std::find_if(track.inserts.begin(), track.inserts.end(),
+            [](const InsertEffect& fx) { return !(fx.type == EffectType::VstPlugin && fx.isInstrument); });
+        std::vector<std::string> ids;   // F67: in the patch's order, so its controls can find them
+        for (auto fx : mPatchInserts) {
+            fx.id = "fx_" + std::to_string(project.nextInsertId++);
+            ids.push_back(fx.id);
+            at = track.inserts.insert(at, fx) + 1;
+        }
+        return ids;
+    }
+
+    static std::string countOf(int n, const char* one, const char* many) {
+        return std::to_string(n) + " " + (n == 1 ? one : many);
+    }
+
+    /** The status line: what is now on the track, and exactly which effects changed. */
+    std::string describeSwitch(const Track& track) const {
+        const std::string now = mUsePreset ? mPatchName : mUsePlugin ? mPluginName : "The built-in synth";
+        int mine = 0;
+        for (const auto& fx : track.inserts)
+            if (fx.ownerPatch.empty() && !(fx.type == EffectType::VstPlugin && fx.isInstrument)) ++mine;
+        std::vector<std::string> said;
+        if (mRemoved.count > 0)
+            said.push_back("removed " + countOf(mRemoved.count, "effect", "effects") + " that came with " + mRemoved.owner);
+        if (!mPatchInserts.empty())
+            said.push_back("added " + std::to_string(mPatchInserts.size()) + " that come with " + mPatchName);
+        if (mine > 0) said.push_back("kept your " + countOf(mine, "effect", "effects"));
+        if (!track.patchControls.controls.empty())
+            said.push_back(countOf(static_cast<int>(track.patchControls.controls.size()), "control", "controls") + " to play with");
+        for (const auto& note : mControlNotes) said.push_back(note);   // F67: a control left out says why
+        std::string line = now + " is on " + (track.name.empty() ? track.id : track.name);
+        for (size_t i = 0; i < said.size(); ++i) line += (i == 0 ? ": " : "; ") + said[i];
+        return line + ".";
+    }
+
     bool executeRaw(Track* track) {
         track->inserts.erase(
             std::remove_if(track->inserts.begin(), track->inserts.end(),
@@ -7391,12 +7729,19 @@ private:
     }
 
     bool executePreset(ProjectState& project, Track* track) {
+        mPatchName = mPreset;   // replaced by the file's own "name" when it has one
         if (mPreset.find("..") != std::string::npos) {
             mErrorMsg = "Security Violation: Preset name or path '" + mPreset + "' cannot contain '..'.";
             return false;
         }
         bool isDirectSfz = juce::String(mPreset).endsWithIgnoreCase(".sfz");
-        if (isDirectSfz) return applySfzPreset(project, track, mPreset);
+        if (isDirectSfz) {
+            // A bare file path reads badly in the status line; the file's name does not.
+            mPatchName = juce::File::createFileWithoutCheckingPath(mPreset)
+                             .getFileNameWithoutExtension().toStdString();
+            applyEnvelope(track, nullptr);
+            return applySfzPreset(project, track, mPreset);
+        }
         if (mPreset.find('/') != std::string::npos || mPreset.find('\\') != std::string::npos) {
             mErrorMsg = "Security Violation: Invalid preset name '" + mPreset + "'.";
             return false;
@@ -7410,7 +7755,7 @@ private:
             // against the packs themselves is what makes the menu a menu -- and it is
             // done HERE, in the command, so the agent's door opens with the GUI's.
             const std::string packPath = findSoundPackByDisplayName(project);
-            if (!packPath.empty()) return applySfzPreset(project, track, packPath);
+            if (!packPath.empty()) { applyEnvelope(track, nullptr); return applySfzPreset(project, track, packPath); }
             mErrorMsg = "Instrument '" + mPreset + "' was not found -- no '"
                         + mPreset + ".json' in assets/presets/ and no sound pack in "
                         + "assets/sounds/ answers to that name.";
@@ -7422,9 +7767,12 @@ private:
             mErrorMsg = "Preset JSON is not valid: '" + presetFile.getFullPathName().toStdString() + "'.";
             return false;
         }
+        if (!readPatchInserts(*obj)) return false;
+        readPatchControlCatalogue(*obj, mPatchName, mPatchControls, mControlNotes);   // F67
         std::string type = obj->getProperty("type").toString().toStdString();
         if (type == "synth") return applySynthPreset(track, obj);
         if (type == "sfz" || type == "sampler") {
+            applyEnvelope(track, obj);
             std::string pathVal = obj->hasProperty("sfz_path") ? obj->getProperty("sfz_path").toString().toStdString() : (obj->hasProperty("sfzPath") ? obj->getProperty("sfzPath").toString().toStdString() : "");
             return applySfzPreset(project, track, pathVal);
         }
@@ -7434,6 +7782,7 @@ private:
     }
 
     juce::File findPresetFile(const ProjectState& project) {
+        if (const auto mine = userPatchFileForKey(mPreset); mine != juce::File()) return mine;   // F64: My Patches
         juce::File rootDir = !project.projectFilePath.empty() ? juce::File(project.projectFilePath).getParentDirectory() : juce::File::getCurrentWorkingDirectory();
         juce::File presetDir = rootDir.getChildFile("assets").getChildFile("presets");
         if (!presetDir.exists()) {
@@ -7528,16 +7877,27 @@ private:
         return "";
     }
 
+    /** The envelope a patch declares, or Tocco's defaults (a fresh Track's) for any it
+     *  leaves out. F64: sampled patches use this too -- they used to keep whatever the
+     *  previous patch left, so Grand Piano after Bright Pad faded in over half a second. */
+    static void applyEnvelope(Track* track, juce::DynamicObject* obj) {
+        const Track fresh;
+        auto read = [obj](const char* key, float fallback) {
+            return obj != nullptr && obj->hasProperty(key) ? static_cast<float>(obj->getProperty(key)) : fallback;
+        };
+        track->synthAttack = read("attack", fresh.synthAttack);
+        track->synthDecay = read("decay", fresh.synthDecay);
+        track->synthSustain = read("sustain", fresh.synthSustain);
+        track->synthRelease = read("release", fresh.synthRelease);
+    }
+
     bool applySynthPreset(Track* track, juce::DynamicObject* obj) {
         track->inserts.erase(
             std::remove_if(track->inserts.begin(), track->inserts.end(),
                 [](const InsertEffect& fx) { return fx.type == EffectType::VstPlugin && fx.isInstrument; }),
             track->inserts.end()
         );
-        track->synthAttack = obj->hasProperty("attack") ? static_cast<float>(obj->getProperty("attack")) : 0.004f;
-        track->synthDecay = obj->hasProperty("decay") ? static_cast<float>(obj->getProperty("decay")) : 0.1f;
-        track->synthSustain = obj->hasProperty("sustain") ? static_cast<float>(obj->getProperty("sustain")) : 0.65f;
-        track->synthRelease = obj->hasProperty("release") ? static_cast<float>(obj->getProperty("release")) : 0.15f;
+        applyEnvelope(track, obj);
         int ws = obj->hasProperty("wave_shape") ? static_cast<int>(obj->getProperty("wave_shape")) : (obj->hasProperty("waveShape") ? static_cast<int>(obj->getProperty("waveShape")) : 0);
         track->synthWaveShape = ws;
         track->sfzPath = "";
@@ -7621,6 +7981,16 @@ private:
     int mOldWaveShape{0};
     std::string mOldSfzPath;
     std::vector<InsertEffect> mOldInserts;
+
+    // F64 stage 2: the effects this patch brings, whose they were before, and the
+    // sentence that tells the musician what changed.
+    std::vector<InsertEffect> mPatchInserts;
+    std::string mPatchName;
+    float mPatchTrimDb{0.0f}, mOldPatchTrimDb{0.0f};
+    PatchControlSet mPatchControls, mOldControls;   // F67: the new patch's controls (unbound) / the track's before
+    std::vector<std::string> mControlNotes;         // F67: controls left out, and why   // F64: the patch's measured level
+    RemovedPatchEffects mRemoved;
+    std::string mResultMessage;
 };
 
 class ImportFileCompositeCommand : public Command {
@@ -7745,8 +8115,8 @@ private:
 class SaveProjectCommand : public DescriptiveCommand {
 public:
     explicit SaveProjectCommand(std::string path, const UndoStack* undoStack = nullptr,
-                                const SaveProjectOptions* options = nullptr)
-        : mPath(path), mUndoStack(undoStack), mOptions(options) {}
+                                const SaveProjectOptions* options = nullptr, AudioEngine* engine = nullptr)
+        : mPath(path), mUndoStack(undoStack), mOptions(options), mEngine(engine) {}
     
     /** The references this save had to bring with it into a new folder. */
     const std::vector<std::string>& getCarriedRefs() const { return mCarriedRefs; }
@@ -7761,7 +8131,9 @@ public:
             return false;
         }
 
-        const auto saveResult = saveProjectTransaction(project, file, mUndoStack,
+        auto captured = project;
+        if (mEngine && !mEngine->capturePluginStates(captured, mErrorMsg)) return false;
+        const auto saveResult = saveProjectTransaction(captured, file, mUndoStack,
             &JobQueue::getSharedJobQueue(), mOptions);
         if (!saveResult.success) {
             mErrorMsg = saveResult.error;
@@ -7782,13 +8154,14 @@ private:
     std::string mPath;
     const UndoStack* mUndoStack{nullptr};
     const SaveProjectOptions* mOptions{nullptr};
+    AudioEngine* mEngine{nullptr};
     std::vector<std::string> mCarriedRefs;
 };
 
 class LoadProjectCommand : public DescriptiveCommand {
 public:
-    explicit LoadProjectCommand(std::string path, AudioEngine* engine = nullptr, bool isTemplate = false) 
-        : mPath(path), mEngine(engine), mIsTemplate(isTemplate) {}
+    explicit LoadProjectCommand(std::string path, AudioEngine* engine = nullptr, bool isTemplate = false, bool disablePlugins = false)
+        : mPath(path), mEngine(engine), mIsTemplate(isTemplate), mDisablePlugins(disablePlugins) {}
     
     bool execute(ProjectState& project) override {
         juce::File file{juce::String(mPath)};
@@ -7944,19 +8317,32 @@ public:
 
             forEachAssetRef(tempProject, settleRef);
 
-            // Validate VST3 plugins if engine is provided
+            // Missing supported binaries are inert placeholders; never execute them.
             if (mEngine != nullptr) {
-                for (const auto& track : tempProject.tracks) {
-                    for (const auto& fx : track.inserts) {
-                        if (fx.type == EffectType::VstPlugin) {
-                            if (!mEngine->validatePlugin(fx.pluginName, fx.pluginPath, mErrorMsg)) {
-                                return false;
-                            }
+                auto admit = [&](InsertEffect& fx) {
+                    if (fx.type != EffectType::VstPlugin || !fx.unknownTypeName.empty()) return true;
+                    if (mDisablePlugins) {
+                        fx.pluginUnavailableReason = "Plugin disabled for recovery; saved state retained. Remove the failing insert or open without plugins again.";
+                        tempProject.compatibilityWarnings.push_back(fx.pluginName + ": " + fx.pluginUnavailableReason);
+                        return true;
+                    }
+                    if (juce::File::isAbsolutePath(juce::String(fx.pluginPath))) {
+                        const juce::File binary{juce::String(fx.pluginPath)};
+                        if (binary.hasFileExtension("vst3;clap") && !binary.exists()) {
+                            fx.pluginUnavailableReason = "Plugin file missing; saved state retained. Restore the exact plugin and reopen. Missing instruments stay silent.";
+                            tempProject.compatibilityWarnings.push_back(fx.pluginName + ": " + fx.pluginUnavailableReason);
+                            return true;
                         }
                     }
-                }
+                    return mEngine->validatePlugin(fx.pluginName, fx.pluginPath, mErrorMsg);
+                };
+                for (auto& track : tempProject.tracks) for (auto& fx : track.inserts) if (!admit(fx)) return false;
+                for (auto& fx : tempProject.masterInserts) if (!admit(fx)) return false;
             }
             
+            mCompatibilityWarnings = tempProject.compatibilityWarnings;
+            // F72: a save cut off part-way is named, never merged in (unfinishedSaveSentence).
+            mUnfinishedSave = mIsTemplate ? std::string() : unfinishedSaveSentence(file);
             if (mIsTemplate) {
                 tempProject.projectFilePath.clear();
             }
@@ -7978,6 +8364,9 @@ public:
     /** The references this load rewrote from absolute to relative (s2 rule 3). */
     const std::vector<std::string>& getMigratedRefs() const { return mMigratedRefs; }
 
+    /** Every compatibility notice (unknown effect type or clamped parameter) recorded during load. */
+    const std::vector<std::string>& getCompatibilityWarnings() const { return mCompatibilityWarnings; }
+
     /** Rule 21: the GUI and the agent both state the outcome with this sentence. */
     std::string getResultMessage() const override {
         std::string msg;
@@ -7991,15 +8380,23 @@ public:
             if (!msg.empty()) msg += "\n";
             msg += warnMsg;
         }
+        for (const auto& cw : mCompatibilityWarnings) {
+            if (!msg.empty()) msg += "\n";
+            msg += cw;
+        }
+        if (!mUnfinishedSave.empty()) msg += (msg.empty() ? "" : "\n") + mUnfinishedSave;
         return msg;
     }
 
 private:
+    std::string mUnfinishedSave;
     std::string mPath;
     AudioEngine* mEngine;
     bool mIsTemplate{false};
+    bool mDisablePlugins{false};
     std::vector<AssetWarning> mWarnings;
     std::vector<std::string> mMigratedRefs;
+    std::vector<std::string> mCompatibilityWarnings;
 };
 
 class RenderRangeToBufferCommand : public DescriptiveCommand {
@@ -8064,7 +8461,7 @@ private:
 
 class RenderToFileCommand : public DescriptiveCommand {
 public:
-    RenderToFileCommand(std::string filePath, double startBeat, double endBeat, int sampleRate, int bitDepth, std::string format = "wav", int bitrateKbps = 256,
+    RenderToFileCommand(std::string filePath, double startBeat, double endBeat, int sampleRate, int bitDepth, std::string format = "wav", int bitrateKbps = 192,
                         std::function<bool()> isCancelled = nullptr, std::function<void(float)> onProgress = nullptr)
         : mFilePath(filePath), mStartBeat(startBeat), mEndBeat(endBeat), mSampleRate(sampleRate), mBitDepth(bitDepth), mFormat(format), mBitrateKbps(bitrateKbps),
           mIsCancelled(isCancelled), mOnProgress(onProgress) {}
@@ -8099,7 +8496,7 @@ private:
     int mSampleRate{44100};
     int mBitDepth{16};
     std::string mFormat{"wav"};
-    int mBitrateKbps{256};
+    int mBitrateKbps{192};
     std::function<bool()> mIsCancelled{nullptr};
     std::function<void(float)> mOnProgress{nullptr};
     std::string mErrorMsg;
@@ -8108,7 +8505,7 @@ private:
 class ExportStemsCommand : public DescriptiveCommand {
 public:
     ExportStemsCommand(std::string destinationFolder, double startBeat, double endBeat, int sampleRate, int bitDepth,
-                       std::string format = "wav", int bitrateKbps = 256, bool includeMasterChain = false,
+                       std::string format = "wav", int bitrateKbps = 192, bool includeMasterChain = false,
                        std::vector<std::string> selectedTrackIds = {},
                        std::function<bool()> isCancelled = nullptr, std::function<void(float)> onProgress = nullptr)
         : mDestinationFolder(destinationFolder), mStartBeat(startBeat), mEndBeat(endBeat), mSampleRate(sampleRate),
@@ -8153,7 +8550,7 @@ private:
     int mSampleRate{44100};
     int mBitDepth{16};
     std::string mFormat{"wav"};
-    int mBitrateKbps{256};
+    int mBitrateKbps{192};
     bool mIncludeMasterChain{false};
     std::vector<std::string> mSelectedTrackIds;
     std::function<bool()> mIsCancelled{nullptr};
@@ -8586,26 +8983,33 @@ public:
         }
         try {
             mRoundedNotes = 0;
+            mSong = project;
             const auto mf = songMidiFile(project, mRoundedNotes);
             return writeFile(file, mf);
         } catch (const std::exception& error) { mErrorMsg = error.what(); return false; }
     }
 
-    /** File output remains outside musical Undo; all validation precedes it. */
+    /** File output remains outside musical Undo; all validation precedes it. F72: written beside
+        the target and moved over it only when complete, so a failed write keeps the old file. */
     bool writeFile(const juce::File& file, const juce::MidiFile& mf) {
-        if (file.existsAsFile()) {
-            createBackup(file);
-            file.deleteFile();
+        const auto temp = file.getSiblingFile(file.getFileName() + ".writing.tmp");
+        temp.deleteFile();
+        {
+            std::unique_ptr<juce::FileOutputStream> out(temp.createOutputStream());
+            if (!out || !out->openedOk() || !mf.writeTo(*out) || (out->flush(), out->getStatus().failed())) {
+                out.reset();
+                temp.deleteFile();
+                mErrorMsg = "Failed to write MIDI data to file: '" + mFilePath + "'; any earlier file there was kept.";
+                return false;
+            }
         }
-        std::unique_ptr<juce::FileOutputStream> out(file.createOutputStream());
-        if (!out || !out->openedOk()) {
-            mErrorMsg = "Failed to create or open output file stream: '" + mFilePath + "'.";
+        if (file.existsAsFile()) createBackup(file);
+        if (!temp.moveFileTo(file)) {
+            temp.deleteFile();
+            mErrorMsg = "Could not replace '" + mFilePath + "' with the new MIDI file; the earlier file was kept.";
             return false;
         }
-        if (!mf.writeTo(*out)) {
-            mErrorMsg = "Failed to write MIDI data to file: '" + mFilePath + "'.";
-            return false;
-        }
+        mLosses = midiExportLosses(mSong);
         
         return true;
     }
@@ -8614,16 +9018,22 @@ public:
     std::string getName() const override { return "Export MIDI File"; }
     /** F54: names how many notes were written at the nearest key, or nothing when none were. */
     std::string getResultMessage() const override {
-        if (mRoundedNotes == 0) return "";
-        return std::to_string(mRoundedNotes) + " note" + (mRoundedNotes == 1 ? " is" : "s are")
-            + " tuned between piano keys. A MIDI file holds whole keys only, so the file plays "
-              "them at the nearest key; the song itself and exported audio keep the exact pitch.";
+        std::string message;
+        if (mRoundedNotes > 0)
+            message = std::to_string(mRoundedNotes) + " note" + (mRoundedNotes == 1 ? " is" : "s are")
+                + " tuned between piano keys. A MIDI file holds whole keys only, so the file plays "
+                  "them at the nearest key; the song itself and exported audio keep the exact pitch.";
+        for (const auto& lost : mLosses) message += (message.empty() ? "" : " ") + lost;
+        return message;
     }
     int roundedNoteCount() const { return mRoundedNotes; }
+    const std::vector<std::string>& losses() const { return mLosses; }
 
 private:
     std::string mFilePath;
     int mRoundedNotes{0};
+    ProjectState mSong;
+    std::vector<std::string> mLosses;
 };
 
 class SetProjectKeyCommand : public Command {
@@ -8718,566 +9128,10 @@ private:
 // 8. AUTOMATION COMMANDS
 // ==========================================
 
-class AddAutomationPointCommand : public DescriptiveCommand {
-public:
-    AddAutomationPointCommand(std::string trackId, std::string parameterId, double beat, float value, std::string id = "")
-        : mTrackId(trackId), mParameterId(parameterId), mBeat(beat), mValue(value), mId(id) {}
+// F68: the automation commands (add, move, delete, mode, gesture, paste) live in
+// state/AutomationCommands.h, included at the end of this file.
 
-    bool execute(ProjectState& project) override {
-        auto* track = findTrack(project, mTrackId);
-        if (!track) {
-            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";
-            return false;
-        }
-
-        // If ID is empty, auto-generate one
-        if (mId.empty()) {
-            mId = "ap_" + std::to_string(project.nextAutomationPointId++);
-        } else {
-            updateNextAutomationPointIdFromId(project, mId);
-        }
-
-        // Find or create lane
-        AutomationLane* targetLane = nullptr;
-        for (auto& lane : track->automationLanes) {
-            if (lane.parameterId == mParameterId) {
-                targetLane = &lane;
-                break;
-            }
-        }
-        if (!targetLane) {
-            track->automationLanes.push_back({mParameterId, {}});
-            targetLane = &track->automationLanes.back();
-            mCreatedLane = true;
-        } else {
-            mCreatedLane = false;
-        }
-
-        // Check if ID already exists in this lane
-        for (const auto& pt : targetLane->points) {
-            if (pt.id == mId) {
-                mErrorMsg = "Automation point with ID '" + mId + "' already exists.";
-                // Revert generator state if we auto-created
-                if (mId.rfind("ap_", 0) == 0) {
-                    try {
-                        int num = std::stoi(mId.substr(3));
-                        if (project.nextAutomationPointId == num + 1) {
-                            project.nextAutomationPointId--;
-                        }
-                    } catch(...) {}
-                }
-                return false;
-            }
-        }
-
-        // Insert point and sort points by beat
-        targetLane->points.push_back({mId, mBeat, mValue});
-        std::sort(targetLane->points.begin(), targetLane->points.end(), [](const AutomationPoint& a, const AutomationPoint& b) {
-            return a.beat < b.beat;
-        });
-
-        return true;
-    }
-
-    bool undo(ProjectState& project) override {
-        auto* track = findTrack(project, mTrackId);
-        if (!track) return false;
-
-        for (auto it = track->automationLanes.begin(); it != track->automationLanes.end(); ++it) {
-            if (it->parameterId == mParameterId) {
-                auto& points = it->points;
-                auto ptIt = std::find_if(points.begin(), points.end(), [this](const AutomationPoint& p) {
-                    return p.id == mId;
-                });
-                if (ptIt != points.end()) {
-                    points.erase(ptIt);
-                    if (mCreatedLane && points.empty()) {
-                        track->automationLanes.erase(it);
-                    }
-                    return true;
-                }
-                break;
-            }
-        }
-        return false;
-    }
-
-    std::string getName() const override { return "Add Automation Point"; }
-    std::string getCreatedId() const override { return mId; }
-
-private:
-    std::string mTrackId;
-    std::string mParameterId;
-    double mBeat;
-    float mValue;
-    std::string mId;
-    bool mCreatedLane{false};
-};
-
-class MoveAutomationPointCommand : public DescriptiveCommand {
-public:
-    MoveAutomationPointCommand(std::string trackId, std::string parameterId, std::string pointId, double newBeat, float newValue)
-        : mTrackId(trackId), mParameterId(parameterId), mPointId(pointId), mNewBeat(newBeat), mNewValue(newValue) {}
-
-    bool execute(ProjectState& project) override {
-        auto* track = findTrack(project, mTrackId);
-        if (!track) {
-            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist.";
-            return false;
-        }
-
-        for (auto& lane : track->automationLanes) {
-            if (lane.parameterId == mParameterId) {
-                for (auto& pt : lane.points) {
-                    if (pt.id == mPointId) {
-                        mOldBeat = pt.beat;
-                        mOldValue = pt.value;
-                        pt.beat = mNewBeat;
-                        pt.value = mNewValue;
-
-                        // Re-sort points
-                        std::sort(lane.points.begin(), lane.points.end(), [](const AutomationPoint& a, const AutomationPoint& b) {
-                            return a.beat < b.beat;
-                        });
-                        return true;
-                    }
-                }
-                mErrorMsg = "Automation point with ID '" + mPointId + "' does not exist in lane '" + mParameterId + "'.";
-                return false;
-            }
-        }
-        mErrorMsg = "Automation lane '" + mParameterId + "' does not exist on track '" + mTrackId + "'.";
-        return false;
-    }
-
-    bool undo(ProjectState& project) override {
-        auto* track = findTrack(project, mTrackId);
-        if (!track) return false;
-
-        for (auto& lane : track->automationLanes) {
-            if (lane.parameterId == mParameterId) {
-                for (auto& pt : lane.points) {
-                    if (pt.id == mPointId) {
-                        pt.beat = mOldBeat;
-                        pt.value = mOldValue;
-
-                        // Re-sort points
-                        std::sort(lane.points.begin(), lane.points.end(), [](const AutomationPoint& a, const AutomationPoint& b) {
-                            return a.beat < b.beat;
-                        });
-                        return true;
-                    }
-                }
-                break;
-            }
-        }
-        return false;
-    }
-
-    std::string getName() const override { return "Move Automation Point"; }
-
-private:
-    std::string mTrackId;
-    std::string mParameterId;
-    std::string mPointId;
-    double mNewBeat;
-    float mNewValue;
-    double mOldBeat{0.0};
-    float mOldValue{0.0f};
-};
-
-class DeleteAutomationPointCommand : public DescriptiveCommand {
-public:
-    DeleteAutomationPointCommand(std::string trackId, std::string parameterId, std::string pointId)
-        : mTrackId(trackId), mParameterId(parameterId), mPointId(pointId) {}
-
-    bool execute(ProjectState& project) override {
-        auto* track = findTrack(project, mTrackId);
-        if (!track) {
-            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist.";
-            return false;
-        }
-
-        for (auto& lane : track->automationLanes) {
-            if (lane.parameterId == mParameterId) {
-                auto it = std::find_if(lane.points.begin(), lane.points.end(), [this](const AutomationPoint& p) {
-                    return p.id == mPointId;
-                });
-                if (it != lane.points.end()) {
-                    mOldBeat = it->beat;
-                    mOldValue = it->value;
-                    lane.points.erase(it);
-                    return true;
-                }
-                mErrorMsg = "Automation point with ID '" + mPointId + "' does not exist in lane '" + mParameterId + "'.";
-                return false;
-            }
-        }
-        mErrorMsg = "Automation lane '" + mParameterId + "' does not exist on track '" + mTrackId + "'.";
-        return false;
-    }
-
-    bool undo(ProjectState& project) override {
-        auto* track = findTrack(project, mTrackId);
-        if (!track) return false;
-
-        for (auto& lane : track->automationLanes) {
-            if (lane.parameterId == mParameterId) {
-                lane.points.push_back({mPointId, mOldBeat, mOldValue});
-                std::sort(lane.points.begin(), lane.points.end(), [](const AutomationPoint& a, const AutomationPoint& b) {
-                    return a.beat < b.beat;
-                });
-                return true;
-            }
-        }
-        return false;
-    }
-
-    std::string getName() const override { return "Delete Automation Point"; }
-
-private:
-    std::string mTrackId;
-    std::string mParameterId;
-    std::string mPointId;
-    double mOldBeat{0.0};
-    float mOldValue{0.0f};
-};
-
-// F19: Set Track Automation Mode
-class SetTrackAutomationModeCommand : public DescriptiveCommand {
-public:
-    SetTrackAutomationModeCommand(std::string trackId, TrackAutomationMode mode)
-        : mTrackId(trackId), mNewMode(mode) {}
-
-    SetTrackAutomationModeCommand(std::string trackId, std::string modeStr)
-        : mTrackId(trackId), mNewMode(stringToTrackAutomationMode(modeStr)) {}
-
-    bool execute(ProjectState& project) override {
-        auto* track = findTrack(project, mTrackId);
-        if (!track) {
-            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist.";
-            return false;
-        }
-
-        mPreviousMode = track->automationMode;
-        track->automationMode = mNewMode;
-        return true;
-    }
-
-    bool undo(ProjectState& project) override {
-        auto* track = findTrack(project, mTrackId);
-        if (!track) return false;
-
-        track->automationMode = mPreviousMode;
-        return true;
-    }
-
-    std::string getName() const override { return "Set Track Automation Mode"; }
-
-private:
-    std::string mTrackId;
-    TrackAutomationMode mNewMode{TrackAutomationMode::Read};
-    TrackAutomationMode mPreviousMode{TrackAutomationMode::Read};
-};
-
-inline std::vector<AutomationPoint> thinAutomationPoints(const std::vector<AutomationPoint>& rawPoints, float epsilon = 0.001f) {
-    if (rawPoints.size() <= 2) return rawPoints;
-
-    std::vector<AutomationPoint> result;
-    result.push_back(rawPoints.front());
-
-    for (size_t i = 1; i < rawPoints.size() - 1; ++i) {
-        const auto& prev = result.back();
-        const auto& curr = rawPoints[i];
-        const auto& next = rawPoints[i + 1];
-
-        double dtTotal = next.beat - prev.beat;
-        if (std::abs(dtTotal) < 1e-9) continue;
-
-        double tRatio = (curr.beat - prev.beat) / dtTotal;
-        float interpolatedValue = prev.value + static_cast<float>(tRatio * (next.value - prev.value));
-
-        if (std::abs(curr.value - interpolatedValue) > epsilon) {
-            result.push_back(curr);
-        }
-    }
-
-    result.push_back(rawPoints.back());
-    return result;
-}
-
-// F19: Write Automation Gesture (committed on release/stop as one undoable command)
-class WriteAutomationGestureCommand : public DescriptiveCommand {
-public:
-    WriteAutomationGestureCommand(std::string trackId, std::string parameterId, std::vector<AutomationPoint> points, float epsilon = 0.001f)
-        : mTrackId(trackId), mParameterId(parameterId), mNewPoints(thinAutomationPoints(points, epsilon)) {}
-
-    bool execute(ProjectState& project) override {
-        auto* track = findTrack(project, mTrackId);
-        if (!track) {
-            mErrorMsg = "Track with ID '" + mTrackId + "' does not exist.";
-            return false;
-        }
-
-        if (mNewPoints.empty()) {
-            mErrorMsg = "Cannot write empty automation gesture.";
-            return false;
-        }
-
-        AutomationLane* targetLane = nullptr;
-        for (auto& lane : track->automationLanes) {
-            if (lane.parameterId == mParameterId) {
-                targetLane = &lane;
-                break;
-            }
-        }
-        if (!targetLane) {
-            track->automationLanes.push_back({mParameterId, {}});
-            targetLane = &track->automationLanes.back();
-            mCreatedLane = true;
-        } else {
-            mCreatedLane = false;
-        }
-
-        mPreviousPoints = targetLane->points;
-
-        for (auto& pt : mNewPoints) {
-            if (pt.id.empty()) {
-                pt.id = "ap_" + std::to_string(project.nextAutomationPointId++);
-            } else {
-                updateNextAutomationPointIdFromId(project, pt.id);
-            }
-        }
-
-        double startBeat = mNewPoints.front().beat;
-        double endBeat = mNewPoints.back().beat;
-
-        std::vector<AutomationPoint> updatedLanePoints;
-        for (const auto& pt : targetLane->points) {
-            if (pt.beat < startBeat - 1e-6 || pt.beat > endBeat + 1e-6) {
-                updatedLanePoints.push_back(pt);
-            }
-        }
-
-        updatedLanePoints.insert(updatedLanePoints.end(), mNewPoints.begin(), mNewPoints.end());
-        std::sort(updatedLanePoints.begin(), updatedLanePoints.end(), [](const AutomationPoint& a, const AutomationPoint& b) {
-            return a.beat < b.beat;
-        });
-
-        targetLane->points = updatedLanePoints;
-        return true;
-    }
-
-    bool undo(ProjectState& project) override {
-        auto* track = findTrack(project, mTrackId);
-        if (!track) return false;
-
-        for (auto it = track->automationLanes.begin(); it != track->automationLanes.end(); ++it) {
-            if (it->parameterId == mParameterId) {
-                if (mCreatedLane && mPreviousPoints.empty()) {
-                    track->automationLanes.erase(it);
-                } else {
-                    it->points = mPreviousPoints;
-                }
-                return true;
-            }
-        }
-        return false;
-    }
-
-    std::string getName() const override { return "Write Automation Gesture"; }
-
-private:
-    std::string mTrackId;
-    std::string mParameterId;
-    std::vector<AutomationPoint> mNewPoints;
-    std::vector<AutomationPoint> mPreviousPoints;
-    bool mCreatedLane{false};
-};
-
-class SetDrummerTrackParamsCommand : public DescriptiveCommand {
-public:
-    SetDrummerTrackParamsCommand(AudioEngine* engine, std::string trackId, std::string style, float intensity, float complexity)
-        : mEngine(engine), mTrackId(trackId), mStyle(style), mIntensity(intensity), mComplexity(complexity) {}
-
-    bool execute(ProjectState& project) override {
-        Track* track = findTrack(project, mTrackId);
-        if (!track || track->type != TrackType::Drummer) {
-            mErrorMsg = "Track with ID '" + mTrackId + "' is not a Drummer track.";
-            return false;
-        }
-        mOldStyle = track->drummerStyle;
-        mOldIntensity = track->drummerIntensity;
-        mOldComplexity = track->drummerComplexity;
-        mOldRegions = track->regions;
-        track->drummerStyle = mStyle;
-        track->drummerIntensity = std::clamp(mIntensity, 0.0f, 1.0f);
-        track->drummerComplexity = std::clamp(mComplexity, 0.0f, 1.0f);
-        regenerateTrackRegions(track, project);
-        if (mEngine != nullptr) {
-            if (!syncEngineTracks(project, *mEngine, &mErrorMsg)) {
-                track->drummerStyle = mOldStyle;
-                track->drummerIntensity = mOldIntensity;
-                track->drummerComplexity = mOldComplexity;
-                track->regions = mOldRegions;
-                return false;
-            }
-            syncEngineMidiNotes(project, *mEngine);
-        }
-        return true;
-    }
-
-    bool undo(ProjectState& project) override {
-        Track* track = findTrack(project, mTrackId);
-        if (!track) return false;
-        track->drummerStyle = mOldStyle;
-        track->drummerIntensity = mOldIntensity;
-        track->drummerComplexity = mOldComplexity;
-        track->regions = mOldRegions;
-        if (mEngine != nullptr) {
-            syncEngineTracks(project, *mEngine);
-            syncEngineMidiNotes(project, *mEngine);
-        }
-        return true;
-    }
-
-    std::string getName() const override { return "Set Drummer Params"; }
-
-private:
-    void regenerateTrackRegions(Track* track, ProjectState& project) {
-        for (auto& region : track->regions) {
-            if (region.type == RegionType::Midi) {
-                region.midiNotes = DrummerPatternEngine::generate(
-                    track->drummerStyle, track->drummerIntensity, track->drummerComplexity,
-                    region.lengthBeats, project.nextNoteId
-                );
-            }
-        }
-    }
-
-    AudioEngine* mEngine;
-    std::string mTrackId;
-    std::string mStyle;
-    float mIntensity;
-    float mComplexity;
-
-    std::string mOldStyle;
-    float mOldIntensity{0.5f};
-    float mOldComplexity{0.5f};
-    std::vector<Region> mOldRegions;
-};
-
-class GenerateDrummerPatternCommand : public DescriptiveCommand {
-public:
-    GenerateDrummerPatternCommand(AudioEngine* engine, std::string trackId, std::string regionId, double startBeat, double lengthBeats, bool isFill = false)
-        : mEngine(engine), mTrackId(trackId), mRegionId(regionId), mStartBeat(startBeat), mLengthBeats(lengthBeats), mIsFill(isFill) {}
-
-    GenerateDrummerPatternCommand(const std::string& trackId, const std::string& characterId, double durationBeats = 16.0, const std::string& followTrackId = "")
-        : mEngine(nullptr), mTrackId(trackId), mRegionId(""), mStartBeat(0.0), mLengthBeats(durationBeats), mIsFill(false),
-          mCharacterId(characterId), mFollowTrackId(followTrackId) {}
-
-    bool execute(ProjectState& project) override {
-        Track* track = findTrack(project, mTrackId);
-        if (!track || track->type != TrackType::Drummer) {
-            mErrorMsg = "Track with ID '" + mTrackId + "' is not a Drummer track.";
-            return false;
-        }
-        
-        if (!mRegionId.empty()) {
-            auto [foundTrack, foundRegion] = findRegion(project, mRegionId);
-            if (foundRegion != nullptr) {
-                if (foundTrack == nullptr || foundTrack->type != TrackType::Drummer) {
-                    mErrorMsg = "Cannot overwrite non-drummer region with ID '" + mRegionId + "'.";
-                    return false;
-                }
-            }
-        }
-        
-        mOldRegions = track->regions;
-        bool ok = true;
-        Region* targetRegion = findOrCreateRegion(track, project, ok);
-        if (!ok || !targetRegion) {
-            return false;
-        }
-        
-        std::vector<MidiNote> followNotes;
-        const std::string followId = !mFollowTrackId.empty() ? mFollowTrackId : track->drummerFollowTrackId;
-        if (!followId.empty()) {
-            const Track* follow = findTrack(project, followId);
-            if (follow == nullptr) { mErrorMsg = "Follow track not found: " + followId; track->regions = mOldRegions; return false; }
-            for (const auto& region : follow->regions)
-                followNotes.insert(followNotes.end(), region.midiNotes.begin(), region.midiNotes.end());
-        }
-        const std::string character = !mCharacterId.empty() ? mCharacterId : track->drummerStyle;
-        targetRegion->midiNotes = DrummerPatternEngine::generate(
-            character, track->drummerIntensity, track->drummerComplexity,
-            targetRegion->lengthBeats, project.nextNoteId, mIsFill, followNotes);
-        if (mEngine != nullptr) {
-            if (!syncEngineTracks(project, *mEngine, &mErrorMsg)) {
-                track->regions = mOldRegions;
-                return false;
-            }
-            syncEngineMidiNotes(project, *mEngine);
-        }
-        return true;
-    }
-
-    bool undo(ProjectState& project) override {
-        Track* track = findTrack(project, mTrackId);
-        if (!track) return false;
-        track->regions = mOldRegions;
-        if (mEngine != nullptr) {
-            syncEngineTracks(project, *mEngine);
-            syncEngineMidiNotes(project, *mEngine);
-        }
-        return true;
-    }
-
-    std::string getName() const override { return mIsFill ? "Generate Drum Fill" : "Generate Drum Pattern"; }
-    std::string getCreatedId() const override { return mCreatedRegionId; }
-
-private:
-    Region* findOrCreateRegion(Track* track, ProjectState& project, bool& success) {
-        success = true;
-        if (!mRegionId.empty()) {
-            for (auto& r : track->regions) {
-                if (r.id == mRegionId) return &r;
-            }
-            auto [otherTrack, otherReg] = findRegion(project, mRegionId);
-            if (otherReg != nullptr) {
-                mErrorMsg = "Region '" + mRegionId + "' exists on track '" + (otherTrack ? otherTrack->id : "") + "' (not the target track).";
-                success = false;
-                return nullptr;
-            }
-        }
-        for (auto& r : track->regions) {
-            if (std::abs(r.startBeat - mStartBeat) < 0.001) return &r;
-        }
-        std::string rId;
-        if (!mCreatedRegionId.empty()) {
-            rId = mCreatedRegionId;
-        } else {
-            rId = mRegionId.empty() ? "rgn_" + std::to_string(project.nextRegionId++) : mRegionId;
-            mCreatedRegionId = rId;
-        }
-        updateNextRegionIdFromId(project, rId);
-        Region r{ rId, RegionType::Midi, mIsFill ? "Drum Fill" : "Drum Pattern", mStartBeat, mLengthBeats, "", {} };
-        track->regions.push_back(r);
-        return &track->regions.back();
-    }
-
-    AudioEngine* mEngine;
-    std::string mTrackId;
-    std::string mRegionId;
-    double mStartBeat;
-    double mLengthBeats;
-    bool mIsFill;
-    std::string mCharacterId;
-    std::string mFollowTrackId;
-
-    std::string mCreatedRegionId;
-    std::vector<Region> mOldRegions;
-};
+// F65: the drummer commands live in state/DrummerCommands.h (included at the end).
 
 // ==========================================
 // 2.15 EDITING DEPTH COMMANDS (PHASE 5)
@@ -9834,6 +9688,13 @@ public:
                 + getTrackIdsList(project) + ".";
             return false;
         }
+        if (mLocked && track->isArmed) {
+            // Recording onto a locked track is refused up front (recordRefusalReason); locking
+            // mid-take would refuse the take's commit instead, after its marker was gone.
+            mErrorMsg = "Lock Edits refused: track '" + track->name + "' is armed for recording, and a take "
+                "recorded onto a locked track cannot be kept. Disarm it first, then lock it.";
+            return false;
+        }
         mWasLocked = track->editLocked;
         track->editLocked = mLocked;
         mResultMessage = std::string("Track '") + track->name + (mLocked
@@ -10015,6 +9876,7 @@ public:
 
         double windowStart = 0;
         if (!admitTake(*region, windowStart)) return false;
+        keepEditsInActiveTake(*region);   // F65: edits made on the outgoing take stay with it
         retainOriginalTake(*region);
         assignIdentity(project, *region);
         mOriginal = *region;
@@ -10080,6 +9942,7 @@ public:
         if (!take) { mErrorMsg = "Unknown take '" + mTargetTakeId + "'."; return false; }
         if (mAdmitFiles) { mErrorMsg = takeSourceRefusal(project, *region, *take); if (!mErrorMsg.empty()) return false; }
         mOriginal = *region;
+        keepEditsInActiveTake(*region);   // F65: edits made on the outgoing take stay with it
         preserveTakeClocks(*region);
         mOldSelection = project.selection;
         const auto* previous = takeById(*region, region->activeTakeId);
@@ -11947,6 +11810,10 @@ public:
                 stillMissing.push_back(w.reference);
                 continue;
             }
+            if (w.reference == project.movie.path
+                && juce::SHA256(candidate).toHexString().toStdString() != project.movie.identity) {
+                stillMissing.push_back(w.reference); continue;
+            }
             std::string err;
             std::string newRef = ingestAsset(project, candidate, err);
             if (newRef.empty()) {
@@ -11984,8 +11851,11 @@ public:
 
     bool undo(ProjectState& project) override {
         for (const auto& u : mUndoValues) {
-            if (u.site.trackIndex >= project.tracks.size() && u.site.kind != AssetRefKind::ReferenceTrack) return false;
+            if (u.site.trackIndex >= project.tracks.size() && u.site.kind != AssetRefKind::ReferenceTrack && u.site.kind != AssetRefKind::Movie) return false;
             switch (u.site.kind) {
+                case AssetRefKind::Movie:
+                    project.movie.path = u.oldRef;
+                    break;
                 case AssetRefKind::ReferenceTrack:
                     project.referenceTrackPath = u.oldRef;
                     break;
@@ -12690,41 +12560,6 @@ private:
     std::unique_ptr<AddShadowVoiceCommand> mShadow;
 };
 
-class SetDrummerCharacterCommand : public DescriptiveCommand {
-public:
-    SetDrummerCharacterCommand(const std::string& trackId, const std::string& characterId, const std::string& followTrackId = "")
-        : mTrackId(trackId), mCharacterId(characterId), mFollowTrackId(followTrackId) {}
-
-    bool execute(ProjectState& project) override {
-        Track* track = findTrack(project, mTrackId);
-        if (!track) {
-            mErrorMsg = "Track not found: " + mTrackId;
-            return false;
-        }
-        mOldCharacterId = track->drummerStyle;
-        mOldFollowTrackId = track->drummerFollowTrackId;
-        track->drummerStyle = mCharacterId;
-        track->drummerFollowTrackId = mFollowTrackId;
-        return true;
-    }
-
-    bool undo(ProjectState& project) override {
-        Track* track = findTrack(project, mTrackId);
-        if (!track) return false;
-        track->drummerStyle = mOldCharacterId;
-        track->drummerFollowTrackId = mOldFollowTrackId;
-        return true;
-    }
-
-    std::string getName() const override { return "Set Drummer Character"; }
-
-private:
-    std::string mTrackId;
-    std::string mCharacterId;
-    std::string mFollowTrackId;
-    std::string mOldCharacterId;
-    std::string mOldFollowTrackId;
-};
 
 class ResumeJobCommand : public DescriptiveCommand {
 public:
@@ -12823,6 +12658,12 @@ public:
             return false;
         }
         return true;
+    }
+
+    /** F72: the same, inside a job whose Cancel is `isCancelled`. */
+    bool execute(ProjectState& project, std::function<bool()> isCancelled) {
+        mParams.isCancelled = std::move(isCancelled);
+        return execute(project);
     }
 
     bool undo(ProjectState& project) override {
@@ -13937,3 +13778,11 @@ private:
 };
 
 } // namespace MusiqueBox
+
+// F65: drummer commands need every helper above, so they come last.
+#include <state/AutomationCommands.h>    // F68
+#include <state/DrummerCommands.h>
+#include <state/DrummerSections.h>
+#include <state/PatchControlCommands.h>   // F67
+#include <state/ArpeggiatorCommands.h>    // F67
+#include <state/EffectPresetCommands.h>   // F69

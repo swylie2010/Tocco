@@ -1,0 +1,9 @@
+{
+  "name": "Vocal Silk 6 kHz",
+  "effect_type": "DeEsser",
+  "parameters": {
+    "freq": 6200.0,
+    "threshold": -22.0,
+    "amount": 55.0
+  }
+}

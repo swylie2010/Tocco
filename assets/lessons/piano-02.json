@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "id": "piano-02",
+  "version": 1,
+  "task_id": "main",
+  "title": "Keep a steady pulse",
+  "instrument": "piano",
+  "order": 2,
+  "explanation": "Count 1, 2, 3, 4 aloud. Play middle C once on each count with a relaxed wrist. Listen once before playing.",
+  "practice_hint": "Repeat at a comfortable speed. Steady starts matter more than loudness.",
+  "assessment": "midi_notes",
+  "assessment_note": "Pitch and note starts only. Timing target is +/-80 ms after input compensation. Quiet input, unavailable input and uncertain pitch are not a poor-performance score.",
+  "tempo_bpm": 60,
+  "practice_start_beat": 0,
+  "practice_end_beat": 8,
+  "license": "CC0-1.0",
+  "author": "Tocco",
+  "media": [],
+  "chord_reference": "C4, quarter notes",
+  "events": [
+    {
+      "beat": 0,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 1,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 2,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 3,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 4,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 5,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 6,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 7,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    }
+  ]
+}
+

@@ -2,7 +2,9 @@
 #include <state/CommandVocabulary.h>
 #include <state/LoopFolderRegistry.h>
 #include <state/LibraryPack.h>
+#include <state/CreateLoop.h>
 #include <state/LoopLibrary.h>
+#include <state/LoopSearch.h>
 #include <engine/AssetInspector.h>
 #include <engine/JobQueue.h>
 #include <ui/MetalLookAndFeel.h>
@@ -10,6 +12,15 @@
 #include <cmath>
 
 namespace MusiqueBox {
+
+namespace {
+template <typename Index>
+const LoopBrowserPanel::LoopMetadata* findBrowserMetadata(const Index& index, const juce::File& file) {
+    const auto found = index.find(std::make_pair(
+        file.getParentDirectory().getFullPathName().toStdString(), file.getFileName().toStdString()));
+    return found == index.end() ? nullptr : &found->second;
+}
+}
 
 LoopBrowserPanel::LoopBrowserPanel(ProjectState& project, AudioEngine& engine, juce::AudioDeviceManager* deviceManager)
     : mProject(project), mEngine(engine), mDeviceManager(deviceManager)
@@ -230,7 +241,8 @@ juce::String LoopBrowserPanel::getTooltipForRow(int row) {
     if (row < 0 || row >= mFilteredFiles.size()) return {};
     const auto meta = getMetadataForFile(mFilteredFiles[row]);
     return juce::String(meta.name) + "\n" + juce::String(meta.role) + " / "
-        + juce::String(meta.sourceCategory) + "\n" + mFilteredFiles[row].getFullPathName();
+        + juce::String(meta.sourceCategory) + "\nAuthor: " + juce::String(meta.author)
+        + "\nLicense: " + juce::String(meta.licence) + "\n" + mFilteredFiles[row].getFullPathName();
 }
 
 void LoopBrowserPanel::initPreviewControls() {
@@ -551,8 +563,14 @@ void LoopBrowserPanel::preloadAssetValidationCache() {
        #endif
     };
     std::unordered_map<std::string, juce::int64> modificationTimes;
-    for (const auto& entry : juce::RangedDirectoryIterator(mLoopsFolder, false, "*", juce::File::findFiles))
+    const auto discoveryDeadline = juce::Time::getMillisecondCounterHiRes() + 100;
+    const bool hasSelectedFiles = std::any_of(mAllFiles.begin(), mAllFiles.end(),
+        [this](const juce::File& file) { return file.getParentDirectory() == mLoopsFolder; });
+    if (hasSelectedFiles)
+    for (const auto& entry : juce::RangedDirectoryIterator(mLoopsFolder, false, "*", juce::File::findFiles)) {
+        if (modificationTimes.size() >= 4096 || juce::Time::getMillisecondCounterHiRes() > discoveryDeadline) break;
         modificationTimes.emplace(pathKey(entry.getFile()), entry.getModificationTime().toMilliseconds());
+    }
     for (const auto& file : mAllFiles) {
         const auto known = modificationTimes.find(pathKey(file));
         if (known != modificationTimes.end()) {
@@ -564,7 +582,7 @@ void LoopBrowserPanel::preloadAssetValidationCache() {
         }
     }
     if (candidates->empty()) {
-        mScanStatusLabel.setText(mMissingFiles.isEmpty()
+        mScanStatusLabel.setText(mDiscoveryProblem.isNotEmpty() ? mDiscoveryProblem : mMissingFiles.isEmpty()
                                      ? "Folder is available, but contains no supported loops."
                                      : juce::String(mMissingFiles.size()) + " missing file(s). Rescan after reconnecting the source.",
                                  juce::dontSendNotification);
@@ -651,6 +669,8 @@ void LoopBrowserPanel::selectedRowsChanged(int rowNumber) {
 }
 
 void LoopBrowserPanel::applyScanVerdicts(const ValidationScan& scan) {
+    // Cancellation can happen after the worker posts its result but before delivery.
+    if (scan.cancelled.load() || mValidationScan.get() != &scan) return;
     int unavailable = 0;
     for (const auto& verdict : scan.verdicts)
     {
@@ -662,6 +682,7 @@ void LoopBrowserPanel::applyScanVerdicts(const ValidationScan& scan) {
     if (!mMissingFiles.isEmpty()) status << "; " << mMissingFiles.size() << " missing file(s)";
     if (unavailable > 0) status << "; " << unavailable << " unavailable or incompatible";
     else if (mMissingFiles.isEmpty()) status << "; all available";
+    if (mDiscoveryProblem.isNotEmpty()) status = mDiscoveryProblem + "; " + status;
     mScanStatusLabel.setText(mShelfChoices.error.isEmpty() ? status : mShelfChoices.error, juce::dontSendNotification);
     mCancelScanButton.setVisible(false);
     if (mValidationScan.get() == &scan) mValidationScan.reset();
@@ -728,7 +749,7 @@ void LoopBrowserPanel::buttonClicked(juce::Button* button) {
 int LoopBrowserPanel::countPlaceholdersInFolder() const {
     int count = 0;
     for (const auto& file : mAllFiles)
-        if (getMetadataForFile(file).isPlaceholder)
+        if (const auto* meta = findBrowserMetadata(mMetadataByFile, file); meta && meta->isPlaceholder)
             ++count;
     return count;
 }
@@ -760,20 +781,16 @@ void LoopBrowserPanel::updatePackSummaryLabel() {
 }
 
 LoopBrowserPanel::LoopMetadata LoopBrowserPanel::getMetadataForFile(const juce::File& file) const {
-    std::string fname = file.getFileName().toStdString();
-    const std::string sourceFolder = file.getParentDirectory().getFullPathName().toStdString();
-    for (const auto& meta : mMetadataList) {
-        if (meta.filename == fname && meta.sourceFolder == sourceFolder) return meta;
-    }
+    if (const auto* meta = findBrowserMetadata(mMetadataByFile, file)) return *meta;
     LoopMetadata fallback;
-    fallback.filename = fname;
+    fallback.filename = file.getFileName().toStdString();
     fallback.name = file.getFileNameWithoutExtension().toStdString();
     fallback.bpm = detectBpmFromFilename(fallback.name);
     return fallback;
 }
 
 /**
- * Rebuilds mMetadataList and the filter menus from an aggregate scan, so every
+ * Rebuilds the metadata index and filter menus from an aggregate scan, so every
  * registered folder's loops carry the role/genre/tags/placeholder information
  * the browser and the insert already agree on (LoopLibrary, Rule 21).
  *
@@ -786,7 +803,7 @@ LoopBrowserPanel::LoopMetadata LoopBrowserPanel::getMetadataForFile(const juce::
  * since F31c s2.
  */
 void LoopBrowserPanel::rebuildMetadataFromLibrary(const LoopLibrary& library) {
-    mMetadataList.clear();
+    mMetadataByFile.clear();
     std::set<std::string> keys, genres, instruments, tags;
     for (const auto& asset : library.entries())
         appendMetadataEntry(asset, keys, genres, instruments, tags);
@@ -801,6 +818,7 @@ void LoopBrowserPanel::appendMetadataEntry(const LoopAsset& asset,
     meta.sourceFolder = asset.sourceFolder;
     meta.choiceKey = LoopShelfChoices::keyForFile(juce::File(asset.sourceFolder).getChildFile(asset.filename), !asset.isUserFolder);
     meta.name = asset.name;
+    meta.author = asset.author; meta.licence = asset.licence;
     meta.bpm = asset.bpm;
     meta.bpmConfidence = asset.bpmConfidence;
     meta.key = asset.key;
@@ -828,7 +846,8 @@ void LoopBrowserPanel::appendMetadataEntry(const LoopAsset& asset,
         if (t == "drums" || t == "bass" || t == "piano" || t == "synth" || t == "guitar" || t == "pad" || t == "organ" || t == "brass")
             instruments.insert(t);
     }
-    mMetadataList.push_back(std::move(meta));
+    // emplace retains the first entry, matching the old linear lookup on duplicates.
+    mMetadataByFile.emplace(std::make_pair(meta.sourceFolder, meta.filename), std::move(meta));
 }
 
 void LoopBrowserPanel::populateFilterCombos(const std::set<std::string>& keys, const std::set<std::string>& genres,
@@ -868,7 +887,7 @@ void LoopBrowserPanel::updateFolderSelectCombo() {
     int selectedId = 1;   // falls back to Starter shelf if mLoopsFolder matches no My folder below
     for (const auto& folder : mUserFolders) {
         const auto title = isInstalledLoopPackFolder(folder)
-            ? "Pack: " + folder.getParentDirectory().getFileName() : "My folder: " + folder.getFileName();
+            ? "Pack: " + libraryPackId(folder) : "My folder: " + folder.getFileName();
         mFolderSelectCombo.addItem(title, id);
         if (folder == mLoopsFolder) selectedId = id;
         ++id;
@@ -940,20 +959,21 @@ void LoopBrowserPanel::textEditorTextChanged(juce::TextEditor& editor) {
     }
 
     for (const auto& f : mAllFiles) {
-        LoopMetadata meta = getMetadataForFile(f);
+        // Filtering only reads metadata. Avoid copying its strings and tags for
+        // every row on the message thread.
+        const auto* stored = findBrowserMetadata(mMetadataByFile, f);
+        const auto fallback = stored ? LoopMetadata{} : getMetadataForFile(f);
+        const auto& meta = stored ? *stored : fallback;
         bool keyMatch = selectedKey.empty() || meta.key.empty() || (meta.key == "null") || (meta.key == selectedKey);
         bool genreMatch = selectedGenre.empty() || (meta.genre == selectedGenre);
-        bool instMatch = selectedInst.empty() || (std::find(meta.tags.begin(), meta.tags.end(), selectedInst) != meta.tags.end()) ||
+        bool instMatch = selectedInst.empty() || juce::String(meta.role).equalsIgnoreCase(juce::String(selectedInst)) || (std::find(meta.tags.begin(), meta.tags.end(), selectedInst) != meta.tags.end()) ||
                          (f.getFileName().toLowerCase().contains(selectedInst));
         bool tagMatch = selectedTag.empty() || (std::find(meta.tags.begin(), meta.tags.end(), selectedTag) != meta.tags.end());
         // The only thing that hides a placeholder is a person asking for it to be
         // hidden. Reads the project, not the button, so a reopened song shows what
         // it showed when it was saved.
         bool placeholderMatch = !mProject.loopBrowserHidePlaceholders || !meta.isPlaceholder;
-        bool textMatch = searchStr.isEmpty() || f.getFileName().toLowerCase().contains(searchStr) ||
-                         juce::String(meta.key).toLowerCase().contains(searchStr) ||
-                         juce::String(meta.name).toLowerCase().contains(searchStr) ||
-                         juce::String(meta.genre).toLowerCase().contains(searchStr);
+        bool textMatch = loopMatchesSearch(meta, searchStr);
         if (textMatch && keyMatch && genreMatch && instMatch && tagMatch && placeholderMatch
             && mShelfChoices.matches(meta.choiceKey, shelfView())) {
             mFilteredFiles.add(f);
@@ -966,6 +986,7 @@ void LoopBrowserPanel::textEditorTextChanged(juce::TextEditor& editor) {
         });
     mListBox.deselectAllRows();
     mListBox.updateContent();
+    mListBox.setVisible(!mFilteredFiles.isEmpty());
     const int nextRow = mFilteredFiles.indexOf(selectedFile);
     if (nextRow >= 0) mListBox.selectRow(nextRow);
     updateFavoriteButton();
@@ -1050,7 +1071,7 @@ void LoopBrowserPanel::cancelValidationScan(const juce::String& status) {
 
 void LoopBrowserPanel::removeUserFolder() {
     if (isInstalledLoopPackFolder(mLoopsFolder)) {
-        runPackOperation("remove", mLoopsFolder.getParentDirectory().getFileName().toStdString()); return;
+        runPackOperation("remove", libraryPackId(mLoopsFolder).toStdString()); return;
     }
     cancelValidationScan("Library removed from Tocco. Source files and project audio were not deleted.");
     LoopFolderRegistry::removeUserFolder(mLoopsFolder);
@@ -1066,7 +1087,7 @@ void LoopBrowserPanel::visibilityChanged() {
         // folder (Remove/Rescan/status target) to the starter shelf.
         if (mLoopsFolder == juce::File())
             mLoopsFolder = LoopFolderRegistry::starterFolder();
-        refreshFileList();
+        refreshFileList(true);
     }
 }
 
@@ -1079,17 +1100,77 @@ void LoopBrowserPanel::visibilityChanged() {
  * still names the selected folder's own problem, in the same words this
  * panel has always used for it.
  */
-void LoopBrowserPanel::refreshFileList() {
+void LoopBrowserPanel::refreshFileList(bool discoverInBackground) {
     cancelValidationScan({});
-    mAllFiles.clear();
-    mMissingFiles.clear();
-
     mUserFolders = LoopFolderRegistry::libraryFolders();
     const auto starter = LoopFolderRegistry::starterFolder();
+    if (discoverInBackground) { beginLibraryDiscovery(starter); return; }
     // Discovery only (includeProvenance=false): the agent and browser include
     // the same loose files and unavailable manifest entries either way, and a
     // disconnected optional sound must remain visible as unavailable.
     const auto library = LoopLibrary::scanAggregate(starter, mUserFolders, false);
+    applyDiscoveredLibrary(library);
+}
+
+/** Shows progress immediately; only value snapshots cross to the background lane. */
+void LoopBrowserPanel::beginLibraryDiscovery(const juce::File& starter) {
+    auto scan = std::make_shared<ValidationScan>();
+    mValidationScan = scan;
+    // The status line is the empty/loading view; expose the list once it has rows.
+    mListBox.setVisible(!mFilteredFiles.isEmpty());
+    mScanStatusLabel.setText(mDiscoveryProblem.isEmpty() ? "Finding available loops..."
+        : mDiscoveryProblem + "; Finding available loops...", juce::dontSendNotification);
+    mCancelScanButton.setVisible(true);
+    resized();
+    queueLibraryDiscovery(scan, std::make_shared<LoopLibrary>(), starter, mUserFolders);
+}
+
+/** Performs file discovery off the UI thread and posts an owner-checked result. */
+void LoopBrowserPanel::queueLibraryDiscovery(std::shared_ptr<ValidationScan> scan,
+    std::shared_ptr<LoopLibrary> library, juce::File starter, std::vector<juce::File> folders) {
+    std::weak_ptr<int> alive = mAliveToken;
+    auto* panel = this; // dereferenced only on the message thread after the token check
+    JobQueue::getSharedJobQueue().enqueue("loop_discover", "Find available loops", 1,
+        [scan, library, starter, folders](std::function<bool()> cancelled,
+            std::function<void(float)> progress, std::string& error, std::string&) {
+            if (scan->cancelled.load() || cancelled()) { error = "Cancelled"; return false; }
+            *library = LoopLibrary::scanAggregate(starter, folders, false);
+            if (scan->cancelled.load() || cancelled()) { error = "Cancelled"; return false; }
+            progress(1.0f);
+            return true;
+        },
+        [scan, library, alive, panel](const Job& job) {
+            if (scan->cancelled.load() || juce::MessageManager::getInstanceWithoutCreating() == nullptr) return;
+            const auto status = job.status;
+            const auto error = job.error;
+            juce::MessageManager::callAsync([scan, library, alive, panel, status, error]() {
+                if (alive.expired()) return;
+                panel->finishLibraryDiscovery(scan, *library, status, error);
+            });
+        }, "", nullptr, {}, JobLane::Background);
+}
+
+/** Publishes on the message thread only if no newer refresh or cancellation owns it. */
+void LoopBrowserPanel::finishLibraryDiscovery(const std::shared_ptr<ValidationScan>& scan,
+    const LoopLibrary& library, JobStatus status, const std::string& error) {
+    if (scan->cancelled.load() || mValidationScan != scan) return;
+    mValidationScan.reset();
+    if (status == JobStatus::Done) { applyDiscoveredLibrary(library); return; }
+    mScanStatusLabel.setText(error.empty() ? "Library scan did not finish. Choose Rescan to retry."
+        : juce::String(error), juce::dontSendNotification);
+    mCancelScanButton.setVisible(false);
+    resized();
+}
+
+/** Rebuilds visible rows and metadata from a completed value snapshot on the UI thread. */
+void LoopBrowserPanel::applyDiscoveredLibrary(const LoopLibrary& library) {
+    mAllFiles.clear();
+    mMissingFiles.clear();
+    mDiscoveryProblem.clear();
+    for (const auto& issue : library.folderProblems()) {
+        if (mDiscoveryProblem.isNotEmpty()) mDiscoveryProblem += "; ";
+        mDiscoveryProblem += juce::String(issue.problem);
+    }
     rebuildMetadataFromLibrary(library);
 
     for (const auto& asset : library.entries()) {
@@ -1113,7 +1194,7 @@ void LoopBrowserPanel::refreshFileList() {
 juce::String LoopBrowserPanel::scanStatusText(const LoopLibrary& library) const {
     if (mShelfChoices.error.isNotEmpty()) return mShelfChoices.error;
     for (const auto& fp : library.folderProblems())
-        if (fp.folder == mLoopsFolder) return "Missing folder: " + mLoopsFolder.getFullPathName();
+        if (fp.folder == mLoopsFolder) return juce::String(fp.problem);
     if (!library.folderProblems().empty()) {
         juce::StringArray problems;
         for (const auto& fp : library.folderProblems()) problems.add(juce::String(fp.problem));
@@ -1195,6 +1276,8 @@ void LoopBrowserPanel::clearPreviewLight() {
 void LoopBrowserPanel::showPackMenu() {
     juce::PopupMenu menu;
     menu.addItem(1, "Install loop pack...");
+    menu.addItem(4, "Update loop pack...");
+    menu.addItem(5, "Create Loop from Selection...", mProject.selection.selectedRegionIds.size() == 1);
     const bool owned = isInstalledLoopPackFolder(mLoopsFolder);
     menu.addItem(2, "Validate selected pack and show details", owned);
     menu.addItem(3, "Remove selected pack (keep song media)", owned);
@@ -1202,18 +1285,67 @@ void LoopBrowserPanel::showPackMenu() {
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&mPacksButton), [safe](int action) {
         if (!safe) return;
         if (action == 1) safe->choosePack();
+        if (action == 4) safe->choosePack("update");
+        if (action == 5) safe->createSelectedLoop();
         if (action == 2) safe->runPackOperation("inspect", safe->mLoopsFolder.getParentDirectory().getFullPathName().toStdString());
         if (action == 3) safe->removeUserFolder();
     });
 }
 
-void LoopBrowserPanel::choosePack() {
+void LoopBrowserPanel::choosePack(std::string action) {
     mFolderChooser = std::make_unique<juce::FileChooser>("Select a loop pack folder containing tocco-pack.json", juce::File{}, "*");
     juce::Component::SafePointer<LoopBrowserPanel> safe(this);
     mFolderChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
-        [safe](const juce::FileChooser& chooser) {
-            if (safe && chooser.getResult().isDirectory()) safe->runPackOperation("install", chooser.getResult().getFullPathName().toStdString());
+        [safe, action](const juce::FileChooser& chooser) {
+            if (!safe || !chooser.getResult().isDirectory()) return;
+            const auto target = chooser.getResult().getFullPathName().toStdString();
+            safe->inspectPackBeforeAcquire(target, action);
         });
+}
+
+/** Worker copies carry a thread-safe lifetime token, never a JUCE weak pointer. */
+void LoopBrowserPanel::inspectPackBeforeAcquire(const std::string& target, const std::string& action) {
+    std::weak_ptr<int> alive = mAliveToken;
+    LibraryPackCommand inspect("inspect", target, [alive, self = this, action, target](const Job& job) {
+                if (!alive.lock()) return;
+                juce::Component::SafePointer<LoopBrowserPanel> safe(self);
+                if (job.status != JobStatus::Done) {
+                    safe->mScanStatusLabel.setText(job.error, juce::dontSendNotification); return;
+                }
+                const auto report = juce::JSON::parse(juce::String(job.resultRef));
+                juce::AlertWindow::showOkCancelBox(juce::AlertWindow::InfoIcon, "Acquire loop pack",
+                    report["summary"].toString(), action == "update" ? "Update" : "Install", "Cancel", nullptr,
+                    juce::ModalCallbackFunction::create([safe, action, target](int answer) {
+                        if (safe && answer) safe->runPackOperation(action, target);
+                    }));
+            });
+    if (!inspect.execute(mProject)) mScanStatusLabel.setText(inspect.getErrorMessage(), juce::dontSendNotification);
+}
+
+/** Collect author intent before the shared worker snapshots the selected region. */
+void LoopBrowserPanel::createSelectedLoop() {
+    if (mProject.selection.selectedRegionIds.size() != 1) return;
+    const auto region = mProject.selection.selectedRegionIds.front();
+    const auto projectId = mProject.projectId;
+    auto* dialog = new juce::AlertWindow("Create Loop from Selection", "Creates a new owned loop folder. Audio keeps this sound; MIDI uses the selected voice when played.", juce::AlertWindow::NoIcon);
+    dialog->addTextEditor("destination", "", "New absolute loop folder");
+    dialog->addTextEditor("author", "", "Author");
+    dialog->addComboBox("format", {"Audio (current sound)", "MIDI (notes)"}, "Format");
+    dialog->addButton("Create", 1); dialog->addButton("Cancel", 0);
+    juce::Component::SafePointer<LoopBrowserPanel> safe(this);
+    dialog->enterModalState(true, juce::ModalCallbackFunction::create([safe, dialog, region, projectId](int answer) {
+        if (!safe || answer != 1 || safe->mProject.projectId != projectId) return;
+        if (!juce::File::isAbsolutePath(dialog->getTextEditorContents("destination"))) {
+            safe->mScanStatusLabel.setText("Choose an absolute destination folder for the loop.", juce::dontSendNotification); return;
+        }
+        CreateLoopCommand command(region, juce::File(dialog->getTextEditorContents("destination")), dialog->getTextEditorContents("author"),
+            dialog->getComboBoxComponent("format")->getSelectedItemIndex() == 1,
+            [alive = std::weak_ptr<int>(safe->mAliveToken), self = safe.getComponent()](const Job& job) {
+                if (alive.lock()) self->mScanStatusLabel.setText(job.status == JobStatus::Done ? "Loop created in your library." : juce::String(job.error), juce::dontSendNotification);
+            });
+        const bool queued = command.execute(safe->mProject);
+        safe->mScanStatusLabel.setText(queued ? command.getResultMessage() : command.getErrorMessage(), juce::dontSendNotification);
+    }), true);
 }
 
 /** Job payload owns strings; weak lifetime protects a closed browser. */

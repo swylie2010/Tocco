@@ -10,6 +10,7 @@
 #include <state/UndoStack.h>
 #include <ui/MainComponent.h>
 #include "TestFixtures.h"
+#include "DeleteAtExit.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_cryptography/juce_cryptography.h>
 #include <cmath>
@@ -23,7 +24,7 @@ juce::File freshDir(const juce::String& name)
     auto dir = juce::File::getSpecialLocation(juce::File::tempDirectory)
                    .getChildFile("ToccoTest_R28s2_" + name + "_" + juce::Uuid().toString());
     REQUIRE(dir.createDirectory());
-    return dir;
+    return TestTempDirs::deleteAtExit(dir);   // 2026-10-18: these were never deleted
 }
 
 void writeTone(const juce::File& target, double frequency)

@@ -1,0 +1,42 @@
+{
+    "name": "Chapel Organ",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Organ",
+    "family": "organ",
+    "tags": [
+        "organ",
+        "pipe",
+        "small room"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/pipe_organ/OrganQuiet.sfz",
+    "inserts": [
+        {
+            "type": "Reverb",
+            "parameters": {
+                "room_size": 0.45,
+                "damping": 0.6,
+                "wet_level": 0.2,
+                "dry_level": 0.8
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 150.0,
+                "peak_q": 0.7,
+                "peak_gain": 1.0
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 4500.0,
+                "peak_q": 0.5,
+                "peak_gain": -2.0
+            }
+        }
+    ],
+    "insertion_trim_db": 11.5
+}

@@ -1,0 +1,15 @@
+{
+    "name": "Xylophone",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Percussion",
+    "family": "tuned_percussion",
+    "tags": [
+        "mallets",
+        "xylophone",
+        "bright"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/xylophone/Xylophone-MediumMallets-20200706.sfz",
+    "insertion_trim_db": 1.5
+}

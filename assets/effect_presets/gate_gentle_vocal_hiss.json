@@ -1,0 +1,11 @@
+{
+  "name": "Gentle Vocal Hiss Reducer",
+  "effect_type": "Gate",
+  "parameters": {
+    "threshold": -44.0,
+    "attack": 6.0,
+    "hold": 80.0,
+    "release": 180.0,
+    "range": -18.0
+  }
+}

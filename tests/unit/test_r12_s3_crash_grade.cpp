@@ -46,7 +46,7 @@ TEST_CASE("R12 Sitting 3 - Crash-Grade Five Fixes", "[r12][s3]") {
         project.tracks.push_back(track);
 
         // Load Mock Synth instrument
-        SetTrackInstrumentCommand cmd(&engine, "trk_inst", "Mock Synth", "mock_synth_path");
+        SetTrackInstrumentCommand cmd(&engine, "trk_inst", "Mock Synth", "Mock Synth_mock_identifier");
         REQUIRE(cmd.execute(project));
 
         engine.syncProjectGlobalState(project);
@@ -109,7 +109,7 @@ TEST_CASE("R12 Sitting 3 - Crash-Grade Five Fixes", "[r12][s3]") {
         fx.id = "vst_1";
         fx.type = EffectType::VstPlugin;
         fx.pluginName = "Mock Synth";
-        fx.pluginPath = "mock_synth_path";
+        fx.pluginPath = "Mock Synth_mock_identifier";
         fx.isBypassed = true; // Bypassed!
 
         track.inserts.push_back(fx);

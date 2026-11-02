@@ -1,0 +1,15 @@
+{
+    "name": "Timpani",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Percussion",
+    "family": "tuned_percussion",
+    "tags": [
+        "drums",
+        "timpani",
+        "orchestral"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/timpani/Timpani 20240809.sfz",
+    "insertion_trim_db": 0.5
+}

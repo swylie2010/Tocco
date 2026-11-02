@@ -1,9 +1,46 @@
 {
     "name": "Saw Brass",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Brass",
+    "family": "brass",
+    "tags": [
+        "brass",
+        "synth",
+        "saw",
+        "stabs"
+    ],
     "type": "synth",
-    "attack": 0.25,
-    "decay": 0.3,
-    "sustain": 0.7,
-    "release": 0.35,
-    "wave_shape": 3
+    "wave_shape": 3,
+    "attack": 0.06,
+    "decay": 0.25,
+    "sustain": 0.75,
+    "release": 0.25,
+    "inserts": [
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 150.0,
+                "peak_q": 0.7,
+                "peak_gain": -1.0
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 4500.0,
+                "peak_q": 0.5,
+                "peak_gain": -2.0
+            }
+        },
+        {
+            "type": "Chorus",
+            "parameters": {
+                "rate": 0.5,
+                "depth": 3.0,
+                "mix": 0.3
+            }
+        }
+    ],
+    "insertion_trim_db": -5.0
 }

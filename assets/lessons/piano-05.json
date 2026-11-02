@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "piano-05",
+  "version": 1,
+  "task_id": "main",
+  "title": "Leave room to breathe",
+  "instrument": "piano",
+  "order": 5,
+  "explanation": "Play C, then E, then G, then E. Each note lasts one beat followed by one silent beat. Count both sound and silence.",
+  "practice_hint": "Release the key before the empty count; the feedback assesses starts and pitch, not release quality.",
+  "assessment": "midi_notes",
+  "assessment_note": "Pitch and note starts only. Timing target is +/-80 ms after input compensation. Quiet input, unavailable input and uncertain pitch are not a poor-performance score.",
+  "tempo_bpm": 60,
+  "practice_start_beat": 0,
+  "practice_end_beat": 8,
+  "license": "CC0-1.0",
+  "author": "Tocco",
+  "media": [],
+  "chord_reference": "C4 E4 G4 E4 with rests",
+  "events": [
+    {
+      "beat": 0,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 2,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 4,
+      "duration_beats": 0.8,
+      "note": 67,
+      "velocity": 0.63
+    },
+    {
+      "beat": 6,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    }
+  ]
+}
+

@@ -1,0 +1,5963 @@
+{
+  "schema": "tocco.f64.velocity_layers/2",
+  "compared_with": "files as imported in 000f4ff",
+  "made_by": "tools/f64_content/balance_velocity_layers.py (rule in its docstring)",
+  "files": [
+    {
+      "file": "assets/sounds/bassoon/BassoonSus.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/sus/PSBassoon_A#0_v1_1.flac",
+          "keys": [
+            "34",
+            "35"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "6",
+          "volume_now": "0.9"
+        },
+        {
+          "sample": "samples/sus/PSBassoon_A3_v1_1.flac",
+          "keys": [
+            "69",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "6",
+          "volume_now": "1.1"
+        },
+        {
+          "sample": "samples/sus/PSBassoon_C2_v1_1.flac",
+          "keys": [
+            "47",
+            "51"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "6",
+          "volume_now": "-0.8"
+        },
+        {
+          "sample": "samples/sus/PSBassoon_D#3_v1_1.flac",
+          "keys": [
+            "62",
+            "65"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "6",
+          "volume_now": "14.4"
+        },
+        {
+          "sample": "samples/sus/PSBassoon_F1_v1_1.flac",
+          "keys": [
+            "39",
+            "42"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "6",
+          "volume_now": "1.8"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/cello_section/CelloEnsPizz.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/pizzT/pizzT_A2_v1_RR1.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "7.6"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_B1_v1_RR1.flac",
+          "keys": [
+            "45",
+            "48"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "8.7"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_B3_v1_RR1.flac",
+          "keys": [
+            "69",
+            "72"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "8.7"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_C3_v1_RR1.flac",
+          "keys": [
+            "59",
+            "61"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "8.1"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_D2_v1_RR1.flac",
+          "keys": [
+            "49",
+            "51"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "9.9"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_D4_v1_RR1.flac",
+          "keys": [
+            "73",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "10.4"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_E1_v1_RR1.flac",
+          "keys": [
+            "38",
+            "41"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "9"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_E3_v1_RR1.flac",
+          "keys": [
+            "62",
+            "65"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "8.4"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_F2_v1_RR1.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "10"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_G1_v1_RR1.flac",
+          "keys": [
+            "42",
+            "44"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "3.7"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_G3_v1_RR1.flac",
+          "keys": [
+            "66",
+            "68"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "5.1"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_A2_v1_RR2.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "7.6"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_B1_v1_RR2.flac",
+          "keys": [
+            "45",
+            "48"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "8.7"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_B3_v1_RR2.flac",
+          "keys": [
+            "69",
+            "72"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "8.7"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_C3_v1_RR2.flac",
+          "keys": [
+            "59",
+            "61"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "8.1"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_D2_v1_RR2.flac",
+          "keys": [
+            "49",
+            "51"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "9.9"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_D4_v1_RR2.flac",
+          "keys": [
+            "73",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "10.4"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_E1_v1_RR2.flac",
+          "keys": [
+            "38",
+            "41"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "9"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_E3_v1_RR2.flac",
+          "keys": [
+            "62",
+            "65"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "8.4"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_F2_v1_RR2.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "10"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_G1_v1_RR2.flac",
+          "keys": [
+            "42",
+            "44"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "3.7"
+        },
+        {
+          "sample": "samples/pizzT/pizzT_G3_v1_RR2.flac",
+          "keys": [
+            "66",
+            "68"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "5.1"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/cello_section/CelloEnsSusVib.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/susvib/susvib_A2_v1_1.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "22.9"
+        },
+        {
+          "sample": "samples/susvib/susvib_B1_v1_1.flac",
+          "keys": [
+            "45",
+            "48"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "27.5"
+        },
+        {
+          "sample": "samples/susvib/susvib_B3_v1_1.flac",
+          "keys": [
+            "69",
+            "72"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "19.2"
+        },
+        {
+          "sample": "samples/susvib/susvib_C1_v1_1.flac",
+          "keys": [
+            "36",
+            "37"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "26"
+        },
+        {
+          "sample": "samples/susvib/susvib_C3_v1_1.flac",
+          "keys": [
+            "59",
+            "61"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "22.9"
+        },
+        {
+          "sample": "samples/susvib/susvib_D2_v1_1.flac",
+          "keys": [
+            "49",
+            "51"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "28.6"
+        },
+        {
+          "sample": "samples/susvib/susvib_D4_v1_1.flac",
+          "keys": [
+            "73",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "28.2"
+        },
+        {
+          "sample": "samples/susvib/susvib_E1_v1_1.flac",
+          "keys": [
+            "38",
+            "41"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "21.4"
+        },
+        {
+          "sample": "samples/susvib/susvib_E1_v1_2.flac",
+          "keys": [
+            "38",
+            "41"
+          ],
+          "velocities": [
+            "42",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "24.8"
+        },
+        {
+          "sample": "samples/susvib/susvib_E3_v1_1.flac",
+          "keys": [
+            "62",
+            "65"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "19.8"
+        },
+        {
+          "sample": "samples/susvib/susvib_F2_v1_1.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "21.3"
+        },
+        {
+          "sample": "samples/susvib/susvib_F4_v1_1.flac",
+          "keys": [
+            "76",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "25.2"
+        },
+        {
+          "sample": "samples/susvib/susvib_G1_v1_1.flac",
+          "keys": [
+            "42",
+            "44"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "25.9"
+        },
+        {
+          "sample": "samples/susvib/susvib_G3_v1_1.flac",
+          "keys": [
+            "66",
+            "68"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "23"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/cello_section/CelloEnsTrem.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/trem/trem_A2_v1_1.flac",
+          "keys": [
+            "55",
+            "57"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "33.4"
+        },
+        {
+          "sample": "samples/trem/trem_B3_v1_1.flac",
+          "keys": [
+            "69",
+            "72"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "33.5"
+        },
+        {
+          "sample": "samples/trem/trem_C3_v1_1.flac",
+          "keys": [
+            "60",
+            "61"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "32.5"
+        },
+        {
+          "sample": "samples/trem/trem_D2_v1_1.flac",
+          "keys": [
+            "49",
+            "51"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "37.5"
+        },
+        {
+          "sample": "samples/trem/trem_D4_v1_1.flac",
+          "keys": [
+            "73",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "36.6"
+        },
+        {
+          "sample": "samples/trem/trem_E1_v1_1.flac",
+          "keys": [
+            "38",
+            "41"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "40.2"
+        },
+        {
+          "sample": "samples/trem/trem_E3_v1_1.flac",
+          "keys": [
+            "62",
+            "65"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "31.5"
+        },
+        {
+          "sample": "samples/trem/trem_F2_v1_1.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "28.2"
+        },
+        {
+          "sample": "samples/trem/trem_F4_v1_1.flac",
+          "keys": [
+            "76",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "29.9"
+        },
+        {
+          "sample": "samples/trem/trem_G1_v1_1.flac",
+          "keys": [
+            "42",
+            "44"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "35.7"
+        },
+        {
+          "sample": "samples/trem/trem_G3_v1_1.flac",
+          "keys": [
+            "66",
+            "68"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "38.6"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/clarinet/ClarinetStac.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/stac/DCClar_stac_A#2_v1_rr1_sum.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "5.8"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_A#3_v1_rr1_sum.flac",
+          "keys": [
+            "68",
+            "71"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "8.2"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D2_v1_rr1_sum.flac",
+          "keys": [
+            "50",
+            "51"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "3"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D3_v1_rr1_sum.flac",
+          "keys": [
+            "60",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "3.5"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D4_v1_rr1_sum.flac",
+          "keys": [
+            "72",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "7.5"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F2_v1_rr1_sum.flac",
+          "keys": [
+            "52",
+            "55"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "6.2"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F3_v1_rr1_sum.flac",
+          "keys": [
+            "64",
+            "67"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "2.9"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F4_v1_rr1_sum.flac",
+          "keys": [
+            "76",
+            "79"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "9.3"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F5_v1_rr1_sum.flac",
+          "keys": [
+            "88",
+            "89"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "4"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_A#2_v2_rr1_sum.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "2.5"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_A#3_v2_rr1_sum.flac",
+          "keys": [
+            "68",
+            "71"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "1.8"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D2_v2_rr1_sum.flac",
+          "keys": [
+            "50",
+            "51"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "5.5"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D3_v2_rr1_sum.flac",
+          "keys": [
+            "60",
+            "63"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "2.7"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D5_v2_rr1_sum.flac",
+          "keys": [
+            "84",
+            "87"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "12",
+          "volume_now": "5.7"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F2_v2_rr1_sum.flac",
+          "keys": [
+            "52",
+            "55"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "0.2"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F3_v2_rr1_sum.flac",
+          "keys": [
+            "64",
+            "67"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "0.5"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F4_v2_rr1_sum.flac",
+          "keys": [
+            "76",
+            "79"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "2.5"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_A#2_v1_rr2_sum.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "4.8"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_A#3_v1_rr2_sum.flac",
+          "keys": [
+            "68",
+            "71"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "7.8"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_A#4_v1_rr2_sum.flac",
+          "keys": [
+            "80",
+            "83"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "9.1"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D2_v1_rr2_sum.flac",
+          "keys": [
+            "50",
+            "51"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "3.7"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D3_v1_rr2_sum.flac",
+          "keys": [
+            "60",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "3.8"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D4_v1_rr2_sum.flac",
+          "keys": [
+            "72",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "6.2"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F2_v1_rr2_sum.flac",
+          "keys": [
+            "52",
+            "55"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "6"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F3_v1_rr2_sum.flac",
+          "keys": [
+            "64",
+            "67"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "4.4"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F4_v1_rr2_sum.flac",
+          "keys": [
+            "76",
+            "79"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "6.8"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F5_v1_rr2_sum.flac",
+          "keys": [
+            "88",
+            "89"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "16",
+          "volume_now": "3.5"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_A#2_v2_rr2_sum.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "1.4"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_A#3_v2_rr2_sum.flac",
+          "keys": [
+            "68",
+            "71"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "4"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D2_v2_rr2_sum.flac",
+          "keys": [
+            "50",
+            "51"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "4"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D3_v2_rr2_sum.flac",
+          "keys": [
+            "60",
+            "63"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "2.4"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D4_v2_rr2_sum.flac",
+          "keys": [
+            "72",
+            "75"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "2.5"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_D5_v2_rr2_sum.flac",
+          "keys": [
+            "84",
+            "87"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "12",
+          "volume_now": "4.5"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F2_v2_rr2_sum.flac",
+          "keys": [
+            "52",
+            "55"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "1.7"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F3_v2_rr2_sum.flac",
+          "keys": [
+            "64",
+            "67"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "2.7"
+        },
+        {
+          "sample": "samples/stac/DCClar_stac_F4_v2_rr2_sum.flac",
+          "keys": [
+            "76",
+            "79"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "5.3"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/clarinet/ClarinetSus.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/susLong/DCClar_susLong_A#2_v1_rr1_sum.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "1"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_A#3_v1_rr1_sum.flac",
+          "keys": [
+            "68",
+            "71"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "3.2"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_A#4_v1_rr1_sum.flac",
+          "keys": [
+            "80",
+            "83"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "3.4"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_D2_v1_rr1_sum.flac",
+          "keys": [
+            "50",
+            "51"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "0.4"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_D3_v1_rr1_sum.flac",
+          "keys": [
+            "60",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "-0.2"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_D4_v1_rr1_sum.flac",
+          "keys": [
+            "72",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "8.3"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_D5_v1_rr1_sum.flac",
+          "keys": [
+            "84",
+            "87"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "12",
+          "volume_now": "-2.8"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_F#5_v1_rr1_sum.flac",
+          "keys": [
+            "88",
+            "90"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "12",
+          "volume_now": "2.2"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_F2_v1_rr1_sum.flac",
+          "keys": [
+            "52",
+            "55"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "3.9"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_F3_v1_rr1_sum.flac",
+          "keys": [
+            "64",
+            "67"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "-0.1"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_F4_v1_rr1_sum.flac",
+          "keys": [
+            "76",
+            "79"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "5.3"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_A#2_v2_rr1_sum.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "13",
+          "volume_now": "1.6"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_A#3_v2_rr1_sum.flac",
+          "keys": [
+            "68",
+            "71"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "13",
+          "volume_now": "1.3"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_A#4_v2_rr1_sum.flac",
+          "keys": [
+            "80",
+            "83"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "13",
+          "volume_now": "2.3"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_D2_v2_rr1_sum.flac",
+          "keys": [
+            "50",
+            "51"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "13",
+          "volume_now": "6.2"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_D3_v2_rr1_sum.flac",
+          "keys": [
+            "60",
+            "63"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "13",
+          "volume_now": "-0.1"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_D4_v2_rr1_sum.flac",
+          "keys": [
+            "72",
+            "75"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "13",
+          "volume_now": "2.6"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_D5_v2_rr1_sum.flac",
+          "keys": [
+            "84",
+            "87"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "13",
+          "volume_now": "3"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_F#5_v2_rr1_sum.flac",
+          "keys": [
+            "88",
+            "90"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "8",
+          "volume_now": "3.3"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_F2_v2_rr1_sum.flac",
+          "keys": [
+            "52",
+            "55"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "13",
+          "volume_now": "-1.6"
+        },
+        {
+          "sample": "samples/susLong/DCClar_susLong_F3_v2_rr1_sum.flac",
+          "keys": [
+            "64",
+            "67"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "13",
+          "volume_now": "1.8"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/contrabass/ContrabassPizz.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_A#0_v1_rr1.flac",
+          "keys": [
+            "33",
+            "34"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "24",
+          "volume_now": "11.5"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_C1_v1_rr1.flac",
+          "keys": [
+            "35",
+            "36"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "24",
+          "volume_now": "7.5"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_E0_v1_rr1.flac",
+          "keys": [
+            "24",
+            "28"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "24",
+          "volume_now": "21"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_E1_v1_rr1.flac",
+          "keys": [
+            "39",
+            "40"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "24",
+          "volume_now": "13.6"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_F#0_v1_rr1.flac",
+          "keys": [
+            "29",
+            "30"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "24",
+          "volume_now": "18.8"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_G0_v1_rr1.flac",
+          "keys": [
+            "31",
+            "32"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "24",
+          "volume_now": "17.3"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_A#0_v3_rr1.flac",
+          "keys": [
+            "33",
+            "34"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "5",
+          "volume_now": "2.8"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_A#0_v1_rr2.flac",
+          "keys": [
+            "33",
+            "34"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "24",
+          "volume_now": "9.2"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_C1_v1_rr2.flac",
+          "keys": [
+            "35",
+            "36"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "24",
+          "volume_now": "2.9"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_E0_v1_rr2.flac",
+          "keys": [
+            "24",
+            "28"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "24",
+          "volume_now": "17"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_E1_v1_rr2.flac",
+          "keys": [
+            "39",
+            "40"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "24",
+          "volume_now": "10.6"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_F#0_v1_rr2.flac",
+          "keys": [
+            "29",
+            "30"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "24",
+          "volume_now": "16.6"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_G0_v1_rr2.flac",
+          "keys": [
+            "31",
+            "32"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "24",
+          "volume_now": "12.9"
+        },
+        {
+          "sample": "samples/Pizz/BKCtbss_Pizz_A#0_v3_rr2.flac",
+          "keys": [
+            "33",
+            "34"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "5",
+          "volume_now": "7.2"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/contrabass/ContrabassSusVB.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/SusVib/BKCtbss_SusVib_A#0_v1_rr1.flac",
+          "keys": [
+            "33",
+            "34"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "12.4"
+        },
+        {
+          "sample": "samples/SusVib/BKCtbss_SusVib_A1_v1_rr1.flac",
+          "keys": [
+            "45",
+            "46"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "10.3"
+        },
+        {
+          "sample": "samples/SusVib/BKCtbss_SusVib_C#2_v1_rr1.flac",
+          "keys": [
+            "47",
+            "50"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "11.1"
+        },
+        {
+          "sample": "samples/SusVib/BKCtbss_SusVib_E2_v1_rr1.flac",
+          "keys": [
+            "51",
+            "53"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "8.4"
+        },
+        {
+          "sample": "samples/SusVib/BKCtbss_SusVib_F#1_v1_rr1.flac",
+          "keys": [
+            "41",
+            "42"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "20.7"
+        },
+        {
+          "sample": "samples/SusVib/BKCtbss_SusVib_G#1_v1_rr1.flac",
+          "keys": [
+            "43",
+            "44"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "22.5"
+        },
+        {
+          "sample": "samples/SusVib/BKCtbss_SusVib_G#2_v1_rr1.flac",
+          "keys": [
+            "54",
+            "57"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "9.7"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/flute/FluteStac.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/stac/LDFlute_stac_A3_v1_rr1.flac",
+          "keys": [
+            "65",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "17",
+          "volume_now": "2"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_A4_v1_rr1.flac",
+          "keys": [
+            "79",
+            "82"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "17",
+          "volume_now": "6.8"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_A5_v1_rr1.flac",
+          "keys": [
+            "91",
+            "94"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "17",
+          "volume_now": "10.2"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_C4_v1_rr1.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "18",
+          "volume_now": "-3.2"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_C5_v1_rr1.flac",
+          "keys": [
+            "83",
+            "85"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "17",
+          "volume_now": "0.7"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_C6_v1_rr1.flac",
+          "keys": [
+            "95",
+            "96"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "15",
+          "volume_now": "18.9"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_E4_v1_rr1.flac",
+          "keys": [
+            "74",
+            "78"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "17",
+          "volume_now": "8.2"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_E5_v1_rr1.flac",
+          "keys": [
+            "86",
+            "90"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "17",
+          "volume_now": "3.7"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_A3_v2_rr1.flac",
+          "keys": [
+            "65",
+            "70"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "10",
+          "volume_now": "2"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_A4_v2_rr1.flac",
+          "keys": [
+            "79",
+            "82"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "10",
+          "volume_now": "1.6"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_A5_v2_rr1.flac",
+          "keys": [
+            "91",
+            "94"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "10",
+          "volume_now": "4.2"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_C4_v2_rr1.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "13",
+          "volume_now": "-1.1"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_C5_v2_rr1.flac",
+          "keys": [
+            "83",
+            "85"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "10",
+          "volume_now": "-2.7"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_E4_v2_rr1.flac",
+          "keys": [
+            "74",
+            "78"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "10",
+          "volume_now": "1.9"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_E5_v2_rr1.flac",
+          "keys": [
+            "86",
+            "90"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "10",
+          "volume_now": "0.5"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_C4_v3_rr1.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "63",
+            "94"
+          ],
+          "volume_imported": "8",
+          "volume_now": "0"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_A3_v1_rr2.flac",
+          "keys": [
+            "65",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "17",
+          "volume_now": "0.6"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_A4_v1_rr2.flac",
+          "keys": [
+            "79",
+            "82"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "17",
+          "volume_now": "4"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_A5_v1_rr2.flac",
+          "keys": [
+            "91",
+            "94"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "17",
+          "volume_now": "10.2"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_C4_v1_rr2.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "18",
+          "volume_now": "-3.9"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_C5_v1_rr2.flac",
+          "keys": [
+            "83",
+            "85"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "17",
+          "volume_now": "0.7"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_E4_v1_rr2.flac",
+          "keys": [
+            "74",
+            "78"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "17",
+          "volume_now": "6.4"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_E5_v1_rr2.flac",
+          "keys": [
+            "86",
+            "90"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "17",
+          "volume_now": "3"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_A3_v2_rr2.flac",
+          "keys": [
+            "65",
+            "70"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "10",
+          "volume_now": "2.8"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_A4_v2_rr2.flac",
+          "keys": [
+            "79",
+            "82"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "10",
+          "volume_now": "2"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_A5_v2_rr2.flac",
+          "keys": [
+            "91",
+            "94"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "10",
+          "volume_now": "4.3"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_C4_v2_rr2.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "13",
+          "volume_now": "-1.8"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_C5_v2_rr2.flac",
+          "keys": [
+            "83",
+            "85"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "10",
+          "volume_now": "-0.8"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_E4_v2_rr2.flac",
+          "keys": [
+            "74",
+            "78"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "10",
+          "volume_now": "-0"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_E5_v2_rr2.flac",
+          "keys": [
+            "86",
+            "90"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "10",
+          "volume_now": "3"
+        },
+        {
+          "sample": "samples/stac/LDFlute_stac_C4_v3_rr2.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "63",
+            "94"
+          ],
+          "volume_imported": "8",
+          "volume_now": "0.3"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/flute/FluteSusVib.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/susvib/LDFlute_susvib_C4_v1_1.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "12",
+          "volume_now": "1.3"
+        },
+        {
+          "sample": "samples/susvib/LDFlute_susvib_E4_v1_1.flac",
+          "keys": [
+            "74",
+            "78"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "12",
+          "volume_now": "1.6"
+        },
+        {
+          "sample": "samples/susvib/LDFlute_susvib_E5_v1_1.flac",
+          "keys": [
+            "86",
+            "90"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "4",
+          "volume_now": "-0.6"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/french_horn/FHornStac.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/stac/MOHorn_stac_A#1_v1_rr1.flac",
+          "keys": [
+            "45",
+            "47"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "8.4"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_A2_v1_rr1.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "10.1"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_C1_v1_rr1.flac",
+          "keys": [
+            "35",
+            "37"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "7.1"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_C3_v1_rr1.flac",
+          "keys": [
+            "59",
+            "66"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "13.7"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_D#1_v1_rr1.flac",
+          "keys": [
+            "38",
+            "40"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "5.3"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_D2_v1_rr1.flac",
+          "keys": [
+            "48",
+            "51"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "9.6"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_D4_v1_rr1.flac",
+          "keys": [
+            "67",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "2.3"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_F2_v1_rr1.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "11.2"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_F4_v1_rr1.flac",
+          "keys": [
+            "76",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "-2.8"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_G1_v1_rr1.flac",
+          "keys": [
+            "41",
+            "44"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "9.2"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_A#1_v2_rr1.flac",
+          "keys": [
+            "45",
+            "47"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "10.1"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_A2_v2_rr1.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "7.2"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_C3_v2_rr1.flac",
+          "keys": [
+            "59",
+            "66"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "9.7"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_D2_v2_rr1.flac",
+          "keys": [
+            "48",
+            "51"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "4.5"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_F2_v2_rr1.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "7.8"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_F4_v2_rr1.flac",
+          "keys": [
+            "76",
+            "77"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "7",
+          "volume_now": "-1.9"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_D4_v3_rr1.flac",
+          "keys": [
+            "67",
+            "75"
+          ],
+          "velocities": [
+            "84",
+            "127"
+          ],
+          "volume_imported": "0",
+          "volume_now": "2.6"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_A#1_v1_rr1.flac",
+          "keys": [
+            "45",
+            "47"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "8.4"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_A2_v1_rr2.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "12.3"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_C1_v1_rr2.flac",
+          "keys": [
+            "35",
+            "37"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "5.6"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_C3_v1_rr2.flac",
+          "keys": [
+            "59",
+            "66"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "12.2"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_D#1_v1_rr2.flac",
+          "keys": [
+            "38",
+            "40"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "4.2"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_D2_v1_rr2.flac",
+          "keys": [
+            "48",
+            "51"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "11.2"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_D4_v1_rr2.flac",
+          "keys": [
+            "67",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "0.9"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_F2_v1_rr2.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "11.9"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_F4_v1_rr2.flac",
+          "keys": [
+            "76",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "0",
+          "volume_now": "5.3"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_G1_v1_rr2.flac",
+          "keys": [
+            "41",
+            "44"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "9.8"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_A#1_v2_rr2.flac",
+          "keys": [
+            "45",
+            "47"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "8.9"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_A2_v2_rr2.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "7.3"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_C3_v2_rr2.flac",
+          "keys": [
+            "59",
+            "66"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "8.6"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_D2_v2_rr2.flac",
+          "keys": [
+            "48",
+            "51"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "5.8"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_D4_v2_rr2.flac",
+          "keys": [
+            "67",
+            "75"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "1.3"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_F2_v2_rr2.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "5.8"
+        },
+        {
+          "sample": "samples/stac/MOHorn_stac_D4_v3_rr2.flac",
+          "keys": [
+            "67",
+            "75"
+          ],
+          "velocities": [
+            "84",
+            "127"
+          ],
+          "volume_imported": "4",
+          "volume_now": "1.4"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/french_horn/FHornSus.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/sus/MOHorn_sus_A#1_v1_1.flac",
+          "keys": [
+            "45",
+            "47"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "18",
+          "volume_now": "8.3"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_A2_v1_1.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "18",
+          "volume_now": "7.5"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_C1_v1_1.flac",
+          "keys": [
+            "35",
+            "37"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "18",
+          "volume_now": "0.8"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_C3_v1_1.flac",
+          "keys": [
+            "59",
+            "66"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "19",
+          "volume_now": "6.7"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_D#1_v1_1.flac",
+          "keys": [
+            "38",
+            "40"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "18",
+          "volume_now": "5.4"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_F2_v1_1.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "18",
+          "volume_now": "6.6"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_G1_v1_1.flac",
+          "keys": [
+            "41",
+            "44"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "18",
+          "volume_now": "10"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_A2_v2_1.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "11",
+          "volume_now": "5.4"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_C1_v2_1.flac",
+          "keys": [
+            "35",
+            "37"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "11",
+          "volume_now": "1.1"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_C3_v2_1.flac",
+          "keys": [
+            "59",
+            "66"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "14",
+          "volume_now": "7.5"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_D#1_v2_1.flac",
+          "keys": [
+            "38",
+            "40"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "11",
+          "volume_now": "6"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_D2_v2_1.flac",
+          "keys": [
+            "48",
+            "51"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "14",
+          "volume_now": "8.8"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_F2_v2_1.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "11",
+          "volume_now": "6.1"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_G1_v2_1.flac",
+          "keys": [
+            "41",
+            "44"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "11",
+          "volume_now": "3.8"
+        },
+        {
+          "sample": "samples/sus/MOHorn_sus_D2_v3_1.flac",
+          "keys": [
+            "48",
+            "51"
+          ],
+          "velocities": [
+            "63",
+            "94"
+          ],
+          "volume_imported": "8",
+          "volume_now": "3.8"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/oboe/OboeSusVib.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/Vib/Oboe_Vib_A#2_v1_Main.flac",
+          "keys": [
+            "58",
+            "59"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "12",
+          "volume_now": "1"
+        },
+        {
+          "sample": "samples/Vib/Oboe_Vib_A#4_v1_Main.flac",
+          "keys": [
+            "80",
+            "83"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "12",
+          "volume_now": "-0.5"
+        },
+        {
+          "sample": "samples/Vib/Oboe_Vib_D3_v1_Main.flac",
+          "keys": [
+            "60",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "12",
+          "volume_now": "3.6"
+        },
+        {
+          "sample": "samples/Vib/Oboe_Vib_D4_v1_Main.flac",
+          "keys": [
+            "72",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "12",
+          "volume_now": "7.7"
+        },
+        {
+          "sample": "samples/Vib/Oboe_Vib_F3_v1_Main.flac",
+          "keys": [
+            "64",
+            "67"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "12",
+          "volume_now": "4.9"
+        },
+        {
+          "sample": "samples/Vib/Oboe_Vib_F4_v1_Main.flac",
+          "keys": [
+            "76",
+            "79"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "12",
+          "volume_now": "7"
+        },
+        {
+          "sample": "samples/Vib/Oboe_Vib_F5_v1_Main.flac",
+          "keys": [
+            "88",
+            "89"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "12",
+          "volume_now": "2.4"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/solo_violin/SViolinPizz.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_A3_p_RR1.flac",
+          "keys": [
+            "56",
+            "58"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "29"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_C4_p_RR1.flac",
+          "keys": [
+            "59",
+            "61"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "23.1"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_E4_p_RR1.flac",
+          "keys": [
+            "62",
+            "65"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "11.6"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_G3_p_RR1.flac",
+          "keys": [
+            "55",
+            "55"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "19"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_G4_p_RR1.flac",
+          "keys": [
+            "66",
+            "67"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "10.7"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_E4_f_RR1.flac",
+          "keys": [
+            "62",
+            "65"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "6",
+          "volume_now": "7.7"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_E6_f_RR1.flac",
+          "keys": [
+            "85",
+            "90"
+          ],
+          "velocities": [
+            "0",
+            "127"
+          ],
+          "volume_imported": "12",
+          "volume_now": "13.8"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_G3_f_RR1.flac",
+          "keys": [
+            "55",
+            "55"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "6",
+          "volume_now": "9.5"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_A3_p_RR2.flac",
+          "keys": [
+            "56",
+            "58"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "30.4"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_A4_p_RR2.flac",
+          "keys": [
+            "68",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "25"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_G4_p_RR2.flac",
+          "keys": [
+            "66",
+            "67"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "12.5"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_E4_f_RR2.flac",
+          "keys": [
+            "62",
+            "65"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "6",
+          "volume_now": "4.3"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_E6_f_RR2.flac",
+          "keys": [
+            "85",
+            "90"
+          ],
+          "velocities": [
+            "0",
+            "127"
+          ],
+          "volume_imported": "12",
+          "volume_now": "10.2"
+        },
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_G3_f_RR2.flac",
+          "keys": [
+            "55",
+            "55"
+          ],
+          "velocities": [
+            "0",
+            "127"
+          ],
+          "volume_imported": "12",
+          "volume_now": "8.5"
+        }
+      ],
+      "regions_added": [
+        {
+          "sample": "samples/Pizz/LLVln_Pizz_C7_f.flac",
+          "keys": [
+            "95",
+            "96"
+          ],
+          "volume": "12"
+        }
+      ]
+    },
+    {
+      "file": "assets/sounds/solo_violin/SViolinVib.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/Arco Vib/LLVln_ArcoVib_A5_p.flac",
+          "keys": [
+            "80",
+            "82"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "27.5"
+        },
+        {
+          "sample": "samples/Arco Vib/LLVln_ArcoVib_A6_p.flac",
+          "keys": [
+            "92",
+            "94"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "42.5"
+        },
+        {
+          "sample": "samples/Arco Vib/LLVln_ArcoVib_C4_p.flac",
+          "keys": [
+            "59",
+            "61"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "29.8"
+        },
+        {
+          "sample": "samples/Arco Vib/LLVln_ArcoVib_C7_p.flac",
+          "keys": [
+            "95",
+            "96"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "12.2"
+        },
+        {
+          "sample": "samples/Arco Vib/LLVln_ArcoVib_E5_p.flac",
+          "keys": [
+            "74",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "30.5"
+        },
+        {
+          "sample": "samples/Arco Vib/LLVln_ArcoVib_E6_p.flac",
+          "keys": [
+            "86",
+            "89"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "25.4"
+        },
+        {
+          "sample": "samples/Arco Vib/LLVln_ArcoVib_G4_p.flac",
+          "keys": [
+            "66",
+            "67"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "28"
+        },
+        {
+          "sample": "samples/Arco Vib/LLVln_ArcoVib_G5_p.flac",
+          "keys": [
+            "78",
+            "79"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "31.9"
+        },
+        {
+          "sample": "samples/Arco Vib/LLVln_ArcoVib_G6_p.flac",
+          "keys": [
+            "90",
+            "91"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "21",
+          "volume_now": "41"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/trombone/TromboneStac.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/stac/tenortbn_stac_A#0_v1_rr1.flac",
+          "keys": [
+            "34",
+            "37"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "5.2"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#1_v1_rr1.flac",
+          "keys": [
+            "44",
+            "49"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "17"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#2_v1_rr1.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "7.5"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_D3_v1_rr1.flac",
+          "keys": [
+            "60",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "12.6"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F1_v1_rr1.flac",
+          "keys": [
+            "38",
+            "43"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "3.5"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F2_v1_rr1.flac",
+          "keys": [
+            "50",
+            "55"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "15.2"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F3_v1_rr1.flac",
+          "keys": [
+            "64",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "4.5"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#0_v2_rr1.flac",
+          "keys": [
+            "34",
+            "37"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "6.6"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#1_v2_rr1.flac",
+          "keys": [
+            "44",
+            "49"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "8.5"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#2_v2_rr1.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "2.3"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_D3_v2_rr1.flac",
+          "keys": [
+            "60",
+            "63"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "8.2"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F1_v2_rr1.flac",
+          "keys": [
+            "38",
+            "43"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "-0.1"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F2_v2_rr1.flac",
+          "keys": [
+            "50",
+            "55"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "6.6"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F3_v2_rr1.flac",
+          "keys": [
+            "64",
+            "70"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "5"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#1_v3_rr1.flac",
+          "keys": [
+            "44",
+            "49"
+          ],
+          "velocities": [
+            "63",
+            "94"
+          ],
+          "volume_imported": "10",
+          "volume_now": "3.8"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#2_v3_rr1.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "63",
+            "94"
+          ],
+          "volume_imported": "10",
+          "volume_now": "3.5"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F1_v3_rr1.flac",
+          "keys": [
+            "38",
+            "43"
+          ],
+          "velocities": [
+            "63",
+            "94"
+          ],
+          "volume_imported": "10",
+          "volume_now": "2.9"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F3_v3_rr1.flac",
+          "keys": [
+            "64",
+            "70"
+          ],
+          "velocities": [
+            "63",
+            "94"
+          ],
+          "volume_imported": "10",
+          "volume_now": "4.9"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#2_v4_rr1.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "95",
+            "127"
+          ],
+          "volume_imported": "3",
+          "volume_now": "-0.4"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#0_v1_rr2.flac",
+          "keys": [
+            "34",
+            "37"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "6.8"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#1_v1_rr2.flac",
+          "keys": [
+            "44",
+            "49"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "16.9"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#2_v1_rr2.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "22",
+          "volume_now": "11.4"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_D3_v1_rr2.flac",
+          "keys": [
+            "60",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "12"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F1_v1_rr2.flac",
+          "keys": [
+            "38",
+            "43"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "4.5"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F2_v1_rr2.flac",
+          "keys": [
+            "50",
+            "55"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "13.2"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F3_v1_rr2.flac",
+          "keys": [
+            "64",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "30"
+          ],
+          "volume_imported": "23",
+          "volume_now": "3.2"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#0_v2_rr2.flac",
+          "keys": [
+            "34",
+            "37"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "9.8"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#1_v2_rr2.flac",
+          "keys": [
+            "44",
+            "49"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "9.8"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#2_v2_rr2.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "13",
+          "volume_now": "4"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_D3_v2_rr2.flac",
+          "keys": [
+            "60",
+            "63"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "8.4"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F1_v2_rr2.flac",
+          "keys": [
+            "38",
+            "43"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "1"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F2_v2_rr2.flac",
+          "keys": [
+            "50",
+            "55"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "6.9"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F3_v2_rr2.flac",
+          "keys": [
+            "64",
+            "70"
+          ],
+          "velocities": [
+            "31",
+            "62"
+          ],
+          "volume_imported": "16",
+          "volume_now": "4.2"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#1_v3_rr2.flac",
+          "keys": [
+            "44",
+            "49"
+          ],
+          "velocities": [
+            "63",
+            "94"
+          ],
+          "volume_imported": "10",
+          "volume_now": "4.9"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_A#2_v3_rr2.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "84",
+            "127"
+          ],
+          "volume_imported": "4",
+          "volume_now": "7.4"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F1_v3_rr2.flac",
+          "keys": [
+            "38",
+            "43"
+          ],
+          "velocities": [
+            "63",
+            "94"
+          ],
+          "volume_imported": "10",
+          "volume_now": "3.3"
+        },
+        {
+          "sample": "samples/stac/tenortbn_stac_F3_v3_rr2.flac",
+          "keys": [
+            "64",
+            "70"
+          ],
+          "velocities": [
+            "63",
+            "94"
+          ],
+          "volume_imported": "10",
+          "volume_now": "5.2"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/trombone/TromboneSus.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/sus/tenortbn_sus_A#0_v1_1.flac",
+          "keys": [
+            "34",
+            "35"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "23",
+          "volume_now": "9.7"
+        },
+        {
+          "sample": "samples/sus/tenortbn_sus_C#1_v1_1.flac",
+          "keys": [
+            "36",
+            "37"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "23",
+          "volume_now": "7.7"
+        },
+        {
+          "sample": "samples/sus/tenortbn_sus_C#3_v1_1.flac",
+          "keys": [
+            "61",
+            "61"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "25",
+          "volume_now": "18.5"
+        },
+        {
+          "sample": "samples/sus/tenortbn_sus_C3_v1_1.flac",
+          "keys": [
+            "57",
+            "60"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "25",
+          "volume_now": "19.1"
+        },
+        {
+          "sample": "samples/sus/tenortbn_sus_D#1_v1_1.flac",
+          "keys": [
+            "38",
+            "39"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "25",
+          "volume_now": "15.5"
+        },
+        {
+          "sample": "samples/sus/tenortbn_sus_D#3_v1_1.flac",
+          "keys": [
+            "62",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "25",
+          "volume_now": "20.7"
+        },
+        {
+          "sample": "samples/sus/tenortbn_sus_F1_v1_1.flac",
+          "keys": [
+            "40",
+            "43"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "25",
+          "volume_now": "19.1"
+        },
+        {
+          "sample": "samples/sus/tenortbn_sus_F3_v1_1.flac",
+          "keys": [
+            "64",
+            "65"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "25",
+          "volume_now": "17.7"
+        },
+        {
+          "sample": "samples/sus/tenortbn_sus_C3_v2_1.flac",
+          "keys": [
+            "57",
+            "60"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "15",
+          "volume_now": "10"
+        },
+        {
+          "sample": "samples/sus/tenortbn_sus_D2_v2_1.flac",
+          "keys": [
+            "48",
+            "51"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "15",
+          "volume_now": "17.4"
+        },
+        {
+          "sample": "samples/sus/tenortbn_sus_F3_v2_1.flac",
+          "keys": [
+            "64",
+            "65"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "15",
+          "volume_now": "9.9"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/trumpet/TrumpetStac.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_A#3_v1_rr1.flac",
+          "keys": [
+            "69",
+            "71"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "13.1"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_A2_v1_rr1.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "17.7"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_A4_v1_rr1.flac",
+          "keys": [
+            "79",
+            "82"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "4.1"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_C3_v1_rr1.flac",
+          "keys": [
+            "59",
+            "61"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "16.5"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_C5_v1_rr1.flac",
+          "keys": [
+            "83",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "3.4"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_D#3_v1_rr1.flac",
+          "keys": [
+            "62",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "18.1"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_D4_v1_rr1.flac",
+          "keys": [
+            "72",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "11.2"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_F2_v1_rr1.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "11.1"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_F3_v1_rr1.flac",
+          "keys": [
+            "64",
+            "65"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "7.4"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_F4_v1_rr1.flac",
+          "keys": [
+            "76",
+            "78"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "14.1"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_G3_v1_rr1.flac",
+          "keys": [
+            "66",
+            "68"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "15"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_A#3_v2_rr1.flac",
+          "keys": [
+            "69",
+            "71"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "8.5"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_A2_v2_rr1.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "8"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_A4_v2_rr1.flac",
+          "keys": [
+            "79",
+            "82"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "5.3"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_C3_v2_rr1.flac",
+          "keys": [
+            "59",
+            "61"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "8.8"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_C5_v2_rr1.flac",
+          "keys": [
+            "83",
+            "84"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "7.6"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_D#3_v2_rr1.flac",
+          "keys": [
+            "62",
+            "63"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "9.6"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_D4_v2_rr1.flac",
+          "keys": [
+            "72",
+            "75"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "7.2"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_F2_v2_rr1.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "8.5"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_F3_v2_rr1.flac",
+          "keys": [
+            "64",
+            "65"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "3.3"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_F4_v2_rr1.flac",
+          "keys": [
+            "76",
+            "78"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "9.4"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_G3_v2_rr1.flac",
+          "keys": [
+            "66",
+            "68"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "11"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_A#3_v1_rr2.flac",
+          "keys": [
+            "69",
+            "71"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "17.1"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_A2_v1_rr2.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "11.7"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_A4_v1_rr2.flac",
+          "keys": [
+            "79",
+            "82"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "4.3"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_C5_v1_rr2.flac",
+          "keys": [
+            "83",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "5.8"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_D#3_v1_rr2.flac",
+          "keys": [
+            "62",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "12.9"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_D4_v1_rr2.flac",
+          "keys": [
+            "72",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "11.3"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_F2_v1_rr2.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "9.7"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_F3_v1_rr2.flac",
+          "keys": [
+            "64",
+            "65"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "6"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_F4_v1_rr2.flac",
+          "keys": [
+            "76",
+            "78"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "13.7"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_G3_v1_rr2.flac",
+          "keys": [
+            "66",
+            "68"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "23",
+          "volume_now": "14"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_A#3_v2_rr2.flac",
+          "keys": [
+            "69",
+            "71"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "8.7"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_A2_v2_rr2.flac",
+          "keys": [
+            "55",
+            "58"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "6.8"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_A4_v2_rr2.flac",
+          "keys": [
+            "79",
+            "82"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "6.6"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_C5_v2_rr2.flac",
+          "keys": [
+            "83",
+            "84"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "5"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_D#3_v2_rr2.flac",
+          "keys": [
+            "62",
+            "63"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "8.1"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_D4_v2_rr2.flac",
+          "keys": [
+            "72",
+            "75"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "8.1"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_F2_v2_rr2.flac",
+          "keys": [
+            "52",
+            "54"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "5.2"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_F3_v2_rr2.flac",
+          "keys": [
+            "64",
+            "65"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "5.8"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_F4_v2_rr2.flac",
+          "keys": [
+            "76",
+            "78"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "9.1"
+        },
+        {
+          "sample": "samples/stac/Sum_SHTrumpet_stac_G3_v2_rr2.flac",
+          "keys": [
+            "66",
+            "68"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "14",
+          "volume_now": "10.9"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/trumpet/TrumpetStraightMuteSus.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/straightM-sus/Sum_SHTrumpet_straightM-sus_A#2_v1_rr1.flac",
+          "keys": [
+            "58",
+            "58"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "16.2"
+        },
+        {
+          "sample": "samples/straightM-sus/Sum_SHTrumpet_straightM-sus_A#3_v1_rr1.flac",
+          "keys": [
+            "69",
+            "71"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "19"
+        },
+        {
+          "sample": "samples/straightM-sus/Sum_SHTrumpet_straightM-sus_A4_v1_rr1.flac",
+          "keys": [
+            "79",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "11.6"
+        },
+        {
+          "sample": "samples/straightM-sus/Sum_SHTrumpet_straightM-sus_C3_v1_rr1.flac",
+          "keys": [
+            "59",
+            "60"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "17.3"
+        },
+        {
+          "sample": "samples/straightM-sus/Sum_SHTrumpet_straightM-sus_D3_v1_rr1.flac",
+          "keys": [
+            "61",
+            "64"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "14.5"
+        },
+        {
+          "sample": "samples/straightM-sus/Sum_SHTrumpet_straightM-sus_D4_v1_rr1.flac",
+          "keys": [
+            "72",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "11.5"
+        },
+        {
+          "sample": "samples/straightM-sus/Sum_SHTrumpet_straightM-sus_F4_v1_rr1.flac",
+          "keys": [
+            "76",
+            "78"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "18.7"
+        },
+        {
+          "sample": "samples/straightM-sus/Sum_SHTrumpet_straightM-sus_G3_v1_rr1.flac",
+          "keys": [
+            "65",
+            "68"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "26",
+          "volume_now": "16.8"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/trumpet/TrumpetSus.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/sus/Sum_SHTrumpet_sus_A4_v1_rr1.flac",
+          "keys": [
+            "79",
+            "82"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "9.2"
+        },
+        {
+          "sample": "samples/sus/Sum_SHTrumpet_sus_C5_v1_rr1.flac",
+          "keys": [
+            "83",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "4.4"
+        },
+        {
+          "sample": "samples/sus/Sum_SHTrumpet_sus_D4_v1_rr1.flac",
+          "keys": [
+            "72",
+            "75"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "10.5"
+        },
+        {
+          "sample": "samples/sus/Sum_SHTrumpet_sus_F4_v1_rr1.flac",
+          "keys": [
+            "76",
+            "78"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "8.3"
+        },
+        {
+          "sample": "samples/sus/Sum_SHTrumpet_sus_G3_v1_rr1.flac",
+          "keys": [
+            "65",
+            "68"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "18",
+          "volume_now": "21.6"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/tuba/TubaSus.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/sus/Tuba3_sus_A#0_v1_rr1_Mid.flac",
+          "keys": [
+            "32",
+            "36"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "4.2"
+        },
+        {
+          "sample": "samples/sus/Tuba3_sus_A#2_v1_rr1_Mid.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "6.6"
+        },
+        {
+          "sample": "samples/sus/Tuba3_sus_D#1_v1_rr1_Mid.flac",
+          "keys": [
+            "37",
+            "39"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "6.2"
+        },
+        {
+          "sample": "samples/sus/Tuba3_sus_D2_v1_rr1_Mid.flac",
+          "keys": [
+            "48",
+            "51"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "22.6"
+        },
+        {
+          "sample": "samples/sus/Tuba3_sus_F1_v1_rr1_Mid.flac",
+          "keys": [
+            "40",
+            "43"
+          ],
+          "velocities": [
+            "0",
+            "41"
+          ],
+          "volume_imported": "20",
+          "volume_now": "14.7"
+        },
+        {
+          "sample": "samples/sus/Tuba3_sus_A#0_v2_rr1_Mid.flac",
+          "keys": [
+            "32",
+            "36"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "5.9"
+        },
+        {
+          "sample": "samples/sus/Tuba3_sus_A#2_v2_rr1_Mid.flac",
+          "keys": [
+            "56",
+            "59"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "1.3"
+        },
+        {
+          "sample": "samples/sus/Tuba3_sus_D#1_v2_rr1_Mid.flac",
+          "keys": [
+            "37",
+            "39"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "4.2"
+        },
+        {
+          "sample": "samples/sus/Tuba3_sus_F1_v2_rr1_Mid.flac",
+          "keys": [
+            "40",
+            "43"
+          ],
+          "velocities": [
+            "42",
+            "83"
+          ],
+          "volume_imported": "12",
+          "volume_now": "5"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/viola_section/ViolaEnsPizz.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_A3_v1_rr1.flac",
+          "keys": [
+            "67",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "15.1"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_B2_v1_rr1.flac",
+          "keys": [
+            "57",
+            "60"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "16.5"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_B4_v1_rr1.flac",
+          "keys": [
+            "81",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "11.9"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_C2_v1_rr1.flac",
+          "keys": [
+            "48",
+            "49"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "22.6"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_C4_v1_rr1.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "9.1"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_D3_v1_rr1.flac",
+          "keys": [
+            "61",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "21.8"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_E2_v1_rr1.flac",
+          "keys": [
+            "50",
+            "53"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "24.3"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_E4_v1_rr1.flac",
+          "keys": [
+            "74",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "11.2"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_F3_v1_rr1.flac",
+          "keys": [
+            "64",
+            "66"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "12.6"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_G2_v1_rr1.flac",
+          "keys": [
+            "54",
+            "56"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "16.9"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_A3_v2_rr1.flac",
+          "keys": [
+            "67",
+            "70"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "7",
+          "volume_now": "8.7"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_B2_v2_rr1.flac",
+          "keys": [
+            "57",
+            "60"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "7",
+          "volume_now": "4.6"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_E4_v2_rr1.flac",
+          "keys": [
+            "74",
+            "77"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "7",
+          "volume_now": "13.1"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_G4_v2_rr1.flac",
+          "keys": [
+            "78",
+            "80"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "7",
+          "volume_now": "4.6"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_A3_v1_rr2.flac",
+          "keys": [
+            "67",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "9.3"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_B2_v1_rr2.flac",
+          "keys": [
+            "57",
+            "60"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "15.2"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_B4_v1_rr2.flac",
+          "keys": [
+            "81",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "8.5"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_C2_v1_rr2.flac",
+          "keys": [
+            "48",
+            "49"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "22.7"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_C4_v1_rr2.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "10"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_D3_v1_rr2.flac",
+          "keys": [
+            "61",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "18.2"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_E2_v1_rr2.flac",
+          "keys": [
+            "50",
+            "53"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "13.3"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_E4_v1_rr2.flac",
+          "keys": [
+            "74",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "12.6"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_F3_v1_rr2.flac",
+          "keys": [
+            "64",
+            "66"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "10.9"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_G2_v1_rr2.flac",
+          "keys": [
+            "54",
+            "56"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "18.6"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_A3_v2_rr2.flac",
+          "keys": [
+            "67",
+            "70"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "7",
+          "volume_now": "5.3"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_B2_v2_rr2.flac",
+          "keys": [
+            "57",
+            "60"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "7",
+          "volume_now": "9.4"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_E4_v2_rr2.flac",
+          "keys": [
+            "74",
+            "77"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "7",
+          "volume_now": "0.9"
+        },
+        {
+          "sample": "samples/pizz/ViolaEns_pizz_G4_v2_rr2.flac",
+          "keys": [
+            "78",
+            "80"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "7",
+          "volume_now": "9.4"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/viola_section/ViolaEnsSusVib.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/susvib/ViolaEns_susvib_A3_v1_1.flac",
+          "keys": [
+            "67",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "28",
+          "volume_now": "34.8"
+        },
+        {
+          "sample": "samples/susvib/ViolaEns_susvib_B2_v1_1.flac",
+          "keys": [
+            "57",
+            "60"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "28",
+          "volume_now": "30.4"
+        },
+        {
+          "sample": "samples/susvib/ViolaEns_susvib_B4_v1_1.flac",
+          "keys": [
+            "81",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "28",
+          "volume_now": "30.5"
+        },
+        {
+          "sample": "samples/susvib/ViolaEns_susvib_C4_v1_1.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "28",
+          "volume_now": "31.7"
+        },
+        {
+          "sample": "samples/susvib/ViolaEns_susvib_D3_v1_1.flac",
+          "keys": [
+            "61",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "28",
+          "volume_now": "40.4"
+        },
+        {
+          "sample": "samples/susvib/ViolaEns_susvib_E2_v1_1.flac",
+          "keys": [
+            "51",
+            "53"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "28",
+          "volume_now": "37.7"
+        },
+        {
+          "sample": "samples/susvib/ViolaEns_susvib_E4_v1_1.flac",
+          "keys": [
+            "74",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "28",
+          "volume_now": "35.7"
+        },
+        {
+          "sample": "samples/susvib/ViolaEns_susvib_F3_v1_1.flac",
+          "keys": [
+            "64",
+            "66"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "28",
+          "volume_now": "38.3"
+        },
+        {
+          "sample": "samples/susvib/ViolaEns_susvib_G2_v1_1.flac",
+          "keys": [
+            "54",
+            "56"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "28",
+          "volume_now": "37.2"
+        },
+        {
+          "sample": "samples/susvib/ViolaEns_susvib_G4_v1_1.flac",
+          "keys": [
+            "78",
+            "80"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "28",
+          "volume_now": "34"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/violin_section/ViolinEnsPizz.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_A2_v1_rr1.flac",
+          "keys": [
+            "56",
+            "57"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "18.7"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_A3_v1_rr1.flac",
+          "keys": [
+            "68",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "19.1"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_B2_v1_rr1.flac",
+          "keys": [
+            "58",
+            "60"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "19.7"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_B4_v1_rr1.flac",
+          "keys": [
+            "81",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "19.4"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_C4_v1_rr1.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "8.6"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_E4_v1_rr1.flac",
+          "keys": [
+            "74",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "11.2"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_F#3_v1_rr1.flac",
+          "keys": [
+            "64",
+            "67"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "10.3"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_G2_v1_rr1.flac",
+          "keys": [
+            "55",
+            "55"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "18.6"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_G4_v1_rr1.flac",
+          "keys": [
+            "78",
+            "80"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "20.4"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_A3_v2_rr1.flac",
+          "keys": [
+            "68",
+            "70"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "6",
+          "volume_now": "3.4"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_A2_v1_rr2.flac",
+          "keys": [
+            "56",
+            "57"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "15.3"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_B2_v1_rr2.flac",
+          "keys": [
+            "58",
+            "60"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "12.4"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_B4_v1_rr2.flac",
+          "keys": [
+            "81",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "21"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_C4_v1_rr2.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "12.1"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_D3_v1_rr2.flac",
+          "keys": [
+            "61",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "12.7"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_D5_v1_rr2.flac",
+          "keys": [
+            "85",
+            "86"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "11.9"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_E4_v1_rr2.flac",
+          "keys": [
+            "74",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "8.2"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_F#3_v1_rr2.flac",
+          "keys": [
+            "64",
+            "67"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "10.6"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_G2_v1_rr2.flac",
+          "keys": [
+            "55",
+            "55"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "18"
+        },
+        {
+          "sample": "samples/Pizz/VlnEns_Pizz_A3_v2_rr2.flac",
+          "keys": [
+            "68",
+            "70"
+          ],
+          "velocities": [
+            "63",
+            "127"
+          ],
+          "volume_imported": "6",
+          "volume_now": "8.6"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/violin_section/ViolinEnsSpic.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/Spic/VlnEns_Spic_A2_v1_rr1.flac",
+          "keys": [
+            "56",
+            "57"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "8.2"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_A3_v1_rr1.flac",
+          "keys": [
+            "68",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "11.8"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_B2_v1_rr1.flac",
+          "keys": [
+            "58",
+            "60"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "8.9"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_B4_v1_rr1.flac",
+          "keys": [
+            "81",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "10.6"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_C4_v1_rr1.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "12.3"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_D3_v1_rr1.flac",
+          "keys": [
+            "61",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "13"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_D5_v1_rr1.flac",
+          "keys": [
+            "85",
+            "86"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "12.8"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_E4_v1_rr1.flac",
+          "keys": [
+            "74",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "8.3"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_G2_v1_rr1.flac",
+          "keys": [
+            "55",
+            "55"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "0.1"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_G4_v1_rr1.flac",
+          "keys": [
+            "78",
+            "80"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "11.7"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_A2_v1_rr2.flac",
+          "keys": [
+            "56",
+            "57"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "8.2"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_A3_v1_rr2.flac",
+          "keys": [
+            "68",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "11.8"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_B2_v1_rr2.flac",
+          "keys": [
+            "58",
+            "60"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "8.9"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_B4_v1_rr2.flac",
+          "keys": [
+            "81",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "10.6"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_C4_v1_rr2.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "12.3"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_D3_v1_rr2.flac",
+          "keys": [
+            "61",
+            "63"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "13"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_D5_v1_rr2.flac",
+          "keys": [
+            "85",
+            "86"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "12.8"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_E4_v1_rr2.flac",
+          "keys": [
+            "74",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "8.3"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_G2_v1_rr2.flac",
+          "keys": [
+            "55",
+            "55"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "0.1"
+        },
+        {
+          "sample": "samples/Spic/VlnEns_Spic_G4_v1_rr2.flac",
+          "keys": [
+            "78",
+            "80"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "17",
+          "volume_now": "11.7"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/violin_section/ViolinEnsSusVib.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/susVib/VlnEns_susVib_A2_v1.flac",
+          "keys": [
+            "56",
+            "57"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "23.8"
+        },
+        {
+          "sample": "samples/susVib/VlnEns_susVib_B2_v1.flac",
+          "keys": [
+            "58",
+            "60"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "24"
+        },
+        {
+          "sample": "samples/susVib/VlnEns_susVib_B4_v1.flac",
+          "keys": [
+            "81",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "25.5"
+        },
+        {
+          "sample": "samples/susVib/VlnEns_susVib_E4_v1.flac",
+          "keys": [
+            "74",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "24.7"
+        }
+      ],
+      "regions_added": []
+    },
+    {
+      "file": "assets/sounds/violin_section/ViolinEnsTrem.sfz",
+      "volume_changed": [
+        {
+          "sample": "samples/Trem/VlnEns_Trem_A2_v1.flac",
+          "keys": [
+            "56",
+            "57"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "31.8"
+        },
+        {
+          "sample": "samples/Trem/VlnEns_Trem_A3_v1.flac",
+          "keys": [
+            "68",
+            "70"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "24.1"
+        },
+        {
+          "sample": "samples/Trem/VlnEns_Trem_B2_v1.flac",
+          "keys": [
+            "58",
+            "60"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "24"
+        },
+        {
+          "sample": "samples/Trem/VlnEns_Trem_B4_v1.flac",
+          "keys": [
+            "81",
+            "84"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "30"
+        },
+        {
+          "sample": "samples/Trem/VlnEns_Trem_C4_v1.flac",
+          "keys": [
+            "71",
+            "73"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "12.7"
+        },
+        {
+          "sample": "samples/Trem/VlnEns_Trem_E4_v1.flac",
+          "keys": [
+            "74",
+            "77"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "22.2"
+        },
+        {
+          "sample": "samples/Trem/VlnEns_Trem_G2_v1.flac",
+          "keys": [
+            "55",
+            "55"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "30.4"
+        },
+        {
+          "sample": "samples/Trem/VlnEns_Trem_G4_v1.flac",
+          "keys": [
+            "78",
+            "80"
+          ],
+          "velocities": [
+            "0",
+            "62"
+          ],
+          "volume_imported": "20",
+          "volume_now": "33.7"
+        }
+      ],
+      "regions_added": []
+    }
+  ]
+}

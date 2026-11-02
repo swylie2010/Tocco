@@ -14,6 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <common/Version.h>
 #include <common/AppPaths.h>
+#include <state/GeneratedAudioCleanup.h>
 
 TEST_CASE("The runner runs, and the program it runs is Tocco", "[runner]") {
     REQUIRE_FALSE(MusiqueBox::getVersion().empty());
@@ -23,11 +24,13 @@ TEST_CASE("The runner runs, and the program it runs is Tocco", "[runner]") {
 #include <juce_events/juce_events.h>
 #include <iostream>
 #include "TestFixtures.h"
+#include <common/LoaderErrorMode.h>
 #if defined(_WIN32) && defined(_DEBUG)
 #include <crtdbg.h>
 #endif
 
 int main(int argc, char* argv[]) {
+    MusiqueBox::suppressLoaderErrorBoxes(); // F72: a bad plugin file must fail, not wait for a click
     MusiqueBox::configureIsolatedTestDataRoot("unit-tests");
     std::string dataRootError;
     if (!MusiqueBox::ensureToccoApplicationDataDirectory(dataRootError)) {
@@ -51,6 +54,10 @@ int main(int argc, char* argv[]) {
     int result;
     {
         MusiqueBox::TestFixtures::ScopedSavedLoopsFolder restoreLoopsFolderForWholeSuite;
+        // 2026-10-18. Opening a song tidies its generated audio into the Recycle Bin. A test that
+        // opens a song must never put Sowily's files there, so for the whole run every move is
+        // refused (the file stays put); a test that checks a move installs its own stand-in.
+        MusiqueBox::ScopedRecycleBinForTests noRealRecycleBinForWholeSuite([](const juce::File&) { return false; });
         result = Catch::Session().run(argc, argv);
     }
 

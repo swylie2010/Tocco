@@ -1,0 +1,11 @@
+{
+  "name": "Dreamy Chorus Wash",
+  "effect_type": "ModulationDelay",
+  "parameters": {
+    "delay_ms": 420.0,
+    "rate": 0.65,
+    "depth": 0.68,
+    "feedback": 0.48,
+    "mix": 0.44
+  }
+}

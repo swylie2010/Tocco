@@ -1,0 +1,10 @@
+{
+  "provenance": {"sample_size": 12, "source": "F43c Rule 25 fixture"},
+  "genres": {
+    "Fixture Rock": {
+      "sample_size": 12,
+      "tempo": {"mean": 95.0, "std": 2.0},
+      "drummer_characters": {"jack_rock": 9, "chloe_indie": 3}
+    }
+  }
+}

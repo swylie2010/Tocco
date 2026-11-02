@@ -5,6 +5,7 @@
 //   https://github.com/sgossner/VSCO-2-CE -- licence CC0 1.0 (Versilian Studios / Sam Gossner)
 // Changes: samples converted WAV -> FLAC losslessly; default_path folded into each
 //   sample= path so the instrument names only files inside assets/sounds/cello_section/.
+// Changes (F64 corpus check): soft layers' volume= rebalanced for Tocco's velocity curve by tools/f64_content/balance_velocity_layers.py
 
 <control>
 
@@ -57,7 +58,7 @@ hikey=58
 pitch_keycenter=57
 lovel=0
 hivel=62
-volume=15
+volume=7.6
 
 
 <region>
@@ -67,7 +68,7 @@ hikey=48
 pitch_keycenter=47
 lovel=0
 hivel=62
-volume=15
+volume=8.7
 
 
 <region>
@@ -77,7 +78,7 @@ hikey=72
 pitch_keycenter=71
 lovel=0
 hivel=62
-volume=15
+volume=8.7
 
 
 <region>
@@ -97,7 +98,7 @@ hikey=61
 pitch_keycenter=60
 lovel=0
 hivel=62
-volume=15
+volume=8.1
 
 
 <region>
@@ -107,7 +108,7 @@ hikey=51
 pitch_keycenter=50
 lovel=0
 hivel=62
-volume=15
+volume=9.9
 
 
 <region>
@@ -117,7 +118,7 @@ hikey=75
 pitch_keycenter=74
 lovel=0
 hivel=62
-volume=15
+volume=10.4
 
 
 <region>
@@ -127,7 +128,7 @@ hikey=41
 pitch_keycenter=40
 lovel=0
 hivel=62
-volume=15
+volume=9
 
 
 <region>
@@ -137,7 +138,7 @@ hikey=65
 pitch_keycenter=64
 lovel=0
 hivel=62
-volume=15
+volume=8.4
 
 
 <region>
@@ -147,7 +148,7 @@ hikey=54
 pitch_keycenter=53
 lovel=0
 hivel=62
-volume=15
+volume=10
 
 
 <region>
@@ -167,7 +168,7 @@ hikey=44
 pitch_keycenter=43
 lovel=0
 hivel=62
-volume=15
+volume=3.7
 
 
 <region>
@@ -177,7 +178,7 @@ hikey=68
 pitch_keycenter=67
 lovel=0
 hivel=62
-volume=15
+volume=5.1
 
 
 <region>
@@ -335,7 +336,7 @@ hikey=58
 pitch_keycenter=57
 lovel=0
 hivel=62
-volume=15
+volume=7.6
 
 
 <region>
@@ -345,7 +346,7 @@ hikey=48
 pitch_keycenter=47
 lovel=0
 hivel=62
-volume=15
+volume=8.7
 
 
 <region>
@@ -355,7 +356,7 @@ hikey=72
 pitch_keycenter=71
 lovel=0
 hivel=62
-volume=15
+volume=8.7
 
 
 <region>
@@ -375,7 +376,7 @@ hikey=61
 pitch_keycenter=60
 lovel=0
 hivel=62
-volume=15
+volume=8.1
 
 
 <region>
@@ -385,7 +386,7 @@ hikey=51
 pitch_keycenter=50
 lovel=0
 hivel=62
-volume=15
+volume=9.9
 
 
 <region>
@@ -395,7 +396,7 @@ hikey=75
 pitch_keycenter=74
 lovel=0
 hivel=62
-volume=15
+volume=10.4
 
 
 <region>
@@ -405,7 +406,7 @@ hikey=41
 pitch_keycenter=40
 lovel=0
 hivel=62
-volume=15
+volume=9
 
 
 <region>
@@ -415,7 +416,7 @@ hikey=65
 pitch_keycenter=64
 lovel=0
 hivel=62
-volume=15
+volume=8.4
 
 
 <region>
@@ -425,7 +426,7 @@ hikey=54
 pitch_keycenter=53
 lovel=0
 hivel=62
-volume=15
+volume=10
 
 
 <region>
@@ -445,7 +446,7 @@ hikey=44
 pitch_keycenter=43
 lovel=0
 hivel=62
-volume=15
+volume=3.7
 
 
 <region>
@@ -455,7 +456,7 @@ hikey=68
 pitch_keycenter=67
 lovel=0
 hivel=62
-volume=15
+volume=5.1
 
 
 <region>

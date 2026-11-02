@@ -69,6 +69,7 @@ public:
      * `removeUserFolder` call persists the list forward from there.
      */
     static std::vector<juce::File> userFolders() {
+        const juce::ScopedLock lock(registryMutex());
         const juce::File registry = registryFile();
         if (registry.existsAsFile()) return readRegistry(registry);
         return migrateLegacySetting();
@@ -86,6 +87,7 @@ public:
         silent no-ops (true), never duplicated. False + a reason for anything
         that is not a real directory a person can browse. */
     static bool addUserFolder(const juce::File& folder, juce::String& error) {
+        const juce::ScopedLock lock(registryMutex());
         if (!folder.isDirectory()) {
             error = "That folder does not exist: " + folder.getFullPathName();
             return false;
@@ -102,6 +104,7 @@ public:
         any audio already copied into a song are untouched. A folder that was
         never registered is a no-op success. */
     static bool removeUserFolder(const juce::File& folder) {
+        const juce::ScopedLock lock(registryMutex());
         auto folders = userFolders();
         const auto before = folders.size();
         folders.erase(std::remove(folders.begin(), folders.end(), folder), folders.end());
@@ -111,6 +114,8 @@ public:
     }
 
 private:
+    /** Serialize worker registration with GUI read/modify/write operations. */
+    static juce::CriticalSection& registryMutex() { static juce::CriticalSection mutex; return mutex; }
     static juce::File installedShelf() {
         static const juce::File resolved = [] {
             auto installed = juce::File::getSpecialLocation(juce::File::currentExecutableFile)

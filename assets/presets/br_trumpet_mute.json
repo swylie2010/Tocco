@@ -1,0 +1,16 @@
+{
+    "name": "Muted Trumpet",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Brass",
+    "family": "brass",
+    "tags": [
+        "brass",
+        "trumpet",
+        "mute",
+        "jazz"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/trumpet/TrumpetStraightMuteSus.sfz",
+    "insertion_trim_db": 3.5
+}

@@ -1,0 +1,31 @@
+{
+  "name": "Psychedelic Swirl Rig",
+  "effect_type": "Pedalboard",
+  "parameters": {
+    "overdrive_enable": 0.0,
+    "overdrive_drive": 0.4,
+    "overdrive_tone": 0.5,
+    "overdrive_level": 0.8,
+    "fuzz_enable": 1.0,
+    "fuzz_fuzz": 0.65,
+    "fuzz_tone": 0.58,
+    "fuzz_level": 0.75,
+    "phaser_enable": 1.0,
+    "phaser_rate": 0.9,
+    "phaser_depth": 0.7,
+    "phaser_feedback": 0.45,
+    "flanger_enable": 1.0,
+    "flanger_rate": 0.35,
+    "flanger_depth": 0.55,
+    "flanger_feedback": 0.35,
+    "tremolo_enable": 0.0,
+    "tremolo_rate": 4.0,
+    "tremolo_depth": 0.4,
+    "autowah_enable": 0.0,
+    "autowah_sens": 0.5,
+    "autowah_freq": 800.0,
+    "gate_enable": 1.0,
+    "gate_threshold": -48.0,
+    "gate_release": 110.0
+  }
+}

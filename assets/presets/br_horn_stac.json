@@ -1,0 +1,15 @@
+{
+    "name": "French Horn Staccato",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Brass",
+    "family": "brass",
+    "tags": [
+        "brass",
+        "horn",
+        "short"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/french_horn/FHornStac.sfz",
+    "insertion_trim_db": 4.5
+}

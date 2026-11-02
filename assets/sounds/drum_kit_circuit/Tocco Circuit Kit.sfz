@@ -1,0 +1,325 @@
+//+ Name: Tocco Circuit Kit
+//+ Generator: F65 (2026-10-14) drum synthesizer v1
+
+<global>
+ ampeg_release=0.08
+ loop_mode=one_shot
+
+// Kick
+<group>
+ key=36
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/036_Kick_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/036_Kick_v1_rr2.wav
+<group>
+ key=36
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/036_Kick_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/036_Kick_v2_rr2.wav
+<group>
+ key=36
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/036_Kick_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/036_Kick_v3_rr2.wav
+
+// Rim
+<group>
+ key=37
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/037_Rim_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/037_Rim_v1_rr2.wav
+<group>
+ key=37
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/037_Rim_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/037_Rim_v2_rr2.wav
+<group>
+ key=37
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/037_Rim_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/037_Rim_v3_rr2.wav
+
+// Snare
+<group>
+ key=38
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/038_Snare_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/038_Snare_v1_rr2.wav
+<group>
+ key=38
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/038_Snare_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/038_Snare_v2_rr2.wav
+<group>
+ key=38
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/038_Snare_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/038_Snare_v3_rr2.wav
+
+// Clap
+<group>
+ key=39
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/039_Clap_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/039_Clap_v1_rr2.wav
+<group>
+ key=39
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/039_Clap_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/039_Clap_v2_rr2.wav
+<group>
+ key=39
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/039_Clap_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/039_Clap_v3_rr2.wav
+
+// Low Tom
+<group>
+ key=41
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/041_LowTom_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/041_LowTom_v1_rr2.wav
+<group>
+ key=41
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/041_LowTom_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/041_LowTom_v2_rr2.wav
+<group>
+ key=41
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/041_LowTom_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/041_LowTom_v3_rr2.wav
+
+// Closed Hat
+<group>
+ key=42
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/042_ClosedHat_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/042_ClosedHat_v1_rr2.wav
+<group>
+ key=42
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/042_ClosedHat_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/042_ClosedHat_v2_rr2.wav
+<group>
+ key=42
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/042_ClosedHat_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/042_ClosedHat_v3_rr2.wav
+
+// Mid Tom
+<group>
+ key=45
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/045_MidTom_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/045_MidTom_v1_rr2.wav
+<group>
+ key=45
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/045_MidTom_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/045_MidTom_v2_rr2.wav
+<group>
+ key=45
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/045_MidTom_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/045_MidTom_v3_rr2.wav
+
+// Open Hat
+<group>
+ key=46
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/046_OpenHat_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/046_OpenHat_v1_rr2.wav
+<group>
+ key=46
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/046_OpenHat_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/046_OpenHat_v2_rr2.wav
+<group>
+ key=46
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/046_OpenHat_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/046_OpenHat_v3_rr2.wav
+
+// High Tom
+<group>
+ key=48
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/048_HighTom_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/048_HighTom_v1_rr2.wav
+<group>
+ key=48
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/048_HighTom_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/048_HighTom_v2_rr2.wav
+<group>
+ key=48
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/048_HighTom_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/048_HighTom_v3_rr2.wav
+
+// Crash
+<group>
+ key=49
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/049_Crash_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/049_Crash_v1_rr2.wav
+<group>
+ key=49
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/049_Crash_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/049_Crash_v2_rr2.wav
+<group>
+ key=49
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/049_Crash_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/049_Crash_v3_rr2.wav
+
+// Ride
+<group>
+ key=51
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/051_Ride_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/051_Ride_v1_rr2.wav
+<group>
+ key=51
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/051_Ride_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/051_Ride_v2_rr2.wav
+<group>
+ key=51
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/051_Ride_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/051_Ride_v3_rr2.wav

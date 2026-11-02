@@ -153,7 +153,8 @@ TEST_CASE("F35 Sitting 3 - Stem Export & AAC Encoding Parity Proof", "[f35][f35_
         renderParams.endBeat = 4.0;
         renderParams.sampleRate = 44100;
 
-        OfflineRenderResult res = OfflineRenderService::renderToFile(project, renderParams, aacFile.getFullPathName().toStdString(), 16, "m4a", 256);
+        // F72: 192 kbps -- the Windows AAC encoder's highest rate, and the table's (ExportFormats.h).
+        OfflineRenderResult res = OfflineRenderService::renderToFile(project, renderParams, aacFile.getFullPathName().toStdString(), 16, "m4a", 192);
         
 #if JUCE_WINDOWS
         REQUIRE(res.success);

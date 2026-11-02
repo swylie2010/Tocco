@@ -1,0 +1,60 @@
+{
+    "name": "Harp in a Hall",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Plucked Strings",
+    "family": "plucked_strings",
+    "tags": [
+        "harp",
+        "orchestral",
+        "hall",
+        "ambient"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/harp/ConcertHarp-small-20200702.sfz",
+    "inserts": [
+        {
+            "type": "Reverb",
+            "parameters": {
+                "room_size": 0.85,
+                "damping": 0.4,
+                "wet_level": 0.35,
+                "dry_level": 0.65
+            }
+        }
+    ],
+    "insertion_trim_db": -3.5,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "hall",
+            "label": "Hall",
+            "purpose": "How big the hall is, and how far back you sit",
+            "kind": "pad",
+            "x_label": "Size",
+            "y_label": "Distance",
+            "smoothing_ms": 60,
+            "targets": [
+                {
+                    "min": 0.7,
+                    "max": 1.0,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "room_size"
+                },
+                {
+                    "min": 0.1,
+                    "max": 0.6,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "wet_level",
+                    "axis": "y"
+                }
+            ],
+            "default": [
+                0.5,
+                0.5
+            ]
+        }
+    ]
+}

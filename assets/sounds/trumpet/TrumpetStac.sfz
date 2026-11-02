@@ -5,6 +5,7 @@
 //   https://github.com/sgossner/VSCO-2-CE -- licence CC0 1.0 (Versilian Studios / Sam Gossner)
 // Changes: samples converted WAV -> FLAC losslessly; default_path folded into each
 //   sample= path so the instrument names only files inside assets/sounds/trumpet/.
+// Changes (F64 corpus check): soft layers' volume= rebalanced for Tocco's velocity curve by tools/f64_content/balance_velocity_layers.py
 
 <control>
 
@@ -54,7 +55,7 @@ hikey=71
 pitch_keycenter=70
 lovel=0
 hivel=41
-volume=23
+volume=13.1
 
 
 <region>
@@ -64,7 +65,7 @@ hikey=58
 pitch_keycenter=57
 lovel=0
 hivel=41
-volume=23
+volume=17.7
 
 
 <region>
@@ -74,7 +75,7 @@ hikey=82
 pitch_keycenter=81
 lovel=0
 hivel=41
-volume=23
+volume=4.1
 
 
 <region>
@@ -84,7 +85,7 @@ hikey=61
 pitch_keycenter=60
 lovel=0
 hivel=41
-volume=23
+volume=16.5
 
 
 <region>
@@ -94,7 +95,7 @@ hikey=84
 pitch_keycenter=84
 lovel=0
 hivel=41
-volume=23
+volume=3.4
 
 
 <region>
@@ -104,7 +105,7 @@ hikey=63
 pitch_keycenter=63
 lovel=0
 hivel=41
-volume=23
+volume=18.1
 
 
 <region>
@@ -114,7 +115,7 @@ hikey=75
 pitch_keycenter=74
 lovel=0
 hivel=41
-volume=23
+volume=11.2
 
 
 <region>
@@ -124,7 +125,7 @@ hikey=54
 pitch_keycenter=53
 lovel=0
 hivel=41
-volume=23
+volume=11.1
 
 
 <region>
@@ -134,7 +135,7 @@ hikey=65
 pitch_keycenter=65
 lovel=0
 hivel=41
-volume=23
+volume=7.4
 
 
 <region>
@@ -144,7 +145,7 @@ hikey=78
 pitch_keycenter=77
 lovel=0
 hivel=41
-volume=23
+volume=14.1
 
 
 <region>
@@ -154,7 +155,7 @@ hikey=68
 pitch_keycenter=67
 lovel=0
 hivel=41
-volume=23
+volume=15
 
 
 <region>
@@ -164,7 +165,7 @@ hikey=71
 pitch_keycenter=70
 lovel=42
 hivel=83
-volume=14
+volume=8.5
 
 
 <region>
@@ -174,7 +175,7 @@ hikey=58
 pitch_keycenter=57
 lovel=42
 hivel=83
-volume=14
+volume=8
 
 
 <region>
@@ -184,7 +185,7 @@ hikey=82
 pitch_keycenter=81
 lovel=42
 hivel=83
-volume=14
+volume=5.3
 
 
 <region>
@@ -194,7 +195,7 @@ hikey=61
 pitch_keycenter=60
 lovel=42
 hivel=83
-volume=14
+volume=8.8
 
 
 <region>
@@ -204,7 +205,7 @@ hikey=84
 pitch_keycenter=84
 lovel=42
 hivel=83
-volume=14
+volume=7.6
 
 
 <region>
@@ -214,7 +215,7 @@ hikey=63
 pitch_keycenter=63
 lovel=42
 hivel=83
-volume=14
+volume=9.6
 
 
 <region>
@@ -224,7 +225,7 @@ hikey=75
 pitch_keycenter=74
 lovel=42
 hivel=83
-volume=14
+volume=7.2
 
 
 <region>
@@ -234,7 +235,7 @@ hikey=54
 pitch_keycenter=53
 lovel=42
 hivel=83
-volume=14
+volume=8.5
 
 
 <region>
@@ -244,7 +245,7 @@ hikey=65
 pitch_keycenter=65
 lovel=42
 hivel=83
-volume=14
+volume=3.3
 
 
 <region>
@@ -254,7 +255,7 @@ hikey=78
 pitch_keycenter=77
 lovel=42
 hivel=83
-volume=14
+volume=9.4
 
 
 <region>
@@ -264,7 +265,7 @@ hikey=68
 pitch_keycenter=67
 lovel=42
 hivel=83
-volume=14
+volume=11
 
 
 <region>
@@ -399,7 +400,7 @@ hikey=71
 pitch_keycenter=70
 lovel=0
 hivel=41
-volume=23
+volume=17.1
 
 
 <region>
@@ -409,7 +410,7 @@ hikey=58
 pitch_keycenter=57
 lovel=0
 hivel=41
-volume=23
+volume=11.7
 
 
 <region>
@@ -419,7 +420,7 @@ hikey=82
 pitch_keycenter=81
 lovel=0
 hivel=41
-volume=23
+volume=4.3
 
 
 <region>
@@ -439,7 +440,7 @@ hikey=84
 pitch_keycenter=84
 lovel=0
 hivel=41
-volume=23
+volume=5.8
 
 
 <region>
@@ -449,7 +450,7 @@ hikey=63
 pitch_keycenter=63
 lovel=0
 hivel=41
-volume=23
+volume=12.9
 
 
 <region>
@@ -459,7 +460,7 @@ hikey=75
 pitch_keycenter=74
 lovel=0
 hivel=41
-volume=23
+volume=11.3
 
 
 <region>
@@ -469,7 +470,7 @@ hikey=54
 pitch_keycenter=53
 lovel=0
 hivel=41
-volume=23
+volume=9.7
 
 
 <region>
@@ -479,7 +480,7 @@ hikey=65
 pitch_keycenter=65
 lovel=0
 hivel=41
-volume=23
+volume=6
 
 
 <region>
@@ -489,7 +490,7 @@ hikey=78
 pitch_keycenter=77
 lovel=0
 hivel=41
-volume=23
+volume=13.7
 
 
 <region>
@@ -499,7 +500,7 @@ hikey=68
 pitch_keycenter=67
 lovel=0
 hivel=41
-volume=23
+volume=14
 
 
 <region>
@@ -509,7 +510,7 @@ hikey=71
 pitch_keycenter=70
 lovel=42
 hivel=83
-volume=14
+volume=8.7
 
 
 <region>
@@ -519,7 +520,7 @@ hikey=58
 pitch_keycenter=57
 lovel=42
 hivel=83
-volume=14
+volume=6.8
 
 
 <region>
@@ -529,7 +530,7 @@ hikey=82
 pitch_keycenter=81
 lovel=42
 hivel=83
-volume=14
+volume=6.6
 
 
 <region>
@@ -549,7 +550,7 @@ hikey=84
 pitch_keycenter=84
 lovel=42
 hivel=83
-volume=14
+volume=5
 
 
 <region>
@@ -559,7 +560,7 @@ hikey=63
 pitch_keycenter=63
 lovel=42
 hivel=83
-volume=14
+volume=8.1
 
 
 <region>
@@ -569,7 +570,7 @@ hikey=75
 pitch_keycenter=74
 lovel=42
 hivel=83
-volume=14
+volume=8.1
 
 
 <region>
@@ -579,7 +580,7 @@ hikey=54
 pitch_keycenter=53
 lovel=42
 hivel=83
-volume=14
+volume=5.2
 
 
 <region>
@@ -589,7 +590,7 @@ hikey=65
 pitch_keycenter=65
 lovel=42
 hivel=83
-volume=14
+volume=5.8
 
 
 <region>
@@ -599,7 +600,7 @@ hikey=78
 pitch_keycenter=77
 lovel=42
 hivel=83
-volume=14
+volume=9.1
 
 
 <region>
@@ -609,7 +610,7 @@ hikey=68
 pitch_keycenter=67
 lovel=42
 hivel=83
-volume=14
+volume=10.9
 
 
 <region>

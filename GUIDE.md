@@ -2,6 +2,12 @@
 
 This document establishes the protocols, prompt packs, and worked workflows for any AI agent connecting to **Tocco** as a live co-producer, diagnostic assistant, or editor.
 
+## First-hour support
+
+`dispatch_command` with `command_name: "search_help"` and `arguments: {"query": "save writable"}` returns the same offline help as F1. Empty query lists all topics. `list_project_templates` lists installed templates; `new_from_template` opens an unsaved copy. Exports return jobs: poll `get_job` to completion and preserve failures.
+
+During an uncoached trial, give the tester the purpose card and installed help, then observe. Do not supply every next click or infer human success from agent commands. Record stalls, recovery and active time. Fresh app data is not a new Windows account; painted scaling is not native DPI evidence.
+
 ---
 
 ## 0. Fundamental Operating Rule: Live Pair-Programming Default
@@ -28,7 +34,8 @@ This document establishes the protocols, prompt packs, and worked workflows for 
 >
 > - **Before you plan anything, open `RUNWAY.md` at the repo root.** It lists the specced milestones
 >   in order and ends in a STOP line. Your milestone is the next unstarted entry — one milestone per
->   session, no more.
+>   session, no more. *(A public copy or fork has no `RUNWAY.md`: the maintainer's records are
+>   private. There, start at `developer/README.md`, and keep your fork's own plan.)*
 > - **Read the spec named in that row, in full, plus every document its "Reads with" line names.**
 >   A plan produced without that reading is rejected.
 > - **You never write a spec, a roadmap, or a milestone definition.** Those come from planning
@@ -220,4 +227,14 @@ When operating as a live co-writer in Tocco, follow these foundational principle
    Utilize take stacks (`takes` + `activeTakeId`) to offer 2 or 3 distinct variations (e.g. alternate rhythms, microtonal pitch variations, or re-voiced chords) within the same region rather than overwriting human ideas.
 3. **Preserve Human Source Material:**
    Treat human-placed notes, melodies, and rhythms as original source material to develop, harmonize, or complement — never replace human ideas unprompted.
+
+---
+
+## 7. Remote & Companion Handoff Tools (F79)
+
+Agents share the same `RemoteService` and undoable commands as **View → Remote & Companion...**:
+- `remote_status`, `remote_set_enabled`, `remote_create_invitation`, `remote_confirm_pairing`, `remote_revoke_session`
+- `remote_preview_scratch_capture`, `remote_audition_scratch_capture`, `remote_import_scratch_capture` (`ImportScratchCaptureCommand`)
+- `remote_reconcile_archive_handoff` (`ReconcileArchiveHandoffCommand`)
+
 

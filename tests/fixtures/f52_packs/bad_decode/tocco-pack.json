@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "kind": "loops",
+  "id": "f52-proof-pack",
+  "title": "F52 validator fixture",
+  "files": [
+    {
+      "path": "loops/pulse.wav",
+      "sha256": "959a8fb2a9475d01157ff6bfc678ed5e6669984efece331018eafc0817f7898f"
+    },
+    {
+      "path": "loops/loops_index.json",
+      "sha256": "b371247fe3534f622e68f5b201045b7a440b4069e1a028651840b5b9cd575070"
+    },
+    {
+      "path": "PROVENANCE.json",
+      "sha256": "f79986ce4f7890b1b24563ee7dd5df6a0b283a8d4798ebe311fa2334e5de4fed"
+    }
+  ]
+}

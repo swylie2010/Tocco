@@ -90,6 +90,13 @@ public:
         // F57 s1 (2026-10-05): the click, the count-in and the recording setup +
         // tuner, each reachable from the menu and the keyboard. Appended to preserve IDs.
         kPlaybackMetronome, kPlaybackCountIn, kPlaybackRecordSetup,
+
+        // F70 (2026-10-21): a track for a plugged-in guitar or bass, rig on. Appended to preserve IDs.
+        kTrackAddGuitarBass,
+        kFileOpenWithoutPlugins,
+        // F72 (2026-10-23): the musician's own notes about the song. Appended to preserve IDs.
+        kFileSongNotes,
+        kFileImportMovie, kViewMovie, kFileExportMovie, kLearnPractice, kViewRemote,
     };
 
     /** One callback per menu action, filled in by MainComponent. The state
@@ -100,9 +107,11 @@ public:
         std::function<void()> newProject;
         std::function<void()> newFromTemplate;
         std::function<void()> openProject;
+        std::function<void()> openWithoutPlugins;
         std::function<void()> saveProject;
         std::function<void()> saveProjectAs;
         std::function<void()> importFile;
+        std::function<void()> importMovie, showMovie, exportMovie, showLessons, showRemote;
         std::function<void()> analyzeSong;
         std::function<void()> adoptAnalysis;
         std::function<void()> separateStems;
@@ -121,6 +130,7 @@ public:
         std::function<void()> exportStems;
         std::function<void()> finishSong;
         std::function<void()> archiveProject;
+        std::function<void()> songNotes; // F72
         std::function<void()> proposeArrangement;
         std::function<void()> generateVariation;
         std::function<void()> keepVariation;
@@ -157,6 +167,7 @@ public:
         std::function<void()> addAudioTrack;
         std::function<void()> addDrummerTrack;
         std::function<void()> addBusTrack;
+        std::function<void()> addGuitarBassTrack;   // F70
 
         // --- Playback ---
         std::function<void()> play;

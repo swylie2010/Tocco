@@ -27,6 +27,7 @@
 
 #include <array>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 namespace {
@@ -73,7 +74,10 @@ const char* kFixtures = "tests/fixtures/ledger";
 
 std::string fixture(const char* name, const char* expectRows)
 {
-    return std::string(kCheck) + " --ledger " + kFixtures + "/" + name + " --expect-rows " + expectRows;
+    // F76: fixture rows are read against a fixture runway (tests/fixtures/ledger/RUNWAY.md, copying
+    // the real status wording), so these cases also run in a public copy that has no RUNWAY.md.
+    return std::string(kCheck) + " --ledger " + kFixtures + "/" + name + " --expect-rows " + expectRows
+         + " --runway " + kFixtures + "/RUNWAY.md";
 }
 
 } // namespace
@@ -158,6 +162,9 @@ TEST_CASE("R26 s1: the real ledger holds thirty-eight rows, every one built or s
 {
     // The deliverable itself, through the same door preflight uses. Thirty-eight
     // is the review's number; the check does not count the ledger to learn it.
+    // F76: the real ledger and RUNWAY.md are the maintainer's private records; a public copy has neither.
+    if (!std::filesystem::exists("RUNWAY.md"))
+        SKIP("public copy: the real round-28 ledger and RUNWAY.md are maintainer records, not published");
     const GateResult result = runGate(kCheck);
 
     INFO(result.output);

@@ -1,0 +1,9 @@
+{
+  "name": "Tocco Companion Remote",
+  "short_name": "Tocco Remote",
+  "description": "Paired phone and tablet companion for Tocco transport, mix, playable pads/keyboard, and scratch idea capture.",
+  "start_url": "/index.html",
+  "display": "standalone",
+  "background_color": "#0e1118",
+  "theme_color": "#1a2233"
+}

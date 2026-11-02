@@ -1,0 +1,8 @@
+{
+  "name": "Micro Detune Thickener",
+  "effect_type": "PitchShift",
+  "parameters": {
+    "semitones": 0.0,
+    "cents": 14.0
+  }
+}

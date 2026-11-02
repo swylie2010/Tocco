@@ -1,0 +1,16 @@
+{
+  "loops": {
+    "Fixture_Loop_120BPM_C.wav": {
+      "license": "CC0 1.0 Universal",
+      "source": "F76 fixture"
+    }
+  },
+  "sounds": {
+    "kit/samples/Low C.flac": {
+      "bytes": 88,
+      "sha256": "fc19b7c47be3a7ac3652d8777c2cfde5acee19d06b3eb74123af889d017608fa",
+      "license": "CC0-1.0",
+      "source": "F76 fixture"
+    }
+  }
+}

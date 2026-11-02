@@ -1,0 +1,7 @@
+{
+  "name": "Wide Chorus Spread",
+  "effect_type": "StereoWidth",
+  "parameters": {
+    "width": 145.0
+  }
+}

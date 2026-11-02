@@ -25,8 +25,37 @@ struct InstrumentAuditionResult {
 InstrumentAuditionResult renderInstrumentAudition(const std::string& preset, int sampleRate,
     bool bypass, const std::function<bool()>& cancelled = {});
 
-/** Small catalog query; stable preset IDs and availability, no song mutation. */
-juce::var instrumentAuditionCatalog(int offset, int limit);
+/** The menu's tick, effects half: true when the track's patch-owned effects came with
+ *  `presetName`, or when the track has none and the preset brings none. The menu also
+ *  compares the sound itself; this only stops variants that share one recording
+ *  (Grand Piano / Bright Grand / Felt Piano) from all claiming to be current. */
+bool patchEffectsMatch(const std::string& presetName, bool presetBringsEffects, const Track& track);
+
+/** Why a preview cannot play this track's instrument, or "" when it can. */
+std::string auditionRefusal(const Track& track);
+
+/** Every row of a paged catalogue, asking page after page until "total" is reached.
+ *  `pager(offset, limit)` returns {total, items}; instrumentAuditionCatalog is one. */
+juce::Array<juce::var> collectAllCatalogRows(const std::function<juce::var(int, int)>& pager);
+
+/** Small catalog query; stable preset IDs and availability, no song mutation.
+ *  F64: query/family narrow it first (searchInstrumentRows), then it is paged. */
+juce::var instrumentAuditionCatalog(int offset, int limit, const juce::String& query = {},
+                                    const juce::String& family = {});
+
+/** F64 stage 2: the rows a person or agent asked for, in their original order.
+ *  query: any words; EVERY word must appear (any case) in the row's name, menu group,
+ *  family (in plain words) or one of its tags. family: a family id ("piano",
+ *  "bowed_strings"...), "other" for rows with no family, or "" for all. One function
+ *  for the Find Instrument window and the agent, so the two always agree. */
+juce::Array<juce::var> searchInstrumentRows(const juce::Array<juce::var>& rows, const juce::String& query,
+                                            const juce::String& family);
+
+/** The twelve shelf families, in the order the Find window lists them. */
+const juce::StringArray& shelfFamilies();
+
+/** Plain words for a family id: "bowed_strings" -> "Bowed strings"; "" -> "Other sounds". */
+juce::String familyLabel(const juce::String& family);
 
 /** An explicit preview job. The delivery receives owned audio, never a Track*. */
 class AuditionInstrumentCommand : public DescriptiveCommand {

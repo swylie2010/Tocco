@@ -64,6 +64,13 @@ public:
     virtual bool shouldClearUndoHistory() const { return false; }
 
     /**
+     * F73: about how much memory this entry keeps while it sits in the Undo history
+     * (an estimate that errs low; 0 = too small to count). UndoStack keeps the whole
+     * history under a byte budget with it.
+     */
+    virtual size_t approxMemoryBytes() const { return 0; }
+
+    /**
      * Returns true if this command affects MIDI notes (requiring MIDI engine sync).
      */
     virtual bool affectsMidiNotes() const { return true; }

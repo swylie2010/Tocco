@@ -1,0 +1,155 @@
+{
+  "schema_version": 1,
+  "id": "guitar-07",
+  "version": 1,
+  "task_id": "main",
+  "title": "Move from E minor to A minor",
+  "instrument": "guitar",
+  "order": 7,
+  "explanation": "Alternate E minor and A minor, one chord every four beats. For A minor, do not play string 6; fret strings 4 and 3 at 2 and string 2 at 1.",
+  "practice_hint": "Change slowly and release pressure between shapes. Chord accuracy is not assessed.",
+  "assessment": "not_assessed",
+  "assessment_note": "not assessed: polyphonic chord exercise; use the diagram and reference playback.",
+  "tempo_bpm": 60,
+  "practice_start_beat": 0,
+  "practice_end_beat": 16,
+  "license": "CC0-1.0",
+  "author": "Tocco",
+  "media": [],
+  "chord_reference": "Em: 0 2 2 0 0 0; Am: x 0 2 2 1 0 (thick to thin)",
+  "events": [
+    {
+      "beat": 0,
+      "duration_beats": 2,
+      "note": 40,
+      "velocity": 0.63
+    },
+    {
+      "beat": 0,
+      "duration_beats": 2,
+      "note": 47,
+      "velocity": 0.63
+    },
+    {
+      "beat": 0,
+      "duration_beats": 2,
+      "note": 52,
+      "velocity": 0.63
+    },
+    {
+      "beat": 0,
+      "duration_beats": 2,
+      "note": 55,
+      "velocity": 0.63
+    },
+    {
+      "beat": 0,
+      "duration_beats": 2,
+      "note": 59,
+      "velocity": 0.63
+    },
+    {
+      "beat": 0,
+      "duration_beats": 2,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 4,
+      "duration_beats": 2,
+      "note": 45,
+      "velocity": 0.63
+    },
+    {
+      "beat": 4,
+      "duration_beats": 2,
+      "note": 52,
+      "velocity": 0.63
+    },
+    {
+      "beat": 4,
+      "duration_beats": 2,
+      "note": 57,
+      "velocity": 0.63
+    },
+    {
+      "beat": 4,
+      "duration_beats": 2,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 4,
+      "duration_beats": 2,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 8,
+      "duration_beats": 2,
+      "note": 40,
+      "velocity": 0.63
+    },
+    {
+      "beat": 8,
+      "duration_beats": 2,
+      "note": 47,
+      "velocity": 0.63
+    },
+    {
+      "beat": 8,
+      "duration_beats": 2,
+      "note": 52,
+      "velocity": 0.63
+    },
+    {
+      "beat": 8,
+      "duration_beats": 2,
+      "note": 55,
+      "velocity": 0.63
+    },
+    {
+      "beat": 8,
+      "duration_beats": 2,
+      "note": 59,
+      "velocity": 0.63
+    },
+    {
+      "beat": 8,
+      "duration_beats": 2,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 12,
+      "duration_beats": 2,
+      "note": 45,
+      "velocity": 0.63
+    },
+    {
+      "beat": 12,
+      "duration_beats": 2,
+      "note": 52,
+      "velocity": 0.63
+    },
+    {
+      "beat": 12,
+      "duration_beats": 2,
+      "note": 57,
+      "velocity": 0.63
+    },
+    {
+      "beat": 12,
+      "duration_beats": 2,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 12,
+      "duration_beats": 2,
+      "note": 64,
+      "velocity": 0.63
+    }
+  ]
+}
+

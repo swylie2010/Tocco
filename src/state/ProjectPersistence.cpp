@@ -7,6 +7,7 @@
 #include <common/SfzDependencies.h>
 #include <juce_cryptography/juce_cryptography.h>
 #include <algorithm>
+#include <filesystem>
 #include <set>
 
 namespace MusiqueBox {
@@ -35,7 +36,24 @@ bool writeTextFile(const juce::File& file, const std::string& text, std::string&
         return false;
     }
     stream->flush();
+    // The stream buffers 16 KiB, so a small file's write "succeeds" into memory; the disk's
+    // answer arrives only with the flush. Without this check a failed write was installed.
+    if (stream->getStatus().failed()) {
+        error = "Failed to write staged file '" + file.getFullPathName().toStdString() + "': "
+            + stream->getStatus().getErrorMessage().toStdString();
+        return false;
+    }
     return true;
+}
+
+/** Puts `from` at `to` in one step, replacing whatever is there, so `to` is never absent
+ *  (std::filesystem::rename replaces an existing file; on Windows it is MoveFileEx). */
+bool replaceFileInOneStep(const juce::File& from, const juce::File& to)
+{
+    std::error_code ec;
+    std::filesystem::rename(std::filesystem::path(from.getFullPathName().toWideCharPointer()),
+                            std::filesystem::path(to.getFullPathName().toWideCharPointer()), ec);
+    return !ec;
 }
 
 std::string portableRefFor(const std::string& storedRef, const juce::File& source)
@@ -127,20 +145,23 @@ bool installOne(const StagedCopy& copy, const juce::File& rollbackRoot,
     record.target = copy.target;
     record.hadOriginal = copy.target.existsAsFile();
     if (record.hadOriginal) {
+        // A COPY, not a move: the existing file stays at its path until the new one replaces
+        // it in one step. Moving it aside first left the song briefly absent on every save.
         record.rollbackCopy = rollbackRoot.getNonexistentChildFile("original", ".bak", false);
         record.rollbackCopy.getParentDirectory().createDirectory();
-        if (!copy.target.moveFileTo(record.rollbackCopy)) {
+        if (!copy.target.copyFileTo(record.rollbackCopy) || !record.rollbackCopy.hasIdenticalContentTo(copy.target)) {
             error = "Cannot preserve existing destination file '" + copy.target.getFullPathName().toStdString() + "'.";
             return false;
         }
     }
-    bool moved = copy.staged.moveFileTo(copy.target);
-    if (!moved) {
+    bool moved = replaceFileInOneStep(copy.staged, copy.target);
+    if (!moved && !record.hadOriginal) {
+        // Nothing to replace, so a copy (for example across drives) cannot cost an original.
         moved = copy.staged.copyFileTo(copy.target);
         if (moved) copy.staged.deleteFile();
     }
     if (!moved) {
-        if (record.hadOriginal) record.rollbackCopy.moveFileTo(record.target);
+        // The original was never moved, so there is nothing to put back.
         error = "Failed to install staged file '" + copy.target.getFullPathName().toStdString() + "'.";
         return false;
     }
@@ -148,15 +169,62 @@ bool installOne(const StagedCopy& copy, const juce::File& rollbackRoot,
     return true;
 }
 
-void rollbackInstalled(std::vector<InstalledFile>& installed)
+/**
+ * F72: the extra sentence for a path past Windows' old 260-character limit. Tocco declares itself
+ * long-path aware, but Windows honours that only when long paths are turned on for the computer;
+ * where they are off, this says why the folder could not be made and what to do. "" otherwise.
+ */
+std::string longPathHint(const juce::File& file)
 {
+    if (file.getFullPathName().length() < 260) return {};
+    return " The path is " + std::to_string(file.getFullPathName().length())
+        + " characters long; Windows allows that only when 'long paths' are turned on for this computer."
+          " Choose a shorter folder, or ask whoever looks after this computer to turn long paths on.";
+}
+
+/** F72 stage 1: who is told each named step of a save. Empty in the shipped app. */
+SaveStepObserver& saveStepObserver()
+{
+    static SaveStepObserver observer = nullptr;
+    return observer;
+}
+
+void reachedSaveStep(const char* step)
+{
+    if (auto observer = saveStepObserver()) observer(step);
+}
+
+/** The crash-test name of an install, by its position: media first, then the four fixed files. */
+const char* installStepName(size_t index, size_t mediaCount)
+{
+    static const char* fixed[] = {"jobs", "undo", "marker", "project"};
+    return index < mediaCount ? "media" : fixed[std::min<size_t>(index - mediaCount, 3)];
+}
+
+/**
+ * Puts every installed file back as it was. False when an original could not be put back:
+ * its only copy is then in the staging folder, which the caller must keep. (A new file that
+ * cannot be removed is left behind untidily; that loses nothing.)
+ */
+bool rollbackInstalled(std::vector<InstalledFile>& installed)
+{
+    bool originalsRestored = true;
     for (auto it = installed.rbegin(); it != installed.rend(); ++it) {
-        if (it->target.existsAsFile()) it->target.deleteFile();
-        if (it->hadOriginal && it->rollbackCopy.existsAsFile()) it->rollbackCopy.moveFileTo(it->target);
+        if (it->hadOriginal) {
+            if (!replaceFileInOneStep(it->rollbackCopy, it->target)) originalsRestored = false;
+        } else if (it->target.existsAsFile()) {
+            it->target.deleteFile();
+        }
     }
+    return originalsRestored;
 }
 
 } // namespace
+
+void setSaveStepObserverForTests(SaveStepObserver observer)
+{
+    saveStepObserver() = observer;
+}
 
 std::string projectContentHash(const ProjectState& project)
 {
@@ -213,7 +281,8 @@ SaveProjectResult saveProjectTransaction(const ProjectState& sourceProject,
     }
     const auto destinationRoot = destination.getParentDirectory();
     if (!destinationRoot.isDirectory() && !destinationRoot.createDirectory()) {
-        result.error = "Cannot create project folder '" + destinationRoot.getFullPathName().toStdString() + "'.";
+        result.error = "Cannot create project folder '" + destinationRoot.getFullPathName().toStdString() + "'."
+            + longPathHint(destination);
         return result;
     }
 
@@ -416,11 +485,18 @@ SaveProjectResult saveProjectTransaction(const ProjectState& sourceProject,
 
     std::vector<InstalledFile> installed;
     const auto rollbackRoot = stagingRoot.getChildFile("rollback");
-    for (const auto& install : installs) {
-        if (!installOne(install, rollbackRoot, installed, assetError)) {
-            rollbackInstalled(installed);
-            return fail(assetError);
+    reachedSaveStep("staged");
+    for (size_t i = 0; i < installs.size(); ++i) {
+        if (!installOne(installs[i], rollbackRoot, installed, assetError)) {
+            if (rollbackInstalled(installed)) return fail(assetError);
+            // Not fail(): it deletes the staging folder, which now holds the only copies.
+            result.error = assetError + " Some files could not be put back as they were before this save;"
+                " their previous versions are kept in '" + rollbackRoot.getFullPathName().toStdString() + "'.";
+            return result;
         }
+        // Only the LAST media file names the "media" step, so the cut lands after all of them.
+        if (i + 1 >= mediaCopies.size())
+            reachedSaveStep(installStepName(i, mediaCopies.size()));
     }
 
     stagingRoot.deleteRecursively();
@@ -428,6 +504,39 @@ SaveProjectResult saveProjectTransaction(const ProjectState& sourceProject,
     result.success = true;
     result.error.clear();
     return result;
+}
+
+std::string unfinishedSaveSentence(const juce::File& projectFile)
+{
+    juce::Array<juce::File> leftovers;
+    projectFile.getParentDirectory().findChildFiles(leftovers, juce::File::findDirectories,
+                                                    false, "." + projectFile.getFileName() + ".save-*");
+    if (leftovers.isEmpty()) return {};
+    std::sort(leftovers.begin(), leftovers.end(), [](const juce::File& a, const juce::File& b) {
+        return a.getCreationTime() > b.getCreationTime();
+    });
+    const auto& newest = leftovers.getReference(0);
+    // The song file is installed last; once it has left the staging folder, that save finished.
+    if (!newest.getChildFile("project.new").existsAsFile())
+        return "A save of this song finished but was cut off while tidying up; nothing was lost. Its leftover working folder is '"
+            + newest.getFullPathName().toStdString() + "'.";
+    return "A save of this song was cut off part-way (started " + newest.getCreationTime().toString(true, true).toStdString()
+        + ") and was not used: the song opened as it was last completely saved. What that save had written is kept in '"
+        + newest.getFullPathName().toStdString() + "'"
+        + (leftovers.size() > 1 ? " (" + std::to_string(leftovers.size()) + " such folders in all)." : ".");
+}
+
+std::string saveHistoryOnQuit(const ProjectState& song, const UndoStack& history, const JobQueue& jobs)
+{
+    if (!song.projectFilePath.empty()) {
+        // The last save already wrote these, bound to the file; edits since were not saved, so
+        // their history must not replace the history that matches the file.
+        return "Quit: kept the Undo and job history saved with " + song.projectFilePath;
+    }
+    const bool jobsOk = jobs.saveToFile(getProjectJobQueueFile(song).getFullPathName().toStdString());
+    const bool undoOk = history.saveToFile(getProjectUndoHistoryFile(song).getFullPathName().toStdString(), song);
+    return std::string("Quit: unsaved song's history written to app data")
+        + (jobsOk && undoOk ? "" : " (one file could not be written)");
 }
 
 } // namespace MusiqueBox

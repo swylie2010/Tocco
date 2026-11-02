@@ -1,0 +1,17 @@
+{
+  "name": "Clean Chime",
+  "effect_type": "AmpSim",
+  "parameters": {
+    "amp_model": 1.0,
+    "input_gain": 0.0,
+    "gain": 3.0,
+    "bass": 2.0,
+    "mid": -1.0,
+    "treble": 3.5,
+    "presence": 2.5,
+    "master": 1.0,
+    "cab_model": 1.0,
+    "mic_position": 0.0,
+    "cab_sim": 1.0
+  }
+}

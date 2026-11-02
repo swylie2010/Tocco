@@ -1,0 +1,73 @@
+{
+  "schema": "tocco.rig/1",
+  "name": "Singing Lead",
+  "family": "guitar",
+  "path": "guitar_high_gain",
+  "description": "Saturated lead that sustains, with echo and space. The chorus stage is there, switched off.",
+  "stages": [
+    {
+      "stage": "gate",
+      "type": "Gate",
+      "parameters": {
+        "threshold": -55.0,
+        "attack": 0.5,
+        "hold": 20.0,
+        "release": 120.0,
+        "range": -60.0
+      },
+      "enabled": true
+    },
+    {
+      "stage": "amp",
+      "type": "AmpSim",
+      "parameters": {
+        "amp_model": 3.0,
+        "input_gain": 0.0,
+        "gain": 7.5,
+        "bass": 0.0,
+        "mid": 3.0,
+        "treble": 1.0,
+        "presence": 1.0,
+        "master": 1.141,
+        "cab_model": 3.0,
+        "mic_position": 0.3,
+        "cab_sim": 1.0
+      },
+      "enabled": true
+    },
+    {
+      "stage": "mod",
+      "type": "Chorus",
+      "parameters": {
+        "rate": 1.2,
+        "depth": 3.0,
+        "mix": 0.3
+      },
+      "enabled": false
+    },
+    {
+      "stage": "delay",
+      "type": "Delay",
+      "parameters": {
+        "delay_ms": 375.0,
+        "feedback": 0.35,
+        "mix": 0.25,
+        "sync": 1.0,
+        "sync_beats": 0.75
+      },
+      "enabled": true
+    },
+    {
+      "stage": "reverb",
+      "type": "Reverb",
+      "parameters": {
+        "room_size": 0.7,
+        "damping": 0.5,
+        "wet_level": 0.12,
+        "dry_level": 0.5,
+        "width": 1.0
+      },
+      "enabled": true
+    }
+  ]
+}

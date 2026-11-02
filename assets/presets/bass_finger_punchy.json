@@ -1,0 +1,80 @@
+{
+    "name": "Punchy Finger Bass",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Bass",
+    "family": "bass",
+    "tags": [
+        "bass",
+        "electric",
+        "compressed",
+        "pop"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/electric_bass/FingerBassYR 20190930.sfz",
+    "inserts": [
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 150.0,
+                "peak_q": 0.7,
+                "peak_gain": 3.0
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 4500.0,
+                "peak_q": 0.5,
+                "peak_gain": -4.0
+            }
+        },
+        {
+            "type": "Compressor",
+            "parameters": {
+                "threshold": -20,
+                "ratio": 4.5,
+                "attack": 10.0,
+                "release": 120.0
+            }
+        }
+    ],
+    "insertion_trim_db": 12.0,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "snap",
+            "label": "Snap",
+            "purpose": "Round and soft, or snappy finger attack",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": -10,
+                    "max": 2,
+                    "curve": "linear",
+                    "insert": 2,
+                    "param": "peak_gain"
+                }
+            ],
+            "default": 0.5
+        },
+        {
+            "id": "squash",
+            "label": "Squash",
+            "purpose": "Natural, or squashed even and punchy",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 2.5,
+                    "max": 8,
+                    "curve": "linear",
+                    "insert": 3,
+                    "param": "ratio"
+                }
+            ],
+            "default": 0.363636
+        }
+    ]
+}

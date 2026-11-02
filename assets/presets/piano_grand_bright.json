@@ -1,0 +1,80 @@
+{
+    "name": "Bright Grand",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Acoustic Piano",
+    "family": "piano",
+    "tags": [
+        "acoustic",
+        "piano",
+        "bright",
+        "pop"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/acoustic_piano/PianoFB 20200401.sfz",
+    "inserts": [
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 150.0,
+                "peak_q": 0.7,
+                "peak_gain": -1.5
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 4500.0,
+                "peak_q": 0.5,
+                "peak_gain": 4.5
+            }
+        },
+        {
+            "type": "Compressor",
+            "parameters": {
+                "threshold": -18,
+                "ratio": 2.5,
+                "attack": 10.0,
+                "release": 120.0
+            }
+        }
+    ],
+    "insertion_trim_db": 8.5,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "brightness",
+            "label": "Brightness",
+            "purpose": "Round and warm, or bright and cutting",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 0,
+                    "max": 9,
+                    "curve": "linear",
+                    "insert": 2,
+                    "param": "peak_gain"
+                }
+            ],
+            "default": 0.5
+        },
+        {
+            "id": "punch",
+            "label": "Punch",
+            "purpose": "Even and natural, or squeezed and punchy",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 1.5,
+                    "max": 4,
+                    "curve": "linear",
+                    "insert": 3,
+                    "param": "ratio"
+                }
+            ],
+            "default": 0.4
+        }
+    ]
+}

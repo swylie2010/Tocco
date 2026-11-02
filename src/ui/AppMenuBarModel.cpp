@@ -53,6 +53,7 @@ juce::PopupMenu AppMenuBarModel::buildFileMenu() const {
     addMenuItem(m, kFileNew, "New Project", "Ctrl+N");
     addMenuItem(m, kFileNewFromTemplate, "New from Template...", "Ctrl+Shift+N");
     addMenuItem(m, kFileOpen, "Open Project...", "Ctrl+O");
+    addMenuItem(m, kFileOpenWithoutPlugins, "Open Without Plugins...", "");
     addMenuItem(m, kFileSave, "Save Project", "Ctrl+S");
     addMenuItem(m, kFileSaveAs, "Save Project As...", "Ctrl+Shift+S");
     // F49 s1. Beside Save because it IS a kind of save: this state of the song, by name.
@@ -60,6 +61,8 @@ juce::PopupMenu AppMenuBarModel::buildFileMenu() const {
     m.addItem(kFileShowVersions, "Versions...");
     m.addSeparator();
     addMenuItem(m, kFileImport, "Import Audio/MIDI File...", "Ctrl+I");
+    m.addItem(kFileImportMovie, "Import Movie...");
+    m.addItem(kViewMovie, "Movie Window...");
     addMenuItem(m, kFileAnalyzeSong, "Import Song...", "Ctrl+Shift+I");
     addMenuItem(m, kFileAdoptAnalysis, "Use This Tempo & Key", "");
     addMenuItem(m, kFileSeparateStems, "Separate Into Stems...", "Ctrl+Shift+D");
@@ -81,7 +84,9 @@ juce::PopupMenu AppMenuBarModel::buildFileMenu() const {
     // R20 s3: each of these executed a finished, correctly routed command that
     // no human could reach -- the functions had no callers at all.
     m.addItem(kFileFinishSong, "Finish Song...");
+    m.addItem(kFileExportMovie, "Finish Song: Soundtrack / Movie...");
     m.addItem(kFileArchiveProject, "Archive Project...");
+    m.addItem(kFileSongNotes, "Song Notes...");
     m.addSeparator();
     m.addItem(kFileProposeArrangement, "Propose Arrangement");
     m.addItem(kFileGenerateVariation, "Generate Variation");
@@ -119,6 +124,8 @@ juce::PopupMenu AppMenuBarModel::buildEditMenu() const {
 
 juce::PopupMenu AppMenuBarModel::buildViewMenu() const {
     juce::PopupMenu m;
+    m.addItem(kLearnPractice, "Learn / Practice...");
+    m.addItem(kViewRemote, "Remote & Companion...");
     m.addItem(kViewToggleLoops, "Loops Panel", true, queryState(mCallbacks.loopsVisible));
     m.addItem(kViewToggleMixer, "Mixer Panel", true, queryState(mCallbacks.mixerVisible));
     m.addItem(kViewToggleListen, "Perception / Listen Panel", true, queryState(mCallbacks.listenVisible));
@@ -132,6 +139,7 @@ juce::PopupMenu AppMenuBarModel::buildTrackMenu() const {
     juce::PopupMenu m;
     m.addItem(kTrackAddMidi, "Add MIDI Track");
     m.addItem(kTrackAddAudio, "Add Audio Track");
+    m.addItem(kTrackAddGuitarBass, "Add Guitar or Bass Track");   // F70
     m.addItem(kTrackAddDrummer, "Add Drummer Track");
     m.addItem(kTrackAddBus, "Add Bus Track");
     return m;
@@ -207,9 +215,15 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
         case kFileNew:               invoke(mCallbacks.newProject); break;
         case kFileNewFromTemplate:   invoke(mCallbacks.newFromTemplate); break;
         case kFileOpen:               invoke(mCallbacks.openProject); break;
+        case kFileOpenWithoutPlugins: invoke(mCallbacks.openWithoutPlugins); break;
         case kFileSave:               invoke(mCallbacks.saveProject); break;
         case kFileSaveAs:             invoke(mCallbacks.saveProjectAs); break;
         case kFileImport:             invoke(mCallbacks.importFile); break;
+        case kFileImportMovie: invoke(mCallbacks.importMovie); break;
+        case kViewMovie: invoke(mCallbacks.showMovie); break;
+        case kLearnPractice: invoke(mCallbacks.showLessons); break;
+        case kViewRemote: invoke(mCallbacks.showRemote); break;
+        case kFileExportMovie: invoke(mCallbacks.exportMovie); break;
         case kFileAnalyzeSong:        invoke(mCallbacks.analyzeSong); break;
         case kFileAdoptAnalysis:     invoke(mCallbacks.adoptAnalysis); break;
         case kFileSeparateStems:     invoke(mCallbacks.separateStems); break;
@@ -225,6 +239,7 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
         case kFileExportStems:        invoke(mCallbacks.exportStems); break;
         case kFileFinishSong:         invoke(mCallbacks.finishSong); break;
         case kFileArchiveProject:     invoke(mCallbacks.archiveProject); break;
+        case kFileSongNotes:          invoke(mCallbacks.songNotes); break;
         case kFileProposeArrangement: invoke(mCallbacks.proposeArrangement); break;
         case kFileGenerateVariation:  invoke(mCallbacks.generateVariation); break;
         case kFileCompareVariation:   invoke(mCallbacks.compareVariation); break;
@@ -249,6 +264,7 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
         case kTrackAddAudio:          invoke(mCallbacks.addAudioTrack); break;
         case kTrackAddDrummer:        invoke(mCallbacks.addDrummerTrack); break;
         case kTrackAddBus:            invoke(mCallbacks.addBusTrack); break;
+        case kTrackAddGuitarBass:     invoke(mCallbacks.addGuitarBassTrack); break;   // F70
         case kPlaybackPlay:           invoke(mCallbacks.play); break;
         case kPlaybackStop:           invoke(mCallbacks.stop); break;
         case kPlaybackRecord:         invoke(mCallbacks.record); break;
@@ -282,9 +298,15 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
 
 bool AppMenuBarModel::hasCallbackFor(int menuItemId) const {
     switch (menuItemId) {
+        case kFileImportMovie: return static_cast<bool>(mCallbacks.importMovie);
+        case kViewMovie: return static_cast<bool>(mCallbacks.showMovie);
+        case kLearnPractice: return static_cast<bool>(mCallbacks.showLessons);
+        case kViewRemote: return static_cast<bool>(mCallbacks.showRemote);
+        case kFileExportMovie: return static_cast<bool>(mCallbacks.exportMovie);
         case kFileExportStems:        return static_cast<bool>(mCallbacks.exportStems);
         case kFileFinishSong:         return static_cast<bool>(mCallbacks.finishSong);
         case kFileArchiveProject:     return static_cast<bool>(mCallbacks.archiveProject);
+        case kFileSongNotes:          return static_cast<bool>(mCallbacks.songNotes);
         case kFileProposeArrangement: return static_cast<bool>(mCallbacks.proposeArrangement);
         case kFileGenerateVariation:  return static_cast<bool>(mCallbacks.generateVariation);
         case kFileCompareVariation:   return static_cast<bool>(mCallbacks.compareVariation);

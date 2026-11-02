@@ -41,6 +41,14 @@ ProcessMemory measureProcessMemory() {
         if (!out.unavailableReason.empty()) out.unavailableReason += " ";
         out.unavailableReason += "Windows did not report free memory (error " + std::to_string(GetLastError()) + ").";
     }
+    // F73: the C runtime allocates from the process heap; HeapSummary says how much of
+    // what it has committed is in live use. Unknown (not 0) when Windows will not say.
+    HEAP_SUMMARY heap{};
+    heap.cb = sizeof(heap);
+    if (HeapSummary(GetProcessHeap(), 0, &heap)) {
+        out.heapAllocated = static_cast<uint64_t>(heap.cbAllocated);
+        out.heapCommitted = static_cast<uint64_t>(heap.cbCommitted);
+    }
 #else
     out.unavailableReason = "Memory measurement is only implemented on Windows.";
 #endif
@@ -76,6 +84,34 @@ std::string optForPerson(const std::optional<uint64_t>& v) {
     return v ? formatBytesForPerson(*v) : std::string("unknown");
 }
 
+/** F73: the callback timing for MCP. No blocks yet = the percentiles are null, never 0. */
+juce::var callbackTimingToVar(const CallbackTimingSnapshot& c) {
+    juce::DynamicObject::Ptr o = new juce::DynamicObject();
+    const auto orNull = [](int64_t v) { return v < 0 ? juce::var() : juce::var(static_cast<juce::int64>(v)); };
+    o->setProperty("blocks", static_cast<juce::int64>(c.blocks));
+    o->setProperty("lateBlocks", static_cast<juce::int64>(c.lateBlocks));
+    o->setProperty("gapBlocks", static_cast<juce::int64>(c.gapBlocks));
+    o->setProperty("periodMicros", static_cast<juce::int64>(c.periodMicros));
+    o->setProperty("durationP50Micros", orNull(c.durationP50Micros));
+    o->setProperty("durationP95Micros", orNull(c.durationP95Micros));
+    o->setProperty("durationP99Micros", orNull(c.durationP99Micros));
+    o->setProperty("durationMaxMicros", static_cast<juce::int64>(c.durationMaxMicros));
+    o->setProperty("longestIntervalMicros", static_cast<juce::int64>(c.longestIntervalMicros));
+    o->setProperty("percentileResolutionMicros", static_cast<juce::int64>(c.bucketMicros));
+    o->setProperty("means", "lateBlocks: Tocco took longer than the block lasts (its own fault); "
+                            "gapBlocks: the next block came over twice the period after the last (device, Windows or Tocco)");
+    return juce::var(o.get());
+}
+
+juce::var messageThreadToVar(const MessageThreadWatchSnapshot& m) {
+    juce::DynamicObject::Ptr o = new juce::DynamicObject();
+    o->setProperty("ticks", static_cast<juce::int64>(m.ticks));
+    o->setProperty("longestStallMs", m.ticks > 0 ? juce::var(static_cast<juce::int64>(m.longestStallMs)) : juce::var());
+    o->setProperty("stallsOver100Ms", static_cast<juce::int64>(m.stallsOver100Ms));
+    o->setProperty("stallsOver250Ms", static_cast<juce::int64>(m.stallsOver250Ms));
+    return juce::var(o.get());
+}
+
 } // namespace
 
 juce::var resourceReportToVar(const ResourceReport& r) {
@@ -87,6 +123,8 @@ juce::var resourceReportToVar(const ResourceReport& r) {
     process->setProperty("commitLimit", optBytes(r.process.commitLimit));
     process->setProperty("physicalAvailable", optBytes(r.process.physicalAvailable));
     process->setProperty("physicalTotal", optBytes(r.process.physicalTotal));
+    process->setProperty("heapAllocatedBytes", optBytes(r.process.heapAllocated));   // F73
+    process->setProperty("heapCommittedBytes", optBytes(r.process.heapCommitted));
     process->setProperty("unavailableReason", juce::String(r.process.unavailableReason));
 
     juce::DynamicObject::Ptr engine = new juce::DynamicObject();
@@ -129,6 +167,12 @@ juce::var resourceReportToVar(const ResourceReport& r) {
     root->setProperty("sampleRate", r.sampleRate);
     root->setProperty("blockSize", r.blockSize);
     root->setProperty("underruns", r.underruns < 0 ? juce::var() : juce::var(static_cast<juce::int64>(r.underruns)));
+    root->setProperty("underrunsCount", r.deviceDropoutCountMeans.empty() ? juce::var() : juce::var(juce::String(r.deviceDropoutCountMeans)));
+    engine->setProperty("preparedStrips", static_cast<int>(r.engine.preparedStrips));
+    engine->setProperty("loadedInstruments", static_cast<int>(r.engine.loadedInstruments));
+    engine->setProperty("instrumentBytes", static_cast<juce::int64>(r.engine.instrumentBytes));
+    root->setProperty("callback", callbackTimingToVar(r.callback));
+    root->setProperty("messageThread", messageThreadToVar(r.messageThread));
     root->setProperty("summary", juce::String(resourceReportForPerson(r)));
     return juce::var(root.get());
 }
@@ -181,6 +225,12 @@ std::string resourceReportForPerson(const ResourceReport& r) {
     if (r.engine.mediaRefusals > 0) s << r.engine.lastRefusal << "\n";
     if (r.underruns == 1) s << "The audio device dropped out once.\n";
     else if (r.underruns > 1) s << "The audio device dropped out " << r.underruns << " times.\n";
+    // F73: Tocco's own lateness, which the device count above does not include on Windows Audio.
+    if (r.callback.lateBlocks > 0)
+        s << "Tocco was too slow to fill the sound " << r.callback.lateBlocks << " time"
+          << (r.callback.lateBlocks == 1 ? "" : "s") << " since it started (slowest block "
+          << (r.callback.durationMaxMicros + 500) / 1000 << " ms, against " << (r.callback.periodMicros + 500) / 1000
+          << " ms of sound per block). A larger block size in Options > Audio Settings gives it more time.\n";
     if (!r.process.unavailableReason.empty()) s << r.process.unavailableReason << "\n";
     return s.str();
 }

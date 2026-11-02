@@ -278,6 +278,9 @@ std::string describeUpdate(const juce::var& args, const ProjectState& live) {
                      + soundName(pitch, cents) + " at " + beatWord(base + start);
     if (std::abs(num(args, "length_beats", n.lengthBeats) - n.lengthBeats) > 1e-9)
         text += ", length " + juce::String(num(args, "length_beats"), 3).toStdString();
+    // F75 session-B finding: a loudness-only change read as "C4 -> C4", as if nothing changed.
+    if (std::abs(num(args, "velocity", n.velocity) - n.velocity) > 1e-6)
+        text += ", velocity " + juce::String(n.velocity, 2).toStdString() + " -> " + juce::String(num(args, "velocity"), 2).toStdString();
     if (args.getDynamicObject() && args.getDynamicObject()->hasProperty("tuning_system_id"))
         text += " (step " + juce::String(num(args, "tuning_degree")).toStdString() + " of " + str(args, "tuning_system_id") + ")";
     return text;
@@ -721,9 +724,9 @@ bool enqueueVerification(CollaborationProposal& p, const ProjectState& source, J
     const auto evidence = juce::JSON::parse(juce::String(p.previewEvidenceJson));
     ProjectJobContext context; context.projectId = source.projectId; context.affectedIds = {p.id};
     p.verificationJobId = queue.enqueue("collaboration_verify", "Verify comparison " + p.id, 10,
-        [source, evidence, folder, hash](std::function<bool()> cancelled, std::function<void(float)>, std::string& why, std::string& output) {
+        [source, candidate = p.candidate, evidence, folder, hash](std::function<bool()> cancelled, std::function<void(float)>, std::string& why, std::string& output) {
             if (cancelled()) { why = "Comparison verification cancelled."; return false; }
-            if (!validateCollaborationEvidence(source, evidence, why) || !verifyPack(folder, hash, why)) return false;
+            if (!validateCollaborationEvidence(source, evidence, why, &candidate) || !verifyPack(folder, hash, why)) return false;
             if (cancelled()) { why = "Comparison verification cancelled."; return false; }
             output = "verified"; return true;
         }, nullptr, "", nullptr, context);
@@ -735,7 +738,12 @@ bool verificationReady(CollaborationProposal& p, const ProjectState& live, JobQu
     Job job;
     if (!queue.getJob(p.verificationJobId, job)) { error = "Comparison verification job is missing."; return false; }
     if (job.status == JobStatus::Queued || job.status == JobStatus::Running) return false;
-    if (job.status == JobStatus::Done) return true;
+    if (job.status == JobStatus::Done) {
+        // A delayed Keep must hash again instead of reusing an old successful check.
+        const auto age = juce::Time::currentTimeMillis() - job.finishedAtMs;
+        if (age >= 0 && age <= 1000) return true;
+        p.verificationJobId.clear(); return enqueueVerification(p, live, queue, error);
+    }
     std::string cleanupError; discardPreview(p, queue, cleanupError);
     p.previewJobId.clear(); p.verificationJobId.clear(); p.checkpointJobId.clear();
     error = job.error + (cleanupError.empty() ? "" : " Cleanup: " + cleanupError); return false;
@@ -759,6 +767,8 @@ ProposalResult CollaborationWorkspace::requestAcceptance(const std::string& id,
         return {pending, error};
     }
     if (!verificationReady(p, live, queue, error)) return {describe(p, live), error};
+    if (!freshCollaborationObservation(live, juce::JSON::parse(juce::String(p.previewEvidenceJson)), error))
+        return {describe(p, live), error};
     return accept(id, live, history);
 }
 

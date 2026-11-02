@@ -1,0 +1,15 @@
+{
+  "loops": {
+    "untraceable_arrangement.wav": {
+      "generator": "tool",
+      "generated": true,
+      "synthesised": false,
+      "content_class": "sample_based_arrangement",
+      "tool": "tools/f52_content/build_starter_pack.py",
+      "source": "Claims samples, but does not identify them.",
+      "license": "CC0 1.0 Universal",
+      "url": "https://example.org/source-bank",
+      "date_retrieved": "2026-09-20"
+    }
+  }
+}

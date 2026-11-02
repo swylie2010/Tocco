@@ -13,12 +13,14 @@ namespace MusiqueBox {
 /** Returned folders are published packs only; staging/retired content is hidden. */
 std::vector<juce::File> installedLoopPackFolders();
 bool isInstalledLoopPackFolder(const juce::File& loops);
+juce::String libraryPackId(const juce::File& loops);
 /** Compact read-only details, including missing manifest status. */
 juce::var listLibraryPacks(int offset = 0, int limit = 24);
 juce::ChangeBroadcaster& libraryPackChanges();
 /** Worker-only operations; inspect and install share the exact same validator. */
 juce::var inspectLibraryPack(const juce::File&, const std::function<bool()>& cancelled = {});
 juce::var installLibraryPack(const juce::File&, const std::function<bool()>& cancelled = {});
+juce::var updateLibraryPack(const juce::File&, const std::function<bool()>& cancelled = {});
 juce::var removeLibraryPack(const juce::String& id);
 
 /** Library changes are separate from song Undo. Removal keeps a retired copy
@@ -38,5 +40,22 @@ public:
 private:
     std::string mAction, mTarget, mJob;
     Delivery mDelivery;
+};
+
+/** Register/unregister a user folder through the same registry as the browser.
+ * Only the registry changes; source files and song Undo are untouched. */
+class LibraryFolderCommand : public DescriptiveCommand {
+public:
+    LibraryFolderCommand(std::string action, std::string path)
+        : mAction(std::move(action)), mPath(std::move(path)) {}
+    bool execute(ProjectState&) override;
+    bool undo(ProjectState&) override { mErrorMsg = "Use register/unregister folder; song Undo is unchanged."; return false; }
+    std::string getName() const override { return "Library Folder"; }
+    std::string getCreatedId() const override { return mJob; }
+    std::string getResultMessage() const override { return "Library folder " + mAction + " queued (" + mJob + ")."; }
+    bool affectsTracks() const override { return false; }
+    bool affectsMidiNotes() const override { return false; }
+private:
+    std::string mAction, mPath, mJob;
 };
 }

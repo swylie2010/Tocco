@@ -1,0 +1,2 @@
+# Fixture allowlist: the exemption accept_file_tempo.cpp needs, and nothing else.
+tests/fixtures/bpm_arithmetic/accept_file_tempo.cpp | fileSeconds * fileBpm / 60.0 | SCALAR-IS-CORRECT | A loop file has one tempo of its own, so turning its seconds into its beats needs no map; the map only decides which tempo a file that carries no stamp is assumed to have been played at.

@@ -1,5 +1,7 @@
 // Force recompile: R18 Sitting 3 sweepOrphanPassFiles
 #include <engine/AudioEngine.h>
+#include <bitset>
+#include <thread>
 #include <engine/AudioStretcher.h>
 #include <engine/SongPitchRender.h>
 #include <engine/RegionStretchPlan.h>
@@ -10,9 +12,12 @@
 #include <engine/AudioMeasurements.h>
 #include <engine/MockPluginSupport.h>
 #include <engine/ClapPluginFormat.h>
+#include <engine/ClapHost.h>
+#include <engine/PluginScan.h>
+#include <engine/PluginParameters.h>
+#include <engine/PluginBlockPlayHead.h>
 #include <state/CommandVocabulary.h>
 #include <state/PathUtils.h>
-#include <state/DrummerCharacterRegistry.h>
 #include <state/TakeRecovery.h>
 #include <common/RealTimeTripwire.h>
 #include <common/AppLogger.h>
@@ -20,6 +25,7 @@
 #include <common/SfzDocument.h>
 #include <cmath>
 #include <set>
+#include <optional>
 
 #include <fstream>
 #include <filesystem>
@@ -29,6 +35,13 @@
 #endif
 #include <windows.h>
 #endif
+
+#include <state/AutomationResolver.h>
+#include <engine/AudioDeviceSettings.h>
+#include <engine/MessageThreadWatch.h>
+#include <common/SfzDependencies.h>
+#include <map>
+#include <mutex>
 
 namespace MusiqueBox {
 
@@ -157,6 +170,7 @@ std::atomic<uint64_t> gStreamingThresholdForNewEngines{64ull * 1024ull * 1024ull
 } // namespace
 
 AudioEngine::AudioEngine() {
+    clearLiveFaderOverrides();   // F68: no control is held until the musician grabs one
     mStreamingThresholdBytes = gStreamingThresholdForNewEngines.load(std::memory_order_relaxed);
     // R30 s2 (A30-04): comparing two versions or two options while the song plays would mix them,
     // so starting one stops the song; while a take is being recorded it is refused instead, because
@@ -193,6 +207,7 @@ AudioEngine::AudioEngine() {
     mLastEndBeat = -1.0;
     logStep("Step 2: make_unique AudioThreadCursors");
     mCursors = std::make_unique<AudioThreadCursors>();
+    mLiveArps = std::make_unique<std::array<LiveArpeggiator, kMaxTracks>>();   // F67: made here, never on the audio thread
     for (int i = 0; i < kMaxVoices; ++i) {
         mVoices[i].trackIndex.store(-1, std::memory_order_relaxed);
         mVoices[i].pitch = -1;
@@ -286,6 +301,7 @@ AudioEngine::AudioEngine() {
 }
 
 AudioEngine::~AudioEngine() {
+    cancelPluginScan();
     mReclaimAlive->store(false); // first: a queued reclaimSnapshots() must find the engine gone
     if (mTimingInbox) {
         std::lock_guard<std::mutex> lock(mTimingInbox->mutex);
@@ -337,6 +353,7 @@ void AudioEngine::reclaimSnapshots() {
         }
     }
 
+    pollPluginScan();
     mMidiSnapshotHandler.reclaim();
     mTrackSnapshotHandler.reclaim();
     mAudioSnapshotHandler.reclaim();
@@ -460,6 +477,9 @@ void AudioEngine::prepareToPlay(double sampleRate, int samplesPerBlock) {
     mPendingSampleRate.store(sampleRate, std::memory_order_relaxed);
     mSampleRate.store(sampleRate, std::memory_order_relaxed);
     mBlockSize.store(samplesPerBlock, std::memory_order_relaxed);
+    // F73: the timing describes THIS device setting: a restart (a new rate or block
+    // size) starts it again, and is itself not a late callback.
+    mCallbackTiming.reset();
     mTimeConverter.setSampleRate(sampleRate);
     mTimeConverter.setBpm(mPendingBpm.load(std::memory_order_relaxed));
     // R23 sitting 1: the master loudness meter's filter coefficients depend on
@@ -471,11 +491,8 @@ void AudioEngine::prepareToPlay(double sampleRate, int samplesPerBlock) {
     // Pre-allocate mTrackBuffer to maximum block size bounds (2048 samples) and channels
     int maxBlockSize = std::max(2048, samplesPerBlock);
     mTrackBuffer.setSize(kMaxOutputChannels, maxBlockSize);
-    for (int i = 0; i < kMaxTracks; ++i) {
-        mBusBuffers[i].setSize(kMaxOutputChannels, maxBlockSize);
-        mBusBuffers[i].clear();
-    }
-    
+    // F73: each strip's bus buffer is made with the rest of the strip (prepareStrip).
+
     // Pre-generate PCM buffers for high-click and low-click metronome samples (50ms duration)
     int clickSampleLength = static_cast<int>(sampleRate * 0.05);
     if (clickSampleLength > 0) {
@@ -513,8 +530,7 @@ void AudioEngine::prepareToPlay(double sampleRate, int samplesPerBlock) {
     mWasRecording.store(false, std::memory_order_relaxed);
     
     for (int i = 0; i < kMaxTracks; ++i) {
-        // R20 s2: one call prepares all thirteen DSP objects on the strip.
-        mTrackDsp[i].prepare(sampleRate, maxBlockSize);
+        // F73: the strip itself is remade below, with its buffers, only if a track uses it.
         for (int p = 0; p < mTrackDsp[i].numHostedPlugins; ++p) {
             auto* inst = mTrackDsp[i].hostedPlugins[p].instance;
             if (inst != nullptr) {
@@ -539,14 +555,64 @@ void AudioEngine::prepareToPlay(double sampleRate, int samplesPerBlock) {
     // from the same two numbers the rest of prepareToPlay is sized by -- the graph's
     // maximum latency as it stands, and the widest block the device declared.
     publishPdcLatencies();
-    const size_t pdcCapacity = static_cast<size_t>(std::max(0, getGraphMaxLatencySamples()));
     for (int i = 0; i < kMaxTracks; ++i) {
-        mTrackPdcDelayLines[i].prepare(pdcCapacity);
-        mTrackSidechainBuffers[i].setSize(kMaxOutputChannels, maxBlockSize, false, true, true);
-        mTrackSidechainBuffers[i].clear();
+        // F73: a strip no track has used stays unmade; one in use is remade for this
+        // device (the callback is stopped while a device starts, so nothing reads it).
+        if (mStripPrepared[static_cast<size_t>(i)].sampleRate > 0.0) prepareStrip(i, sampleRate, maxBlockSize);
         mPdcClampReported[i].store(0, std::memory_order_relaxed);
         mSidechainOverrunReported[i].store(0, std::memory_order_relaxed);
     }
+}
+
+void AudioEngine::prepareStrip(int i, double sampleRate, int maxBlock) {
+    // R20 s2: one call prepares every DSP object on the strip; slot buffers on demand.
+    mTrackDsp[i].prepare(sampleRate, maxBlock, false);
+    mBusBuffers[i].setSize(kMaxOutputChannels, maxBlock);
+    mBusBuffers[i].clear();
+    // R25 s3 rule 2: sized from the graph's latency as it stands and the widest block,
+    // never grown from inside the render path.
+    mTrackPdcDelayLines[i].prepare(static_cast<size_t>(std::max(0, getGraphMaxLatencySamples())));
+    mTrackSidechainBuffers[i].setSize(kMaxOutputChannels, maxBlock, false, true, true);
+    mTrackSidechainBuffers[i].clear();
+    mStripPrepared[static_cast<size_t>(i)] = {sampleRate, maxBlock};
+}
+
+bool AudioEngine::ensureStripPrepared(int meterIndex) {
+    if (meterIndex < 0 || meterIndex >= kMaxTracks) return false;
+    // Only a strip never made is made here. One already made may be in the audio
+    // thread's hands right now; it is remade only in prepareToPlay, when the callback is stopped.
+    if (mStripPrepared[static_cast<size_t>(meterIndex)].sampleRate > 0.0) return true;
+    double sr = mSampleRate.load(std::memory_order_relaxed);
+    if (sr <= 0.0) sr = 44100.0;
+    prepareStrip(meterIndex, sr, std::max(2048, mBlockSize.load(std::memory_order_relaxed)));
+    return true;
+}
+
+int AudioEngine::getLoadedInstrumentCount() const {
+    int n = 0;
+    for (const auto& snapshot : mTrackInstrumentSnapshots)
+        if (snapshot.load(std::memory_order_acquire) != nullptr) ++n;
+    return n;
+}
+
+uint64_t AudioEngine::heldInstrumentBytes() const {
+    // Strips share one decoded copy of an instrument (InstrumentShelf), so a recording is
+    // counted once by its buffer, not once per strip that plays it.
+    std::set<const juce::AudioBuffer<float>*> counted;
+    uint64_t total = 0;
+    for (const auto& slot : mTrackInstrumentSnapshots) {
+        const auto* snapshot = slot.load(std::memory_order_acquire);
+        if (snapshot == nullptr) continue;
+        for (const auto& sound : snapshot->sounds)
+            if (sound.buffer && counted.insert(sound.buffer.get()).second)
+                total += estimateFloatBufferBytes(sound.buffer->getNumSamples(), sound.buffer->getNumChannels()).value_or(0);
+    }
+    return total;
+}
+
+int AudioEngine::getPreparedStripCount() const {
+    return static_cast<int>(std::count_if(mStripPrepared.begin(), mStripPrepared.end(),
+        [](const StripPrepared& s) { return s.sampleRate > 0.0; }));
 }
 
 void AudioEngine::releaseResources() {
@@ -615,7 +681,9 @@ void AudioEngine::processLiveMidi(juce::MidiBuffer& midiMessages, const Processe
             const auto& track = tracksState.tracks[i];
             if ((track.type == TrackType::Midi || track.type == TrackType::Drummer) && track.isArmed) {
                 if (trackHasHostedInstrument(track.meterIndex)) continue;
-                bool matches = midiTrackListens(track.inputChannel, track.midiChannel, sourceDevice, sourceChannel);
+                // F67: keys and the sustain pedal of an arpeggiated track go to its arpeggiator.
+                const bool arpOwns = liveArpListens(track) && (msg.isNoteOnOrOff() || msg.isSustainPedalOn() || msg.isSustainPedalOff());
+                bool matches = !arpOwns && midiTrackListens(track.inputChannel, track.midiChannel, sourceDevice, sourceChannel);
                 if (matches) {
                     if (msg.isNoteOn()) {
                         triggerNoteOn(&tracksState, track.meterIndex, msg.getNoteNumber(), msg.getFloatVelocity(), metadata.samplePosition);
@@ -936,21 +1004,10 @@ void AudioEngine::renderSingleTrack(const ProcessedTrackInfo& track, const Proce
     if (meterIdx < 0 || meterIdx >= kMaxTracks) return;
     auto& trackDsp = mTrackDsp[meterIdx];
 
-    // Calculate VCA offset
-    float effectiveVolDb = track.volumeDb;
-    bool effectiveMuted = track.isMuted;
-    bool effectiveSoloed = track.isSoloed;
-    if (track.vcaGroup >= 0) {
-        for (const auto& vca : tracksState.vcaGroups) {
-            if (vca.id == track.vcaGroup) {
-                effectiveVolDb += vca.volumeDb;
-                if (vca.isMuted) effectiveMuted = true;
-                if (vca.isSoloed) effectiveSoloed = true;
-                break;
-            }
-        }
-    }
-    
+    // F68: this function only RENDERS the strip (instrument/audio, effects, meter,
+    // sidechain feed). Where the strip goes -- master, bus, sends -- and at what level
+    // is decided once, in AudioEngineFader.cpp.
+    juce::ignoreUnused(outputBuffer, anySoloed);
     bool hasHostedInstrument = false;
     juce::AudioPluginInstance* instrumentInstance = nullptr;
     int instrumentPluginIdx = -1;
@@ -977,10 +1034,12 @@ void AudioEngine::renderSingleTrack(const ProcessedTrackInfo& track, const Proce
     } else if (track.type == TrackType::Midi || track.type == TrackType::Drummer) {
         if (!hasHostedInstrument) {
             for (auto& voice : mVoices) {
-                if (voice.pitch >= 0 && voice.envelopeState != 0 && voice.trackIndex.load(std::memory_order_relaxed) == track.meterIndex) {
+                if (!track.ownsHostedInstrument && voice.pitch >= 0 && voice.envelopeState != 0 && voice.trackIndex.load(std::memory_order_relaxed) == track.meterIndex) {
                     voice.render(trackBuffer, numSamples);
                 }
             }
+            // F64: the patch's level trim, before the track's effects hear it.
+            if (track.patchTrimGain != 1.0f) trackBuffer.applyGain(0, numSamples, track.patchTrimGain);
         } else {
             mTrackMidiBuffer.clear();
             if (mSendAllNotesOff.load(std::memory_order_relaxed)) {
@@ -1156,126 +1215,10 @@ void AudioEngine::renderSingleTrack(const ProcessedTrackInfo& track, const Proce
             }
         }
     }
-    bool shouldMix = anySoloed ? (effectiveSoloed && !effectiveMuted) : !effectiveMuted;
-    bool isRoutedToBus = !track.outputTrackId.empty() && track.outputTrackId != "master";
-    if (shouldMix && !isRoutedToBus) {
-        mixTrackBuffer(outputBuffer, trackBuffer, effectiveVolDb, track.pan, track, startBeat, numSamples);
-    }
-}
-
-void AudioEngine::renderAndMixTracks(const ProcessedTrackListState& tracksState, const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, double startBeat, int numSamples) {
-    if (tracksState.tracks.empty()) {
-        for (auto& voice : mVoices) {
-            if (voice.pitch >= 0 && voice.envelopeState != 0) voice.render(outputBuffer, numSamples);
-        }
-        if (isPlaying()) {
-            renderTrackAudioRegions(outputBuffer, "", startBeat, numSamples);
-        }
-        return;
-    }
-    bool anySoloed = false;
-    for (const auto& track : tracksState.tracks) {
-        if (track.isSoloed) { anySoloed = true; break; }
-    }
-    int reqChannels = std::min(outputBuffer.getNumChannels(), kMaxOutputChannels);
-    jassert(mTrackBuffer.getNumChannels() >= reqChannels && mTrackBuffer.getNumSamples() >= numSamples);
-
-    // Clear pre-allocated bus buffers for active bus tracks
-    for (const auto& track : tracksState.tracks) {
-        if (track.type == TrackType::Bus && track.meterIndex >= 0 && track.meterIndex < kMaxTracks) {
-            mBusBuffers[track.meterIndex].clear(0, numSamples);
-        }
-    }
-
-    auto findTrackById = [&](const std::string& targetId) -> const ProcessedTrackInfo* {
-        for (const auto& tr : tracksState.tracks) {
-            if (tr.id == targetId) return &tr;
-        }
-        return nullptr;
-    };
-
-    // Step 1: Render normal tracks (Audio, Midi, Drummer)
-    for (const auto& track : tracksState.tracks) {
-        if (track.type == TrackType::Bus) continue;
-
-        // Render source track audio into mTrackBuffer
-        renderSingleTrack(track, tracksState, inputBuffer, outputBuffer, startBeat, numSamples, mTrackBuffer, anySoloed);
-
-        // Calculate effective mute/solo and volume for track
-        bool effectiveSoloed = track.isSoloed;
-        bool effectiveMuted = track.isMuted;
-        float effVol = track.volumeDb;
-        if (track.vcaGroup >= 0) {
-            for (const auto& vca : tracksState.vcaGroups) {
-                if (vca.id == track.vcaGroup) {
-                    if (vca.isMuted) effectiveMuted = true;
-                    if (vca.isSoloed) effectiveSoloed = true;
-                    effVol += vca.volumeDb;
-                    break;
-                }
-            }
-        }
-        bool shouldMix = anySoloed ? (effectiveSoloed && !effectiveMuted) : !effectiveMuted;
-
-        // Process aux sends for this track (honors shouldMix gate)
-        if (shouldMix) {
-            for (const auto& send : track.sends) {
-                if (!send.isBypassed) {
-                    if (const auto* destTrack = findTrackById(send.targetTrackId)) {
-                        if (destTrack->type == TrackType::Bus && destTrack->meterIndex >= 0 && destTrack->meterIndex < kMaxTracks) {
-                            float totalSendDb = send.sendLevelDb + (send.isPreFader ? 0.0f : effVol);
-                            float sendGain = juce::Decibels::decibelsToGain(totalSendDb);
-                            auto& busBuf = mBusBuffers[destTrack->meterIndex];
-                            for (int c = 0; c < reqChannels; ++c) {
-                                busBuf.addFrom(c, 0, mTrackBuffer, c, 0, numSamples, sendGain);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Output routing (if targeted to a bus track instead of master)
-        if (shouldMix && !track.outputTrackId.empty() && track.outputTrackId != "master") {
-            if (const auto* destBusTrack = findTrackById(track.outputTrackId)) {
-                if (destBusTrack->type == TrackType::Bus && destBusTrack->meterIndex >= 0 && destBusTrack->meterIndex < kMaxTracks) {
-                    float gain = juce::Decibels::decibelsToGain(effVol);
-                    if (gain > 0.00001f) {
-                        auto& destBus = mBusBuffers[destBusTrack->meterIndex];
-                        for (int c = 0; c < reqChannels; ++c) {
-                            destBus.addFrom(c, 0, mTrackBuffer, c, 0, numSamples, gain);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Step 2: Render Bus tracks (processing insert FX chain on summed bus input buffers)
-    for (const auto& track : tracksState.tracks) {
-        if (track.type != TrackType::Bus) continue;
-        if (track.meterIndex < 0 || track.meterIndex >= kMaxTracks) continue;
-
-        auto& busInput = mBusBuffers[track.meterIndex];
-        static juce::MidiBuffer sEmptyMidi;
-        sEmptyMidi.clear();
-        applyTrackDsp(mTrackDsp[track.meterIndex], track, busInput, numSamples, startBeat, sEmptyMidi);
-        updateTrackPeakMeter(busInput, track.meterIndex, numSamples);
-
-        float effVol = track.volumeDb;
-        if (track.vcaGroup >= 0) {
-            for (const auto& vca : tracksState.vcaGroups) {
-                if (vca.id == track.vcaGroup) { effVol += vca.volumeDb; break; }
-            }
-        }
-        bool shouldMix = anySoloed ? (track.isSoloed && !track.isMuted) : !track.isMuted;
-        if (shouldMix) {
-            mixTrackBuffer(outputBuffer, busInput, effVol, track.pan, track, startBeat, numSamples);
-        }
-    }
 }
 
 void AudioEngine::processBlock(const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, juce::MidiBuffer& midiMessages) {
+    const int64_t timingStart = CallbackTiming::now(); // F73: before anything else the block does
     double startMs = juce::Time::getMillisecondCounterHiRes();
     ScopedRealTimeTripwire tripwire;
     // R25 s2 rule 5: take the published tempo table once, here. Everything
@@ -1293,7 +1236,7 @@ void AudioEngine::processBlock(const juce::AudioBuffer<float>& inputBuffer, juce
     }
 
     if (auto* mm = juce::MessageManager::getInstanceWithoutCreating()) {
-        if (mm->isThisTheMessageThread()) {
+        if (mIsOffline || mm->isThisTheMessageThread()) {
             updatePluginAutomationParametersMessageThread(mPlayheadBeats.load(std::memory_order_relaxed));
         }
     }
@@ -1345,6 +1288,8 @@ void AudioEngine::processBlock(const juce::AudioBuffer<float>& inputBuffer, juce
             mCpuLoad.store(currentLoad * 0.9 + usage * 0.1, std::memory_order_relaxed);
         }
     }
+    // F73: only the device's blocks are timed; an export runs as fast as it can and is never "late".
+    if (!mIsOffline) mCallbackTiming.recordBlock(timingStart, totalSamples, sr);
 }
 
 void AudioEngine::processBlockInternal(const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, juce::MidiBuffer& midiMessages) {
@@ -1358,6 +1303,9 @@ void AudioEngine::processBlockInternal(const juce::AudioBuffer<float>& inputBuff
     
     if (mClearVoicesRequested.exchange(false, std::memory_order_acq_rel)) {
         clearVoicesInternal();
+        // F67: Stop / New / Open. The voices are already cut; the live arpeggios also
+        // forget every held key and latch, so no chord picks up again on its own.
+        silenceLiveArpeggios(nullptr, true);
     }
     
     mIncomingMidiBuffer.clear();
@@ -1380,6 +1328,9 @@ void AudioEngine::processBlockInternal(const juce::AudioBuffer<float>& inputBuff
     
     const auto* tracksState = mTrackSnapshotHandler.updateAndGet();
     const auto* midiState = mMidiSnapshotHandler.updateAndGet();
+    if (mReleaseLiveArpsRequested.exchange(false, std::memory_order_acq_rel)) {
+        silenceLiveArpeggios(tracksState, true);   // F67: a MIDI device went away
+    }
     const auto* audioState = mAudioSnapshotHandler.updateAndGet();
     const auto* recState = mRecordSnapshotHandler.updateAndGet();
     mReferenceSnapshotHandler.updateAndGet();  // R25 s3 rule 2: adopted here, read in renderReferenceTrack
@@ -1419,9 +1370,14 @@ void AudioEngine::processBlockInternal(const juce::AudioBuffer<float>& inputBuff
     outputBuffer.clear();
 
     if (!isPlaying) {
+        const double stoppedBeat = mPlayheadBeats.load(std::memory_order_relaxed);
         if (tracksState != nullptr) {
             processLiveMidi(midiMessages, *tracksState);
             processMidiInputQueue(*tracksState);
+            // F67: stopped, a live arpeggio keeps its own clock at the tempo where the song stands.
+            const double here = mPlayheadBeats.load(std::memory_order_relaxed);
+            const double blockBeats = mTimeConverter.audioView().advanceBeats(here, numSamples) - here;
+            runLiveArpeggios(midiMessages, *tracksState, 0.0, blockBeats, numSamples, false);
         }
 
         mLastEndBeat = -1.0;
@@ -1431,12 +1387,12 @@ void AudioEngine::processBlockInternal(const juce::AudioBuffer<float>& inputBuff
         }
         
         if (tracksState != nullptr) {
-            renderAndMixTracks(*tracksState, inputBuffer, outputBuffer, 0.0, numSamples);
+            renderAndMixTracks(*tracksState, inputBuffer, outputBuffer, stoppedBeat, numSamples);
         }
         
         // F33c s1 rule 7: the master chain runs here too, so live monitoring
         // hears the limiter Sowily put on his mix instead of only playback.
-        applyMasterMonitorStage(outputBuffer, numSamples, 0.0);
+        applyMasterMonitorStage(outputBuffer, numSamples, stoppedBeat);
         
         // Same finishing pass as the normal path below — one copy, so the
         // stopped-transport case can never drift from the playing case again.
@@ -1455,6 +1411,7 @@ void AudioEngine::processBlockInternal(const juce::AudioBuffer<float>& inputBuff
         // Enable-past-end check: if playhead is at or past cycleEnd, jump back to cycleStart
         if (startBeat >= cycleEnd) {
             mPlayheadBeats.store(cycleStart, std::memory_order_relaxed);
+            mTransportSeconds.store(mTimeConverter.audioView().beatsToSeconds(cycleStart), std::memory_order_relaxed);
             startBeat = cycleStart;
             mLastEndBeat = cycleStart;
             clearVoicesInternal();
@@ -1501,6 +1458,7 @@ void AudioEngine::processBlockInternal(const juce::AudioBuffer<float>& inputBuff
 
             // Perform transport wrap to cycleStart
             mPlayheadBeats.store(cycleStart, std::memory_order_relaxed);
+            mTransportSeconds.store(mTimeConverter.audioView().beatsToSeconds(cycleStart), std::memory_order_relaxed);
             mLastEndBeat = -1.0;
 
             if (mIsRecording.load(std::memory_order_relaxed)) {
@@ -1580,6 +1538,10 @@ void AudioEngine::processBlockInternal(const juce::AudioBuffer<float>& inputBuff
     }
     
     double endBeat = mTimeConverter.audioView().advanceBeats(startBeat, numSamples); // R20 s1: follow the tempo map
+    silenceVoicesOfMissingTracks(tracksState);
+    if (tracksState != nullptr) {
+        runLiveArpeggios(midiMessages, *tracksState, startBeat, endBeat, numSamples, true);   // F67: on the song's grid
+    }
     if (midiState != nullptr) {
         processMidiNotes(midiState, startBeat, endBeat, numSamples);
     }
@@ -1589,11 +1551,15 @@ void AudioEngine::processBlockInternal(const juce::AudioBuffer<float>& inputBuff
     if (tracksState != nullptr) {
         renderAndMixTracks(*tracksState, inputBuffer, outputBuffer, startBeat, numSamples);
     }
-    renderMetronomeClick(outputBuffer, numSamples, startBeat, endBeat);
     mPlayheadBeats.store(endBeat, std::memory_order_relaxed);
+    mTransportSeconds.store(mTransportSeconds.load(std::memory_order_relaxed) + numSamples / mTimeConverter.getSampleRate(), std::memory_order_relaxed);
     mLastEndBeat = endBeat;
-    
+
     applyMasterMonitorStage(outputBuffer, numSamples, startBeat);
+    // F68 s1: the click is a monitor, not part of the mix. It joins AFTER the master
+    // effects, fader, meters, Dim and Mono, so a master limiter never squashes it, the
+    // master fader never turns it down, and the loudness readout never counts it.
+    renderMetronomeClick(outputBuffer, numSamples, startBeat, endBeat);
     
     finishMasterOutput(outputBuffer, numSamples);
 }
@@ -1702,10 +1668,6 @@ bool AudioEngine::renderReferenceTrack(juce::AudioBuffer<float>& outputBuffer, i
 void AudioEngine::applyMasterMonitorStage(juce::AudioBuffer<float>& outputBuffer, int numSamples, double startBeat) {
     processMasterInserts(outputBuffer, numSamples, startBeat);
 
-    const bool masterMuted = mMasterMuted.load(std::memory_order_relaxed);
-    const bool masterDimmed = mMasterDimmed.load(std::memory_order_relaxed);
-    const bool masterMono = mMasterMono.load(std::memory_order_relaxed);
-
     // A REFERENCE IS HEARD ONLY WHILE THE TRANSPORT RUNS, like everything else.
     // Without the isPlaying half, loading a reference started it playing out of
     // a stopped transport and there was no way to stop it except toggling A/B --
@@ -1714,25 +1676,39 @@ void AudioEngine::applyMasterMonitorStage(juce::AudioBuffer<float>& outputBuffer
     // rule 7 merged the two), which is why the flag alone was not enough.
     const bool hearingReference = mReferenceTrackActive.load(std::memory_order_relaxed)
                                && mIsPlaying.load(std::memory_order_relaxed);
-    if (hearingReference) {
-        // R25 s3 rule 2: the reference track is a published snapshot, so hearing
-        // it costs no lock.
-        renderReferenceTrack(outputBuffer, numSamples, startBeat);
-    } else {
-        const float masterVolDb = mMasterVolumeDb.load(std::memory_order_relaxed);
-        outputBuffer.applyGain(masterMuted ? 0.0f : juce::Decibels::decibelsToGain(masterVolDb));
-    }
+    if (hearingReference) renderReferenceTrack(outputBuffer, numSamples, startBeat);
+    else applyMasterFader(outputBuffer, numSamples, startBeat);
 
-    if (masterMuted) {
-        outputBuffer.clear();
+    if (mMasterMuted.load(std::memory_order_relaxed)) outputBuffer.clear();
+    // F68 s1: the meters read HERE -- the mix an export contains (or the reference
+    // while A/B is on). Dim and Mono below change only what the speakers get.
+    measureMasterTap(outputBuffer, numSamples);
+    if (mMasterMuted.load(std::memory_order_relaxed)) return;
+    if (mMasterDimmed.load(std::memory_order_relaxed) && !mIsOffline)
+        outputBuffer.applyGain(juce::Decibels::decibelsToGain(-20.0f));
+    if (mMasterMono.load(std::memory_order_relaxed) && !mIsOffline && outputBuffer.getNumChannels() >= 2)
+        sumOutputToMono(outputBuffer, numSamples);
+}
+
+/**
+ * F68 s2: the master fader. Without a master "volume" lane this is the plain fader;
+ * with one, the master runs through the SAME fader stage a track does -- the same
+ * resolver, the same split ramp -- so a master fade lands where it is drawn.
+ * Audio thread: the lanes come from the published master snapshot (no copy).
+ */
+void AudioEngine::applyMasterFader(juce::AudioBuffer<float>& buffer, int numSamples, double startBeat) {
+    const auto* state = mMasterInsertSnapshotHandler.updateAndGet();
+    const float faderDb = mMasterVolumeDb.load(std::memory_order_relaxed);
+    if (state == nullptr || !hasAutomationLane(state->asTrack.automationLanes, "volume")) {
+        buffer.applyGain(0, numSamples, juce::Decibels::decibelsToGain(faderDb));
         return;
     }
-    if (masterDimmed && !mIsOffline) {
-        outputBuffer.applyGain(juce::Decibels::decibelsToGain(-20.0f));
-    }
-    if (masterMono && !mIsOffline && outputBuffer.getNumChannels() >= 2) {
-        sumOutputToMono(outputBuffer, numSamples);
-    }
+    // The fader stage ADDS into its destination; the master works in place, so the
+    // summed mix is moved to the scratch track buffer first.
+    for (int c = 0; c < buffer.getNumChannels() && c < mTrackBuffer.getNumChannels(); ++c)
+        mTrackBuffer.copyFrom(c, 0, buffer, c, 0, numSamples);
+    buffer.clear(0, numSamples);
+    mixThroughFader(buffer, mTrackBuffer, state->asTrack, FaderTap{0.0f, false}, startBeat, numSamples);
 }
 
 /** Both channels become their own average. Kept separate so the stage above
@@ -1747,44 +1723,37 @@ void AudioEngine::sumOutputToMono(juce::AudioBuffer<float>& outputBuffer, int nu
     }
 }
 
-void AudioEngine::finishMasterOutput(juce::AudioBuffer<float>& outputBuffer, int numSamples) noexcept {
+/** F68 s1: the master meters, loudness and clip light, read at the mix (see
+    applyMasterMonitorStage). Before F68 they read the very end of the chain, so
+    Dim lowered the "loudness" by 20 dB and the click counted as programme. */
+void AudioEngine::measureMasterTap(const juce::AudioBuffer<float>& outputBuffer, int numSamples) noexcept {
     const int numChannels = outputBuffer.getNumChannels();
-    for (int chan = 0; chan < numChannels; ++chan) {
-        float* channelData = outputBuffer.getWritePointer(chan);
-        for (int s = 0; s < numSamples; ++s) {
-            float x = channelData[s];
-            if (std::abs(x) >= 0.999f) {
-                mMasterClipped.store(true, std::memory_order_relaxed);
-            }
-            // Everything within full scale passes untouched; only a true over is held
-            // at the ceiling (and lights the clip warning above). This used to bend
-            // everything past 0.8 through tanh, reshaping every drum hit of a finished
-            // master that Windows Media Player plays as it is (2026-09-28).
-            channelData[s] = std::clamp(x, -1.0f, 1.0f);
-        }
-    }
+    for (int chan = 0; chan < numChannels; ++chan)
+        if (outputBuffer.getMagnitude(chan, 0, numSamples) >= 0.999f) mMasterClipped.store(true, std::memory_order_relaxed);
 
     const float masterPeakL = (numChannels > 0) ? outputBuffer.getMagnitude(0, 0, numSamples) : 0.0f;
     const float masterPeakR = (numChannels > 1) ? outputBuffer.getMagnitude(1, 0, numSamples) : masterPeakL;
     const float masterPeak = std::max(masterPeakL, masterPeakR);
-
-    float curMaster = mMasterOutputPeak.load(std::memory_order_relaxed);
-    mMasterOutputPeak.store(std::max(masterPeak, curMaster * 0.95f), std::memory_order_relaxed);
-    float curL = mMasterOutputPeakL.load(std::memory_order_relaxed);
-    mMasterOutputPeakL.store(std::max(masterPeakL, curL * 0.95f), std::memory_order_relaxed);
-    float curR = mMasterOutputPeakR.load(std::memory_order_relaxed);
-    mMasterOutputPeakR.store(std::max(masterPeakR, curR * 0.95f), std::memory_order_relaxed);
-
-    float curHoldL = mMasterOutputPeakHoldL.load(std::memory_order_relaxed);
-    mMasterOutputPeakHoldL.store(std::max(masterPeakL, curHoldL * 0.98f), std::memory_order_relaxed);
-    float curHoldR = mMasterOutputPeakHoldR.load(std::memory_order_relaxed);
-    mMasterOutputPeakHoldR.store(std::max(masterPeakR, curHoldR * 0.98f), std::memory_order_relaxed);
-
-    // R23 sitting 1: short-term loudness of the same post-fader output the peak
-    // meter above reads, so the mixer's LUFS readout responds to the master
-    // fader — and reads on a stopped transport too, not only during playback.
+    auto decay = [](std::atomic<float>& meter, float peak, float keep) {
+        meter.store(std::max(peak, meter.load(std::memory_order_relaxed) * keep), std::memory_order_relaxed);
+    };
+    decay(mMasterOutputPeak, masterPeak, 0.95f);
+    decay(mMasterOutputPeakL, masterPeakL, 0.95f);
+    decay(mMasterOutputPeakR, masterPeakR, 0.95f);
+    decay(mMasterOutputPeakHoldL, masterPeakL, 0.98f);
+    decay(mMasterOutputPeakHoldR, masterPeakR, 0.98f);
+    // R23 sitting 1: short-term loudness of the same signal the peak meter reads.
     mMasterLoudness.processBlock(outputBuffer, numSamples);
+}
 
+/** The very last step: hold any true over at full scale (the clip light was set at the tap). */
+void AudioEngine::finishMasterOutput(juce::AudioBuffer<float>& outputBuffer, int numSamples) noexcept {
+    for (int chan = 0; mClampFinalOutput && chan < outputBuffer.getNumChannels(); ++chan) {
+        float* channelData = outputBuffer.getWritePointer(chan);
+        // Everything within full scale passes untouched; only a true over is held at the
+        // ceiling. This used to bend everything past 0.8 through tanh (2026-09-28).
+        for (int s = 0; s < numSamples; ++s) channelData[s] = std::clamp(channelData[s], -1.0f, 1.0f);
+    }
     mSendAllNotesOff.store(false, std::memory_order_relaxed);
 }
 
@@ -1954,6 +1923,8 @@ void AudioEngine::clearVoicesInternal() {
         mTrackPitchBend[i] = 0.0f;
         mTrackSustainPedal[i] = false;
     }
+    // F67: the arpeggios' notes were among the voices just cut; their phrases restart.
+    if (mLiveArps) for (auto& arp : *mLiveArps) arp.voicesCut();
     mSendAllNotesOff.store(true, std::memory_order_relaxed);
 }
 
@@ -1969,6 +1940,27 @@ bool AudioEngine::trackHasHostedInstrument(int meterIndex) const {
     return false;
 }
 
+/** F73: silences every voice whose track is no longer in the song, and lets go of its
+    instrument. Inputs: this block's track list (null = no tracks). Side effects: those
+    voices stop at once. Audio thread; no lock, no allocation.
+    WHY. A voice renders only when its own track is processed (renderTrackSynth). A note
+    still sounding when its song closed -- held, or in its release -- belongs to a track
+    that is gone, so it was never rendered again: it never fell silent and kept its
+    instrument's recordings alive (~575 MiB after closing the 64-track qualification song,
+    with 0 instruments loaded). Had a new track taken its strip, it would have sounded there. */
+void AudioEngine::silenceVoicesOfMissingTracks(const ProcessedTrackListState* tracksState) {
+    std::bitset<kMaxTracks> present;
+    if (tracksState != nullptr)
+        for (const auto& track : tracksState->tracks)
+            if (track.meterIndex >= 0 && track.meterIndex < kMaxTracks) present.set(static_cast<size_t>(track.meterIndex));
+    for (auto& voice : mVoices) {
+        if (voice.envelopeState == 0 && voice.instrumentSnapshot == nullptr) continue;
+        const int index = voice.trackIndex.load(std::memory_order_relaxed);
+        if (index >= 0 && index < kMaxTracks && present.test(static_cast<size_t>(index))) continue;
+        voice.silenceNow();
+    }
+}
+
 void AudioEngine::processMidiNotes(const EngineMidiState* midiState, double startBeat, double endBeat, int numSamples) {
     double sr = mSampleRate.load(std::memory_order_relaxed);
     const auto* tracksState = mTrackSnapshotHandler.get();
@@ -1979,7 +1971,7 @@ void AudioEngine::processMidiNotes(const EngineMidiState* midiState, double star
     for (const auto& track : tracksState->tracks) {
         int meterIdx = track.meterIndex;
         if (meterIdx < 0 || meterIdx >= kMaxTracks) continue;
-        if (trackHasHostedInstrument(meterIdx)) continue;
+        if (track.ownsHostedInstrument || trackHasHostedInstrument(meterIdx)) continue;
 
         // Process controller events for this track
         const TrackMidiNotes* trackMidiState = nullptr;
@@ -2047,12 +2039,14 @@ void AudioEngine::triggerNoteOn(const ProcessedTrackListState* tracksState, int 
     float s = mSustain.load(std::memory_order_relaxed);
     float r = mRelease.load(std::memory_order_relaxed);
     int ws = mWaveShape.load(std::memory_order_relaxed);
+    bool ownRecordings = false;
     if (tracksState != nullptr) {
         for (const auto& t : tracksState->tracks) {
             if (t.meterIndex == trackMeterIndex) {
                 a = t.synthAttack; d = t.synthDecay; s = t.synthSustain; r = t.synthRelease;
-                ws = (t.type == TrackType::Drummer && t.drummerKitWaveShape >= 5)
-                   ? t.drummerKitWaveShape : t.synthWaveShape;
+                ws = t.synthWaveShape;
+                ownRecordings = t.ownsSampledInstrument;
+                if (t.ownsHostedInstrument) return; // MIDI belongs to the plugin, including a missing placeholder.
                 break;
             }
         }
@@ -2061,8 +2055,18 @@ void AudioEngine::triggerNoteOn(const ProcessedTrackListState* tracksState, int 
         if (voice.pitch == pitch && voice.trackIndex.load(std::memory_order_relaxed) == trackMeterIndex) voice.stop(sr, r, offset);
     }
     if (ws == 4) {
+        // F64: a track whose own instrument did not load has no snapshot of its own, and
+        // sampledSnapshotFor would hand it the built-in piano's -- a stand-in. Silence.
+        const bool ownMissing = trackMeterIndex < 0 || trackMeterIndex >= kMaxTracks
+            || mTrackInstrumentSnapshots[trackMeterIndex].load(std::memory_order_acquire) == nullptr;
+        if (ownRecordings && ownMissing) return;
         if (triggerSampledNote(trackMeterIndex, pitch, velocity, offset, a, d, s, r, pitchOffsetCents)) return;
-        ws = 0; // Fallback to sine wave if default sampled instrument snapshot fails to match
+        // F64: a track with its own instrument file that did not load, or a key none of
+        // its recordings answers, stays silent -- a sine wave under a violin's name is
+        // a substitute nobody asked for. Only the built-in Default Piano keeps the old
+        // fallback for keys it cannot match.
+        if (ownRecordings) return;
+        ws = 0;
     }
     for (auto& voice : mVoices) {
         if (voice.pitch == -1 || voice.envelopeState == 0) {
@@ -2194,6 +2198,7 @@ void AudioEngine::setBpm(double bpm) {
 
 void AudioEngine::setPlayheadBeats(double beats) {
     mPlayheadBeats.store(beats, std::memory_order_relaxed);
+    mTransportSeconds.store(mTimeConverter.beatsToSeconds(beats), std::memory_order_relaxed);
 }
 
 void AudioEngine::setTestOscillatorFrequency(float hz) {
@@ -2202,17 +2207,23 @@ void AudioEngine::setTestOscillatorFrequency(float hz) {
 
 ProcessedInsert AudioEngine::processInsertEffect(const InsertEffect& fx, double sr) {
     ProcessedInsert pi;
-    pi.id = fx.id;
-    pi.type = fx.type;
-    pi.parameters = fx.parameters;
-    pi.isBypassed = (fx.parameters.count("bypassed") && fx.parameters.at("bypassed") > 0.5f);
+    pi.id = fx.id; pi.type = fx.type; pi.parameters = fx.parameters;
+    pi.idHash = 14695981039346656037ULL ^ static_cast<uint64_t>(fx.type);
+    for (unsigned char c : fx.id) pi.idHash = (pi.idHash ^ c) * 1099511628211ULL;
+    pi.isBypassed = fx.isBypassed || (fx.parameters.count("bypassed") && fx.parameters.at("bypassed") > 0.5f);
     
     if (fx.type == EffectType::EQ) {
         pi.eqHpFreq = fx.parameters.count("hp_freq") ? fx.parameters.at("hp_freq") : 20.0f;
         pi.eqHpQ = fx.parameters.count("hp_q") ? fx.parameters.at("hp_q") : 0.707f;
+        pi.eqLowFreq = fx.parameters.count("low_freq") ? fx.parameters.at("low_freq") : 100.0f;
+        pi.eqLowGain = fx.parameters.count("low_gain") ? fx.parameters.at("low_gain") : fx.eqLowGain;
         pi.eqPeakFreq = fx.parameters.count("peak_freq") ? fx.parameters.at("peak_freq") : 1000.0f;
         pi.eqPeakQ = fx.parameters.count("peak_q") ? fx.parameters.at("peak_q") : 0.707f;
         pi.eqPeakGain = fx.parameters.count("peak_gain") ? fx.parameters.at("peak_gain") : 0.0f;
+        pi.eqHighFreq = fx.parameters.count("high_freq") ? fx.parameters.at("high_freq") : 6000.0f;
+        pi.eqHighGain = fx.parameters.count("high_gain") ? fx.parameters.at("high_gain") : fx.eqHighGain;
+        pi.eqLpFreq = fx.parameters.count("lp_freq") ? fx.parameters.at("lp_freq") : 20000.0f;
+        pi.eqLpQ = fx.parameters.count("lp_q") ? fx.parameters.at("lp_q") : 0.707f;
         
         pi.hpCoefficients = juce::dsp::IIR::Coefficients<float>::makeHighPass(sr, pi.eqHpFreq, pi.eqHpQ);
         pi.peakCoefficients = juce::dsp::IIR::Coefficients<float>::makePeakFilter(sr, pi.eqPeakFreq, pi.eqPeakQ, std::pow(10.0f, pi.eqPeakGain / 20.0f));
@@ -2221,6 +2232,7 @@ ProcessedInsert AudioEngine::processInsertEffect(const InsertEffect& fx, double 
         pi.compRatio = fx.parameters.count("ratio") ? fx.parameters.at("ratio") : 2.0f;
         pi.compAttack = fx.parameters.count("attack") ? fx.parameters.at("attack") : 20.0f;
         pi.compRelease = fx.parameters.count("release") ? fx.parameters.at("release") : 250.0f;
+        pi.compMakeupGain = fx.parameters.count("makeup_gain") ? fx.parameters.at("makeup_gain") : 0.0f;
     } else if (fx.type == EffectType::Reverb) {
         pi.reverbRoomSize = fx.parameters.count("room_size") ? fx.parameters.at("room_size") : 0.5f;
         pi.reverbDamping = fx.parameters.count("damping") ? fx.parameters.at("damping") : 0.5f;
@@ -2231,6 +2243,8 @@ ProcessedInsert AudioEngine::processInsertEffect(const InsertEffect& fx, double 
         pi.delayMs = fx.parameters.count("delay_ms") ? fx.parameters.at("delay_ms") : fx.delayMs;
         pi.delayFeedback = fx.parameters.count("feedback") ? fx.parameters.at("feedback") : fx.delayFeedback;
         pi.delayMix = fx.parameters.count("mix") ? fx.parameters.at("mix") : fx.delayMix;
+        pi.delaySync = fx.parameters.count("sync") ? fx.parameters.at("sync") : 0.0f;
+        pi.delaySyncBeats = fx.parameters.count("sync_beats") ? fx.parameters.at("sync_beats") : 1.0f;
     } else if (fx.type == EffectType::Chorus) {
         pi.chorusRate = fx.parameters.count("rate") ? fx.parameters.at("rate") : fx.chorusRate;
         pi.chorusDepth = fx.parameters.count("depth") ? fx.parameters.at("depth") : fx.chorusDepth;
@@ -2246,6 +2260,10 @@ ProcessedInsert AudioEngine::processInsertEffect(const InsertEffect& fx, double 
         pi.ampPresence = fx.parameters.count("presence") ? fx.parameters.at("presence") : 0.0f;
         pi.ampMaster = fx.parameters.count("master") ? fx.parameters.at("master") : 1.0f;
         pi.ampCabSim = fx.parameters.count("cab_sim") ? fx.parameters.at("cab_sim") : 1.0f;
+        pi.ampModel = fx.parameters.count("amp_model") ? fx.parameters.at("amp_model") : 0.0f;
+        pi.ampCabModel = fx.parameters.count("cab_model") ? fx.parameters.at("cab_model") : -1.0f;
+        pi.ampMic = fx.parameters.count("mic_position") ? fx.parameters.at("mic_position") : 0.0f;
+        pi.ampInputGain = fx.parameters.count("input_gain") ? fx.parameters.at("input_gain") : 0.0f;
     } else if (fx.type == EffectType::Pedalboard) {
         pi.pedalParams.overdriveEnable = fx.parameters.count("overdrive_enable") ? fx.parameters.at("overdrive_enable") : 0.0f;
         pi.pedalParams.overdriveDrive = fx.parameters.count("overdrive_drive") ? fx.parameters.at("overdrive_drive") : 3.0f;
@@ -2274,7 +2292,10 @@ ProcessedInsert AudioEngine::processInsertEffect(const InsertEffect& fx, double 
         pi.pedalParams.gateRelease = fx.parameters.count("gate_release") ? fx.parameters.at("gate_release") : 100.0f;
     } else if (fx.type == EffectType::Gate) {
         pi.gateThreshold = fx.parameters.count("threshold") ? fx.parameters.at("threshold") : -45.0f;
+        pi.gateAttack = fx.parameters.count("attack") ? fx.parameters.at("attack") : 1.0f;
+        pi.gateHold = fx.parameters.count("hold") ? fx.parameters.at("hold") : 20.0f;
         pi.gateRelease = fx.parameters.count("release") ? fx.parameters.at("release") : 100.0f;
+        pi.gateRange = fx.parameters.count("range") ? fx.parameters.at("range") : -80.0f;
     } else if (fx.type == EffectType::DeEsser) {
         pi.deesserFreq = fx.parameters.count("freq") ? fx.parameters.at("freq") : 6500.0f;
         pi.deesserThreshold = fx.parameters.count("threshold") ? fx.parameters.at("threshold") : -20.0f;
@@ -2313,6 +2334,12 @@ bool AudioEngine::updateTracks(const std::vector<EngineTrackInfo>& tracks, const
     std::string instrumentWarnings;
 
     for (auto t : tracks) {
+        if (!t.missingFrozenRef.empty()) {   // F68 s3: said on every sync, like a missing instrument
+            const std::string why = "Frozen audio not found for track " + t.id + " (" + t.missingFrozenRef
+                + "): the track plays live from its instrument and effects. Freeze it again, or unfreeze it.";
+            writeGlobalAppLog("App", "Warning: " + why + "\n");
+            instrumentWarnings += (instrumentWarnings.empty() ? "" : "\n") + why;
+        }
         int oldMeterIdx = getMeterIndexForTrack(t.id);
         if (t.meterIndex < 0 || t.meterIndex >= kMaxTracks) {
             t.meterIndex = getOrCreateMeterIndex(t.id);
@@ -2320,6 +2347,8 @@ bool AudioEngine::updateTracks(const std::vector<EngineTrackInfo>& tracks, const
             mTrackMeterMap[t.id] = t.meterIndex;
         }
         int newMeterIdx = t.meterIndex;
+        // F73: the strip's buffers exist before the snapshot that names it is published.
+        ensureStripPrepared(newMeterIdx);
         if (oldMeterIdx >= 0 && newMeterIdx >= 0 && oldMeterIdx != newMeterIdx) {
             for (auto& voice : mVoices) {
                 if (voice.trackIndex.load(std::memory_order_relaxed) == oldMeterIdx) {
@@ -2336,6 +2365,7 @@ bool AudioEngine::updateTracks(const std::vector<EngineTrackInfo>& tracks, const
                         mLoadedSfzPaths[idx] = t.sfzPath;
                     } else {
                         // This track loses its instrument and goes silent; the engine is still updated.
+                        // (Until F64 it was NOT silent: notes fell through to a sine wave. See triggerNoteOn.)
                         std::string fullErr = "Failed to load SFZ for track " + t.id + " (" + t.sfzPath + "): " + errorMsg;
                         std::ostringstream oss; oss <<  "Warning: " << fullErr << "\n"; writeGlobalAppLog("App", oss.str());
                         if (!instrumentWarnings.empty()) instrumentWarnings += "\n";
@@ -2348,30 +2378,50 @@ bool AudioEngine::updateTracks(const std::vector<EngineTrackInfo>& tracks, const
                     swapTrackInstrumentSnapshot(idx, {});
                 }
             }
+            // F65: the song names an instrument whose file is not there. Said on every
+            // sync, like a failed load above, so each render that comes out silent says why.
+            if (!t.unfoundSfzRef.empty()) {
+                const std::string fullErr = "Instrument file not found for track " + t.id + " (" + t.unfoundSfzRef + "): the track is silent";
+                std::ostringstream oss; oss << "Warning: " << fullErr << "\n"; writeGlobalAppLog("App", oss.str());
+                if (!instrumentWarnings.empty()) instrumentWarnings += "\n";
+                instrumentWarnings += fullErr;
+            }
         }
 
         ProcessedTrackInfo pt{
             t.id, t.type, t.isArmed, t.isMuted, t.isSoloed, t.volumeDb, t.pan, t.meterIndex, {},
-            t.synthAttack, t.synthDecay, t.synthSustain, t.synthRelease, t.synthWaveShape, -1, {},
+            t.synthAttack, t.synthDecay, t.synthSustain, t.synthRelease, t.synthWaveShape, {},
             t.inputChannel, t.outputTrackId, {}, t.vcaGroup, t.automationMode,
             t.inputChannelCount, t.monitorInput, t.midiChannel
         };
-        if (t.type == TrackType::Drummer) {
-            const auto character = DrummerCharacterRegistry::getInstance().getCharacter(t.drummerStyle);
-            static const std::array<std::string_view, 8> kits = {
-                "rock_heavy_kit", "jazz_brush_kit", "pop_tight_kit", "metal_power_kit",
-                "vintage_warm_kit", "808_synth_kit", "bossa_percussion_kit", "dilla_lofi_kit"};
-            const auto found = std::find(kits.begin(), kits.end(), character.kit);
-            pt.drummerKitWaveShape = 5 + static_cast<int>(found == kits.end() ? 0 : std::distance(kits.begin(), found));
-        }
+        // F64: the patch's measured level, applied where the instrument meets its
+        // effects; and whether this track plays its OWN recordings, so a missing or
+        // unmapped one is heard as silence, never as a stand-in synth.
+        pt.patchTrimGain = juce::Decibels::decibelsToGain(std::clamp(t.patchTrimDb, -24.0f, 24.0f));
+        pt.ownsSampledInstrument = !t.sfzPath.empty() || !t.unfoundSfzRef.empty();
+        pt.ownsHostedInstrument = std::any_of(t.inserts.begin(), t.inserts.end(),
+            [](const InsertEffect& fx) { return fx.type == EffectType::VstPlugin && fx.isInstrument; });
+        pt.arpeggiator = t.arpeggiator;   // F67
+        // F65: a drummer track plays its kit's recordings through the sampled path like
+        // any instrument. Until F65 this line replaced them with a pitched hum per "kit".
         for (const auto& send : t.sends) {
             pt.sends.push_back({ send.targetTrackId, send.sendLevelDb, send.isPreFader, send.isBypassed });
         }
-        for (const auto& lane : t.automationLanes) {
-            pt.automationLanes.push_back(parseAutomationLane(lane));
-        }
         for (const auto& fx : t.inserts) {
             pt.inserts.push_back(processInsertEffect(fx, sr));
+        }
+        const int maxBlock = std::max(2048, mBlockSize.load(std::memory_order_relaxed));
+        if (idx >= 0 && idx < kMaxTracks) {
+            for (size_t s = 0; s < pt.inserts.size() && s < TrackDsp::kMaxPluginsPerTrack; ++s)
+                mTrackDsp[idx].ensureSlotPrepared(static_cast<int>(s), sr, maxBlock);
+        }
+        for (const auto& lane : t.automationLanes) {
+            auto parsed = parseAutomationLane(lane);
+            if (!parsed.insertId.empty()) {
+                for (size_t s = 0; s < pt.inserts.size(); ++s)
+                    if (pt.inserts[s].id == parsed.insertId) { parsed.insertIndex = static_cast<int>(s); break; }
+            }
+            pt.automationLanes.push_back(std::move(parsed));
         }
         newSnapshot->tracks.push_back(pt);
     }
@@ -2392,6 +2442,7 @@ bool AudioEngine::updateTracks(const std::vector<EngineTrackInfo>& tracks, const
     if (!instrumentWarnings.empty() && outInstrumentWarnings) {
         *outInstrumentWarnings = instrumentWarnings;
     }
+    mLastInstrumentWarnings = instrumentWarnings;   // F64: an offline render reads this after its sync
     return true;
 }
 
@@ -3145,9 +3196,36 @@ public:
 private:
     const juce::AudioBuffer<float>& mBuffer;
 };
+
+/** F73: an export's read-ahead window (see updateAudioRegions). */
+constexpr double kExportWindowSeconds = 0.5;
+
+/** F73: the most regions that sound at one moment. Each may hold a read-ahead window,
+    so the decoded-audio budget (which covers windows too: F53 envelope, row 1) keeps
+    room for that many before it decodes files whole. Ends sort before starts at the
+    same beat, so regions laid end to end count once. */
+size_t peakSimultaneousRegions(const std::vector<AudioEngine::EngineAudioRegion>& regions) {
+    std::vector<std::pair<double, int>> edges;
+    edges.reserve(regions.size() * 2);
+    for (const auto& r : regions) {
+        edges.emplace_back(r.startBeat, +1);
+        edges.emplace_back(r.startBeat + std::max(0.0, r.lengthBeats), -1);
+    }
+    std::sort(edges.begin(), edges.end());
+    int now = 0, peak = 0;
+    for (const auto& [beat, step] : edges) peak = std::max(peak, now += step);
+    return static_cast<size_t>(peak);
+}
 } // namespace
 
 void AudioEngine::updateAudioRegions(const std::vector<EngineAudioRegion>& regions) {
+    // F73: what this sync's stretches are measured against (stretchDiskThresholdFor): the copies
+    // regions play from memory, counted once here rather than once per stretch.
+    mStretchBytesHeadingForMemory = 0;
+    {
+        juce::ScopedLock sl(mStretchCacheLock);
+        mDerivedBytesAtSyncStart = derivedBytesInMemoryLocked();
+    }
     const auto* active = mAudioSnapshotHandler.getLatest();
     auto* newSnapshot = new EngineAudioState();
     
@@ -3187,11 +3265,17 @@ void AudioEngine::updateAudioRegions(const std::vector<EngineAudioRegion>& regio
     // (the varispeed preview plays from it). Loops and timing edits read the whole take.
     // Before this, one stretched region kept its whole 5-minute file decoded for good:
     // seven files, 769 MB, in the qualification run.
+    // F73: each file's regions, found once per sync. canStream used to walk EVERY region for
+    // every file -- 255 files x 1,000 regions on each edit of the biggest qualified song.
+    std::unordered_map<std::string, std::vector<const EngineAudioRegion*>> regionsByFile;
+    for (const auto& r : regions) regionsByFile[r.filePath].push_back(&r);
+    static const std::vector<const EngineAudioRegion*> kNoRegions;
     auto canStream = [&](const std::string& path, double fileSR, int fileSamples, const std::string& revision) {
         std::map<std::string, MadeStretch> found;
         juce::ScopedLock sl(mStretchCacheLock);
-        for (const auto& r : regions) {
-            if (r.filePath != path) continue;
+        const auto group = regionsByFile.find(path);
+        for (const auto* regionOnFile : group != regionsByFile.end() ? group->second : kNoRegions) {
+            const auto& r = *regionOnFile;
             if (r.loopEnabled || r.timingMap.isActive()) return false;
             const double semitones = static_cast<double>(r.transposeSemitones) + (r.projectTransposeApplied ? 0 : projectSemitones);
             const auto need = regionStretchNeed(r, mTimeConverter, syncBpm, semitones, fileSR, fileSamples, revision);
@@ -3233,6 +3317,32 @@ void AudioEngine::updateAudioRegions(const std::vector<EngineAudioRegion>& regio
         return true;
     };
 
+    // F73: the decoded-audio budget covers read-ahead windows too. Windows shrink when
+    // many regions sound at once (chooseWindowSeconds), and whole decodes may use only
+    // what is left after one window for each of them.
+    const size_t peak = peakSimultaneousRegions(regions);
+    // An export fills each window itself, block by block, waiting for the disk: a window
+    // need only hold one block and a read chunk, so half a second is plenty. Playback's
+    // windows are seconds long because a reader thread has to stay ahead of the device.
+    mActiveWindowSeconds = mIsOffline ? std::min(kExportWindowSeconds, mStreamWindowSeconds) : chooseWindowSeconds(peak);
+    const uint64_t windowReserve = static_cast<uint64_t>(peak) * MediaStream::awakeBytesFor(mActiveWindowSeconds, 48000.0, 2);
+    // F73: sampled instruments are decoded audio too, held whole. The 64-track song's
+    // 16 instruments (617 MiB) sat beside up to 768 MiB of whole decodes: 2.07 GB, over
+    // the 2 GiB target. Whole decodes now get what windows AND instruments leave; the
+    // rest streams, as F53's long files do.
+    const uint64_t reserved = windowReserve + heldInstrumentBytes();
+    const uint64_t decodeAllowance = mDecodedBudgetBytes > reserved ? mDecodedBudgetBytes - reserved : 0;
+    // Whole decodes kept so far this sync, in path order. A file already decoded stays
+    // decoded only while it fits -- a song built track by track would otherwise keep
+    // the decodes it made while it was small -- or when it cannot stream at all.
+    uint64_t keptDecoded = 0;
+    auto keepsWithinAllowance = [&](const std::string& p, const std::shared_ptr<juce::AudioBuffer<float>>& b,
+                                    double sr, const std::string& rev) {
+        const uint64_t bytes = estimateFloatBufferBytes(b->getNumSamples(), b->getNumChannels()).value_or(0);
+        if (keptDecoded + bytes > decodeAllowance && canStream(p, sr, b->getNumSamples(), rev)) return false;
+        keptDecoded += bytes;
+        return true;
+    };
     for (const auto& path : referencedFiles) {
         juce::File file(path);
         if (!juce::File::isAbsolutePath(path)) {
@@ -3248,7 +3358,8 @@ void AudioEngine::updateAudioRegions(const std::vector<EngineAudioRegion>& regio
             const bool sameVersion = rev == newSnapshot->fileRevisions.end() || rev->second == revision;
             // F53 s4 (Q6): a long file held only so its stretches could be made lets go
             // once they are made -- it falls through below and streams.
-            if (sameVersion && !wouldStreamInstead(path, have->second, newSnapshot->fileSampleRates[path], revision)) continue;
+            if (sameVersion && !wouldStreamInstead(path, have->second, newSnapshot->fileSampleRates[path], revision)
+                && keepsWithinAllowance(path, have->second, newSnapshot->fileSampleRates[path], revision)) continue;
             newSnapshot->fileBuffers.erase(have); // the old version stays alive in the old snapshot
             newSnapshot->fileRevisions.erase(path);
         }
@@ -3276,7 +3387,8 @@ void AudioEngine::updateAudioRegions(const std::vector<EngineAudioRegion>& regio
             // F53 s4 (Q4): another engine may already hold THIS version of the file --
             // an export borrows what the live song decoded instead of decoding it again.
             if (auto shared = SharedMediaShelf::instance().findDecoded(path, revision);
-                shared.buffer && !wouldStreamInstead(path, shared.buffer, shared.sampleRate, revision)) {
+                shared.buffer && !wouldStreamInstead(path, shared.buffer, shared.sampleRate, revision)
+                && keepsWithinAllowance(path, shared.buffer, shared.sampleRate, revision)) {
                 adoptDecoded(shared.buffer, shared.sampleRate);
                 continue;
             }
@@ -3300,7 +3412,12 @@ void AudioEngine::updateAudioRegions(const std::vector<EngineAudioRegion>& regio
                 if (!need) continue; // unreachable after playbackShapeRefusal; kept as the arithmetic's own guard
                 // F53 s2: a long file every region plays straight through is not
                 // decoded at all -- each region gets a read-ahead window instead.
-                if (*need >= mStreamingThresholdBytes
+                // F73: so is a SHORT one once decoding it would take the song past the
+                // decoded-audio budget. 255 one-minute files are each small, and together
+                // asked for ~5.6 GB decoded; now files decode until the allowance is used
+                // and the rest stream.
+                const bool overBudget = keptDecoded + *need > decodeAllowance;
+                if ((*need >= mStreamingThresholdBytes || overBudget)
                     && canStream(path, reader->sampleRate, static_cast<int>(reader->lengthInSamples), revision)) {
                     adoptStreamedFile(path, *reader, revision, *newSnapshot);
                     continue;
@@ -3318,6 +3435,7 @@ void AudioEngine::updateAudioRegions(const std::vector<EngineAudioRegion>& regio
                     );
                     reader->read(buffer.get(), 0, static_cast<int>(reader->lengthInSamples), 0, true, true);
                     adoptDecoded(buffer, reader->sampleRate);
+                    keptDecoded += *need;
                     SharedMediaShelf::instance().offerDecoded(path, revision, buffer, reader->sampleRate);
                 } catch (const std::bad_alloc&) {
                     // Safe recovery if memory allocation fails (S-4)
@@ -3408,7 +3526,8 @@ void AudioEngine::updateAudioRegions(const std::vector<EngineAudioRegion>& regio
                     scheduleTempoStretch(region.regionId, need.cacheKey,
                         [path, revision, start, frames, copies](std::string& why) { return readStretchSource(path, revision, start, frames, why, copies); },
                         fileSR > 0.0 ? static_cast<double>(frames) / fileSR : 0.0, fileSR, need.plan.segments,
-                        need.semitones, 0, mDiskRenderThresholdBytes, region.reversed, region.pitchChanges);
+                        need.semitones, 0, stretchDiskThresholdFor(region, static_cast<uint64_t>(frames) * 2u * sizeof(float)),
+                        region.reversed, region.pitchChanges);
                     mRegionStretchStatuses[region.regionId] = StretchStatus::Pending;
                 }
                 continue;
@@ -3500,7 +3619,9 @@ void AudioEngine::updateAudioRegions(const std::vector<EngineAudioRegion>& regio
                 scheduleTempoStretch(region.regionId, cacheKey, [decoded](std::string&) { return decoded; },
                                      fileSR > 0.0 ? static_cast<double>(decoded->getNumSamples()) / fileSR : 0.0,
                                      fileSR, segmentSampleCounts, semitones, static_cast<int>(sourceWindow.startSample),
-                                     region.loopEnabled ? UINT64_MAX : mDiskRenderThresholdBytes, region.reversed, region.pitchChanges);
+                                     stretchDiskThresholdFor(region, static_cast<uint64_t>(sourceWindow.numSamples)
+                                         * static_cast<uint64_t>(decoded->getNumChannels()) * sizeof(float)),
+                                     region.reversed, region.pitchChanges);
                 mRegionStretchStatuses[region.regionId] = StretchStatus::Pending;
             } else {
                 auto stretched = AudioStretcher::stretchAndTransposeBufferForRegionSegmented(*(fbIt->second), fileSR, segmentSampleCounts, semitones, sourceWindow.startSample, region.reversed);
@@ -3694,10 +3815,37 @@ void AudioEngine::dropDerivedOfUnusedFilesLocked(const std::set<std::string>& re
 // F53 s4: finished tempo stretches kept on disk (DiskRender.h)
 // ---------------------------------------------------------------------------
 
+uint64_t AudioEngine::derivedBytesInMemoryLocked() const {
+    // The copies regions are PLAYING from memory, each buffer once. Spares in the cache are
+    // not counted: the cache evicts them to make room (its budget governs spares), so they
+    // must never send a playing copy to disk while an unused one stays in memory.
+    std::set<const juce::AudioBuffer<float>*> counted;
+    uint64_t total = 0;
+    for (const auto& [id, inUse] : mStretchInUse)
+        if (inUse.second && counted.insert(inUse.second.get()).second)
+            total += estimateFloatBufferBytes(inUse.second->getNumSamples(), inUse.second->getNumChannels()).value_or(0);
+    return total;
+}
+
+uint64_t AudioEngine::stretchDiskThresholdFor(const EngineAudioRegion& region, uint64_t expectedBytes) {
+    // F73: a stretch under 64 MiB was always kept in memory, and a song a region plays keeps
+    // its stretches past the cache budget -- so 256 one-minute regions made after a tempo
+    // edit held ~5 GB in memory between them (the 64-track run went to 3.6 GB). Now, once the
+    // copies regions play from memory and those heading there this sync would pass the derived
+    // budget, a new one goes to disk whatever its size and plays through a window.
+    // `expectedBytes` is an estimate (the source piece's length; a slower tempo makes it longer).
+    if (region.loopEnabled) return UINT64_MAX;   // a loop tiles its stretch, which a window cannot
+    if (mDerivedBytesAtSyncStart + mStretchBytesHeadingForMemory + expectedBytes > mDerivedCacheBudgetBytes) return 0;
+    mStretchBytesHeadingForMemory += expectedBytes;
+    return mDiskRenderThresholdBytes;
+}
+
 bool AudioEngine::stretchBelongsOnDisk(const EngineAudioRegion& region, uint64_t bytes) const {
     // An export is transient and reads its audio as fast as it can: it keeps its own
     // renders in memory. A loop tiles its stretch, which a window cannot do.
-    return !mIsOffline && !region.loopEnabled && bytes >= mDiskRenderThresholdBytes;
+    // F73: or once it would take the copies played from memory past their budget (stretchDiskThresholdFor).
+    return !mIsOffline && !region.loopEnabled
+        && (bytes >= mDiskRenderThresholdBytes || derivedBytesInMemoryLocked() + bytes > mDerivedCacheBudgetBytes);
 }
 
 std::shared_ptr<DiskRender> AudioEngine::moveStretchToDiskLocked(const juce::AudioBuffer<float>& stretched,
@@ -3850,6 +3998,21 @@ void AudioEngine::setStreamWindowSeconds(double seconds) {
     // Under 50 ms the reader would be racing every block; over a minute the window
     // stops saving memory. Either end is a mistake, not a setting.
     mStreamWindowSeconds = std::clamp(seconds, 0.05, 60.0);
+    mActiveWindowSeconds = mStreamWindowSeconds;
+}
+
+double AudioEngine::chooseWindowSeconds(size_t simultaneousRegions) const {
+    // Windows may take at most half the decoded-audio budget. Halving from the chosen
+    // length (4 s) down to 1 s: 255 one-minute tracks at once get 2-s windows (~365 MB)
+    // instead of 4-s ones (~630 MB). Never under 1 s by this rule -- below that the
+    // reader would refill hundreds of windows several times a second.
+    // (Stated for 48 kHz stereo, the common case; the reserve is arithmetic, not a measurement.)
+    double seconds = mStreamWindowSeconds;
+    const uint64_t half = mDecodedBudgetBytes / 2;
+    while (seconds > 1.0
+           && static_cast<uint64_t>(simultaneousRegions) * MediaStream::awakeBytesFor(seconds, 48000.0, 2) > half)
+        seconds = std::max(1.0, seconds / 2.0);
+    return seconds;
 }
 
 void AudioEngine::setStreamingThresholdForNewEngines(uint64_t bytes) {
@@ -3913,9 +4076,13 @@ void AudioEngine::attachRegionStreams(EngineAudioState& snapshot) {
         // Keep a live window across edits: re-opening it would cost a disk read
         // and a gap. Open a new one only for a different file, a changed file, or
         // one that stopped reading (it may read again now). A new stretch is a new file.
-        if (!entry.stream || entry.path != path || entry.revision != revision || entry.stream->hasFailed()) {
+        // F73: and one sized for a different song (the song grew past what its windows
+        // can afford, or shrank back): a song built track by track would otherwise keep
+        // its first tracks' big windows for good.
+        if (!entry.stream || entry.path != path || entry.revision != revision || entry.stream->hasFailed()
+            || entry.windowSeconds != mActiveWindowSeconds) {
             retireStream(entry.stream);
-            entry = {path, revision, openRegionStream(region, path, rate, stretch)};
+            entry = {path, revision, openRegionStream(region, path, rate, stretch), mActiveWindowSeconds};
         }
         live.insert(region.regionId);
         if (entry.stream) snapshot.regionStreams[region.regionId] = entry.stream;
@@ -3941,11 +4108,13 @@ std::shared_ptr<MediaStream> AudioEngine::openRegionStream(const EngineAudioRegi
     // F53 s4 (Q5): a region playback will not reach soon opens with no window; the
     // reader sets one aside when playback comes near. Opening a hundred regions no
     // longer reads a hundred windows here, on the message thread.
-    const bool parked = mode == MediaStream::Mode::RealTime
-        && !timelineReachesSoon(region.startBeat, region.startBeat + region.lengthBeats, timelineNow());
+    // F73: an export opens every stream parked; prepareStreamsForOfflineBlock wakes each
+    // as the render reaches it and lets it go after.
+    const bool parked = mode == MediaStream::Mode::Blocking
+        || !timelineReachesSoon(region.startBeat, region.startBeat + region.lengthBeats, timelineNow());
     const bool stretched = stretch != nullptr;
     std::string why;
-    auto stream = MediaStream::open(mFormatManager, file, mStreamWindowSeconds,
+    auto stream = MediaStream::open(mFormatManager, file, mActiveWindowSeconds,   // F73: sized for the song
                                     firstFrameFor(region, fileSR, stretched), mode, why, parked);
     if (stream == nullptr) {
         juce::ScopedLock sl(mStretchCacheLock);
@@ -4115,6 +4284,14 @@ ResourceReport AudioEngine::buildResourceReport() const {
         probe = mUnderrunProbe;
     }
     r.underruns = probe ? probe() : -1;
+    // F73: say what that count counts. The device is asked only on the message thread.
+    if (mDeviceManager != nullptr && juce::MessageManager::existsAndIsCurrentThread())
+        r.deviceDropoutCountMeans = describeAudioDevice(mDeviceManager).dropoutCountMeans;
+    r.callback = mCallbackTiming.snapshot();
+    r.messageThread = messageThreadWatch().snapshot();
+    r.engine.preparedStrips = static_cast<size_t>(getPreparedStripCount());
+    r.engine.loadedInstruments = static_cast<size_t>(getLoadedInstrumentCount());
+    r.engine.instrumentBytes = heldInstrumentBytes();
     return r;
 }
 
@@ -4696,7 +4873,11 @@ void AudioEngine::prepareStreamsForOfflineBlock(double startBeat, int numSamples
         if (resolved.stream == nullptr) continue;
         const auto& region = state->regions[i];
         const RegionBlock rb = regionBlockFor(region, resolved, sr, playheadSample, numSamples);
-        if (rb.startBlock >= rb.endBlock) continue;
+        if (rb.startBlock >= rb.endBlock) {
+            // F73: not in this block. One that began earlier has ended: its window goes.
+            if (region.startBeat < startBeat) resolved.stream->releaseAfterExportPassed();
+            continue;
+        }
         const auto tempo = fileTempoFor(region, rb.ratio, sr, rb.regionBpm, resolved.hasStretched);
         const auto span = streamSpanForBlock(clipStartFileSamplesFor(region, tempo, resolved.hasStretched), rb.ratio,
                                              playheadSample, rb.regionStartSample, rb.startBlock, rb.endBlock);
@@ -4864,134 +5045,27 @@ bool AudioEngine::hasAutomationLane(const std::vector<ProcessedAutomationLane>& 
     return false;
 }
 
+// F68 s2: all three of these answer through state/AutomationResolver.h, the one
+// interpolation rule the GUI and the agent use too. They used to be three private
+// copies of it (plus a cursor walk that was a fourth).
 float AudioEngine::getInterpolatedAutomationValue(const std::vector<ProcessedAutomationLane>& lanes, std::string_view parameterId, double beat, float defaultValue) const {
-    for (const auto& lane : lanes) {
-        if (automationIdMatches(lane, parameterId)) {
-            if (lane.points.empty()) {
-                return defaultValue;
-            }
-            if (beat < lane.points.front().beat) {
-                return lane.points.front().value;
-            }
-            if (beat >= lane.points.back().beat) {
-                return lane.points.back().value;
-            }
-            const auto upper = std::upper_bound(lane.points.begin(), lane.points.end(), beat,
-                [](double b, const AutomationPoint& point) { return b < point.beat; });
-            const auto& p1 = *(upper - 1);
-            const auto& p2 = *upper;
-            const double range = p2.beat - p1.beat;
-            if (range <= 0.0) return p1.value;
-            const double t = automationCurveProgress(p1.curveShape, (beat - p1.beat) / range);
-            return p1.value + static_cast<float>(t) * (p2.value - p1.value);
-        }
-    }
+    for (const auto& lane : lanes)
+        if (automationIdMatches(lane, parameterId)) return automation::valueAt(lane.points, beat, defaultValue);
     return defaultValue;
 }
 
 float AudioEngine::getInterpolatedAutomationValue(const std::vector<AutomationLane>& lanes, std::string_view parameterId, double beat, float defaultValue) const {
-    for (const auto& lane : lanes) {
-        if (lane.parameterId == parameterId) {
-            if (lane.points.empty()) {
-                return defaultValue;
-            }
-            if (beat < lane.points.front().beat) {
-                return lane.points.front().value;
-            }
-            if (beat >= lane.points.back().beat) {
-                return lane.points.back().value;
-            }
-            const auto upper = std::upper_bound(lane.points.begin(), lane.points.end(), beat,
-                [](double b, const AutomationPoint& point) { return b < point.beat; });
-            const auto& p1 = *(upper - 1);
-            const auto& p2 = *upper;
-            const double range = p2.beat - p1.beat;
-            if (range <= 0.0) return p1.value;
-            const double t = automationCurveProgress(p1.curveShape, (beat - p1.beat) / range);
-            return p1.value + static_cast<float>(t) * (p2.value - p1.value);
-        }
-    }
+    for (const auto& lane : lanes)
+        if (lane.parameterId == parameterId) return automation::valueAt(lane.points, beat, defaultValue);
     return defaultValue;
 }
 
+/** Kept as a name for the DSP callers; a binary search per call is cheap and needs no
+    per-track cursor state that a seek or a cycle wrap could leave stale. */
 float AudioEngine::getInterpolatedAutomationValueWithCursor(
-    const std::vector<ProcessedAutomationLane>& lanes, 
-    std::string_view parameterId, 
-    double beat, 
-    float defaultValue, 
-    int trackMeterIndex) const 
-{
-    if (trackMeterIndex < 0 || trackMeterIndex >= kMaxTracks) {
-        return getInterpolatedAutomationValue(lanes, parameterId, beat, defaultValue);
-    }
-    
-    for (const auto& lane : lanes) {
-        if (lane.parameterId == parameterId) {
-            if (lane.points.empty()) {
-                return defaultValue;
-            }
-            if (beat < lane.points.front().beat) {
-                return lane.points.front().value;
-            }
-            if (beat >= lane.points.back().beat) {
-                return lane.points.back().value;
-            }
-            if (mCursors == nullptr || trackMeterIndex < 0 || trackMeterIndex >= kMaxTracks) {
-                return getInterpolatedAutomationValue(lanes, parameterId, beat, defaultValue);
-            }
-            auto& autoCursors = mCursors->trackAutomationCursors[trackMeterIndex];
-            int cursorIndex = -1;
-            for (int cIdx = 0; cIdx < autoCursors.numCursors; ++cIdx) {
-                if (parameterId == autoCursors.cursors[cIdx].parameterId) {
-                    cursorIndex = cIdx;
-                    break;
-                }
-            }
-            if (cursorIndex == -1) {
-                if (autoCursors.numCursors < TrackAutomationCursors::kMaxCursors) {
-                    cursorIndex = autoCursors.numCursors++;
-                    size_t copyLen = std::min(parameterId.size(), sizeof(AutomationCursor::parameterId) - 1);
-                    std::memcpy(autoCursors.cursors[cursorIndex].parameterId, parameterId.data(), copyLen);
-                    autoCursors.cursors[cursorIndex].parameterId[copyLen] = '\0';
-                    autoCursors.cursors[cursorIndex].index = 0;
-                }
-            }
-            
-            static thread_local int dummyCursor = 0;
-            int& cursor = (cursorIndex != -1) ? autoCursors.cursors[cursorIndex].index : dummyCursor;
-            
-            int numPoints = static_cast<int>(lane.points.size());
-            
-            bool cursorValid = (cursor >= 0 && cursor < numPoints - 1 &&
-                                beat >= lane.points[cursor].beat &&
-                                beat < lane.points[cursor + 1].beat);
-                                
-            if (!cursorValid) {
-                if (cursor >= 0 && cursor < numPoints - 2 && 
-                    beat > lane.points[cursor + 1].beat && 
-                    beat < lane.points[cursor + 2].beat)
-                {
-                    cursor++;
-                }
-                else {
-                    auto it = std::upper_bound(lane.points.begin(), lane.points.end(), beat, 
-                        [](double b, const AutomationPoint& pt) {
-                            return b < pt.beat;
-                        });
-                    int idx = static_cast<int>(std::distance(lane.points.begin(), it)) - 1;
-                    cursor = std::clamp(idx, 0, numPoints - 2);
-                }
-            }
-            
-            const auto& p1 = lane.points[cursor];
-            const auto& p2 = lane.points[cursor + 1];
-            double range = p2.beat - p1.beat;
-            if (range <= 0.0) return p1.value;
-            double t = automationCurveProgress(p1.curveShape, (beat - p1.beat) / range);
-            return p1.value + static_cast<float>(t) * (p2.value - p1.value);
-        }
-    }
-    return defaultValue;
+    const std::vector<ProcessedAutomationLane>& lanes, std::string_view parameterId,
+    double beat, float defaultValue, int /*trackMeterIndex*/) const {
+    return getInterpolatedAutomationValue(lanes, parameterId, beat, defaultValue);
 }
 
 void AudioEngine::updatePluginAutomationParametersMessageThread(double beat) {
@@ -5022,6 +5096,34 @@ void AudioEngine::updatePluginAutomationParametersMessageThread(double beat) {
     }
 }
 
+bool AudioEngine::capturePluginState(const std::string& trackId, InsertEffect& effect, std::string& error) {
+    if (effect.type != EffectType::VstPlugin || !effect.pluginUnavailableReason.empty()) return true;
+    auto* instance = getPluginInstance(trackId, effect.id);
+    if (!instance) return true;
+    try {
+        juce::MemoryBlock state; instance->getStateInformation(state);
+        if (state.getSize() == 0 || state.getSize() > 16u * 1024u * 1024u) {
+            error = "Plugin '" + effect.pluginName + "' returned empty state or exceeded 16 MiB."; return false;
+        }
+        effect.stateBase64 = juce::Base64::toBase64(state.getData(), state.getSize()).toStdString();
+        effect.parameters = capturedPluginParameters(*instance);
+        const auto index = getMeterIndexForTrack(trackId);
+        auto* mirror = trackId == "master" ? &mMasterPluginMirror : (index >= 0 && index < kMaxTracks ? &mMainTrackMirrors[index] : nullptr);
+        if (mirror) for (auto& item : mirror->plugins) if (item.instance == instance) item.savedState = effect.stateBase64;
+        return true;
+    } catch (const std::exception& e) { error = "Cannot save plugin '" + effect.pluginName + "': " + e.what(); }
+    catch (...) { error = "Cannot save plugin '" + effect.pluginName + "': unknown plugin exception."; }
+    return false;
+}
+
+bool AudioEngine::capturePluginStates(ProjectState& project, std::string& error) {
+    for (auto& track : project.tracks) for (auto& effect : track.inserts)
+        if (!capturePluginState(track.id, effect, error)) return false;
+    for (auto& effect : project.masterInserts)
+        if (!capturePluginState("master", effect, error)) return false;
+    return true;
+}
+
 bool AudioEngine::isPluginFailedForTrack(const std::string& trackId) const {
     int meterIdx = getMeterIndexForTrack(trackId);
     if (meterIdx < 0 || meterIdx >= kMaxTracks) return false;
@@ -5045,496 +5147,306 @@ void AudioEngine::quarantinePlugin(const std::string& pathOrIdentifier) {
     }
 }
 
-void AudioEngine::updateEqCompDsp(TrackDsp& dsp, const ProcessedInsert& fx, const std::vector<ProcessedAutomationLane>& lanes, int insertIdx, double beat, double sr) {
-    int safeIdx = std::clamp(insertIdx, 0, 7);
-    const auto& ids = gPrecomputedInsertIds.ids[safeIdx];
-    
-    if (fx.type == EffectType::EQ) {
-        float defaultHpFreq = fx.eqHpFreq;
-        float defaultHpQ = fx.eqHpQ;
-        float defaultPeakFreq = fx.eqPeakFreq;
-        float defaultPeakQ = fx.eqPeakQ;
-        float defaultPeakGainDb = fx.eqPeakGain;
+namespace {
 
-        bool hpAutomated = hasAutomationLane(lanes, ids.hpFreqId) || hasAutomationLane(lanes, ids.hpQId);
-        if (auto* coeffs = dsp.chain.get<0>().state.get()) {
-            float hpFreq = hpAutomated ? getInterpolatedAutomationValue(lanes, ids.hpFreqId, beat, defaultHpFreq) : defaultHpFreq;
-            float hpQ = hpAutomated ? getInterpolatedAutomationValue(lanes, ids.hpQId, beat, defaultHpQ) : defaultHpQ;
-            
-            if (hpAutomated || hpFreq != dsp.dspCache.lastHpFreq || hpQ != dsp.dspCache.lastHpQ) {
-                dsp.dspCache.lastHpFreq = hpFreq;
-                dsp.dspCache.lastHpQ = hpQ;
-                if (hpAutomated) {
-                    updateHighPassCoefficients(*coeffs, static_cast<float>(sr), hpFreq, hpQ);
-                } else if (fx.hpCoefficients != nullptr) {
-                    copyRawCoefficients(*coeffs, *fx.hpCoefficients);
-                } else {
-                    updateHighPassCoefficients(*coeffs, static_cast<float>(sr), hpFreq, hpQ);
-                }
-            }
+inline bool sanitizeAudioBlock(juce::dsp::AudioBlock<float>& block, int numSamples) noexcept {
+    bool hadNonFinite = false;
+    const size_t numCh = block.getNumChannels();
+    for (size_t ch = 0; ch < numCh; ++ch) {
+        float* ptr = block.getChannelPointer(ch);
+        for (int s = 0; s < numSamples; ++s) {
+            const float v = ptr[s];
+            if (!std::isfinite(v)) { ptr[s] = 0.0f; hadNonFinite = true; }
+            else if (std::abs(v) < 1e-20f) { ptr[s] = 0.0f; }
         }
+    }
+    return hadNonFinite;
+}
 
-        bool peakAutomated = hasAutomationLane(lanes, ids.peakFreqId) || hasAutomationLane(lanes, ids.peakQId) || hasAutomationLane(lanes, ids.peakGainId);
-        if (auto* coeffs = dsp.chain.get<1>().state.get()) {
-            float peakFreq = peakAutomated ? getInterpolatedAutomationValue(lanes, ids.peakFreqId, beat, defaultPeakFreq) : defaultPeakFreq;
-            float peakQ = peakAutomated ? getInterpolatedAutomationValue(lanes, ids.peakQId, beat, defaultPeakQ) : defaultPeakQ;
-            float peakGainDb = peakAutomated ? getInterpolatedAutomationValue(lanes, ids.peakGainId, beat, defaultPeakGainDb) : defaultPeakGainDb;
-            
-            if (peakAutomated || peakFreq != dsp.dspCache.lastPeakFreq || peakQ != dsp.dspCache.lastPeakQ || peakGainDb != dsp.dspCache.lastPeakGainDb) {
-                dsp.dspCache.lastPeakFreq = peakFreq;
-                dsp.dspCache.lastPeakQ = peakQ;
-                dsp.dspCache.lastPeakGainDb = peakGainDb;
-                if (peakAutomated) {
-                    updatePeakFilterCoefficients(*coeffs, static_cast<float>(sr), peakFreq, peakQ, peakGainDb);
-                } else if (fx.peakCoefficients != nullptr) {
-                    copyRawCoefficients(*coeffs, *fx.peakCoefficients);
-                } else {
-                    updatePeakFilterCoefficients(*coeffs, static_cast<float>(sr), peakFreq, peakQ, peakGainDb);
-                }
-            }
-        }
+inline float blockPeakAbs(const juce::dsp::AudioBlock<float>& block, int numSamples) noexcept {
+    float peak = 0.0f;
+    for (size_t ch = 0; ch < block.getNumChannels(); ++ch) {
+        const float* ptr = block.getChannelPointer(ch);
+        for (int s = 0; s < numSamples; ++s) peak = std::max(peak, std::abs(ptr[s]));
+    }
+    return peak;
+}
 
-        dsp.chain.setBypassed<0>(false);
-        dsp.chain.setBypassed<1>(false);
-    } else if (fx.type == EffectType::Compressor) {
-        auto& comp = dsp.chain.get<2>();
-        
-        float defaultThreshold = fx.compThreshold;
-        float defaultRatio = fx.compRatio;
-        float defaultAttack = fx.compAttack;
-        float defaultRelease = fx.compRelease;
-
-        bool compAutomated = hasAutomationLane(lanes, ids.thresholdId) || hasAutomationLane(lanes, ids.ratioId) || hasAutomationLane(lanes, ids.attackId) || hasAutomationLane(lanes, ids.releaseId);
-        float threshold = compAutomated ? getInterpolatedAutomationValue(lanes, ids.thresholdId, beat, defaultThreshold) : defaultThreshold;
-        float ratio = std::max(1.0f, compAutomated ? getInterpolatedAutomationValue(lanes, ids.ratioId, beat, defaultRatio) : defaultRatio);
-        float attack = compAutomated ? getInterpolatedAutomationValue(lanes, ids.attackId, beat, defaultAttack) : defaultAttack;
-        float release = compAutomated ? getInterpolatedAutomationValue(lanes, ids.releaseId, beat, defaultRelease) : defaultRelease;
-
-        if (compAutomated || threshold != dsp.dspCache.lastThreshold || ratio != dsp.dspCache.lastRatio || attack != dsp.dspCache.lastAttack || release != dsp.dspCache.lastRelease) {
-            dsp.dspCache.lastThreshold = threshold;
-            dsp.dspCache.lastRatio = ratio;
-            dsp.dspCache.lastAttack = attack;
-            dsp.dspCache.lastRelease = release;
-            comp.setThreshold(threshold);
-            comp.setRatio(ratio);
-            comp.setAttack(attack);
-            comp.setRelease(release);
-        }
-        if (!fx.sidechainTrackId.empty()) {
-            dsp.chain.setBypassed<2>(true);
-        } else {
-            dsp.chain.setBypassed<2>(false);
-        }
+inline void applyBlockGain(juce::dsp::AudioBlock<float>& block, int numSamples, float gain) noexcept {
+    if (std::abs(gain - 1.0f) < 1e-4f) return;
+    for (size_t ch = 0; ch < block.getNumChannels(); ++ch) {
+        float* ptr = block.getChannelPointer(ch);
+        for (int s = 0; s < numSamples; ++s) ptr[s] *= gain;
     }
 }
 
-void AudioEngine::updateReverbDsp(TrackDsp& dsp, const ProcessedInsert& fx, const std::vector<ProcessedAutomationLane>& lanes, int insertIdx, double beat) {
-    if (fx.type == EffectType::Reverb) {
-        auto& verb = dsp.chain.get<3>();
-        int safeIdx = std::clamp(insertIdx, 0, 7);
-        const auto& ids = gPrecomputedInsertIds.ids[safeIdx];
-        
-        float defaultRoomSize = fx.reverbRoomSize;
-        float defaultDamping = fx.reverbDamping;
-        float defaultWetLevel = fx.reverbWetLevel;
-        float defaultDryLevel = fx.reverbDryLevel;
-        float defaultWidth = fx.reverbWidth;
-
-        bool automated = hasAutomationLane(lanes, ids.roomSizeId) || hasAutomationLane(lanes, ids.dampingId) ||
-                         hasAutomationLane(lanes, ids.wetLevelId) || hasAutomationLane(lanes, ids.dryLevelId) ||
-                         hasAutomationLane(lanes, ids.widthId);
-
-        float roomSize = automated ? getInterpolatedAutomationValue(lanes, ids.roomSizeId, beat, defaultRoomSize) : defaultRoomSize;
-        float damping = automated ? getInterpolatedAutomationValue(lanes, ids.dampingId, beat, defaultDamping) : defaultDamping;
-        float wetLevel = automated ? getInterpolatedAutomationValue(lanes, ids.wetLevelId, beat, defaultWetLevel) : defaultWetLevel;
-        float dryLevel = automated ? getInterpolatedAutomationValue(lanes, ids.dryLevelId, beat, defaultDryLevel) : defaultDryLevel;
-        float width = automated ? getInterpolatedAutomationValue(lanes, ids.widthId, beat, defaultWidth) : defaultWidth;
-
-        if (automated || roomSize != dsp.dspCache.lastRoomSize || damping != dsp.dspCache.lastDamping || 
-            wetLevel != dsp.dspCache.lastWetLevel || dryLevel != dsp.dspCache.lastDryLevel || width != dsp.dspCache.lastWidth) {
-            
-            dsp.dspCache.lastRoomSize = roomSize;
-            dsp.dspCache.lastDamping = damping;
-            dsp.dspCache.lastWetLevel = wetLevel;
-            dsp.dspCache.lastDryLevel = dryLevel;
-            dsp.dspCache.lastWidth = width;
-
-            juce::Reverb::Parameters p;
-            p.roomSize = roomSize;
-            p.damping = damping;
-            p.wetLevel = wetLevel;
-            p.dryLevel = dryLevel;
-            p.width = width;
-            verb.setParameters(p);
-        }
-        dsp.chain.setBypassed<3>(false);
-    }
+inline void updateSlotReverb(SlotDsp& slot, float room, float damp, float wet, float dry, float width) {
+    auto& c = slot.dspCache;
+    if (room == c.lastRoomSize && damp == c.lastDamping && wet == c.lastWetLevel &&
+        dry == c.lastDryLevel && width == c.lastWidth) return;
+    c.lastRoomSize = room; c.lastDamping = damp; c.lastWetLevel = wet; c.lastDryLevel = dry; c.lastWidth = width;
+    juce::Reverb::Parameters p;
+    p.roomSize = room; p.damping = damp; p.wetLevel = wet; p.dryLevel = dry; p.width = width;
+    slot.reverb.setParameters(p);
 }
 
-/**
- * Walk one insert chain and note which built-in effect of each type is live,
- * updating the EQ / compressor / reverb processor chain on the way past.
- *
- * WHY THE CHAIN IS UPDATED HERE AND NOT WITH THE OTHERS. EQ, compressor and
- * reverb are welded into one juce::dsp::ProcessorChain that is processed as a
- * single unit, so their SETTINGS have to be in place before the chain runs,
- * which is before any of the other effects. The rest are separate objects and
- * are dispatched in processShapingInserts / processTimeBasedInserts.
- *
- * Audio thread: reads a published snapshot; allocates nothing, takes no lock.
- */
-ActiveBuiltInInserts AudioEngine::classifyBuiltInInserts(TrackDsp& dsp,
-                                                         const ProcessedInsert* inserts, size_t numInserts,
-                                                         const std::vector<ProcessedAutomationLane>& lanes,
-                                                         double startBeat, double sr) {
-    ActiveBuiltInInserts active;
-    for (size_t i = 0; i < numInserts; ++i) {
-        const auto& fx = inserts[i];
-        // A hosted VST is run by its own plugin instance further down, and a
-        // bypassed insert is not run at all. That is the bypass rule, and it is
-        // now the same rule in both places an insert can be put.
-        if (fx.type == EffectType::VstPlugin || fx.isBypassed) continue;
-        const int idx = static_cast<int>(i);
-        switch (fx.type) {
-            case EffectType::EQ:
-                updateEqCompDsp(dsp, fx, lanes, idx, startBeat, sr);
-                break;
-            case EffectType::Compressor:
-                updateEqCompDsp(dsp, fx, lanes, idx, startBeat, sr);
-                active.compressor = &fx; active.compressorIdx = idx;
-                break;
-            case EffectType::Reverb:      updateReverbDsp(dsp, fx, lanes, idx, startBeat); break;
-            case EffectType::Delay:       active.delay = &fx;       active.delayIdx = idx; break;
-            case EffectType::Chorus:      active.chorus = &fx;      active.chorusIdx = idx; break;
-            case EffectType::Limiter:     active.limiter = &fx;     active.limiterIdx = idx; break;
-            case EffectType::AmpSim:      active.ampSim = &fx;      active.ampSimIdx = idx; break;
-            case EffectType::Pedalboard:  active.pedalboard = &fx;  active.pedalboardIdx = idx; break;
-            case EffectType::Gate:        active.gate = &fx;        active.gateIdx = idx; break;
-            case EffectType::DeEsser:     active.deEsser = &fx;     active.deEsserIdx = idx; break;
-            case EffectType::Saturation:  active.saturation = &fx;  active.saturationIdx = idx; break;
-            case EffectType::StereoWidth: active.stereoWidth = &fx; active.stereoWidthIdx = idx; break;
-            case EffectType::PitchShift:  active.pitchShift = &fx;  active.pitchShiftIdx = idx; break;
-            case EffectType::ModulationDelay: active.modDelay = &fx; active.modDelayIdx = idx; break;
-            default: break;
-        }
-    }
-    return active;
+inline void updateSlotCompressor(SlotDsp& slot, float thresh, float ratio, float attack, float release) {
+    auto& c = slot.dspCache;
+    if (thresh == c.lastThreshold && ratio == c.lastRatio && attack == c.lastAttack && release == c.lastRelease) return;
+    c.lastThreshold = thresh; c.lastRatio = ratio; c.lastAttack = attack; c.lastRelease = release;
+    slot.compressor.setThreshold(thresh);
+    slot.compressor.setRatio(std::max(1.0f, ratio));
+    slot.compressor.setAttack(attack);
+    slot.compressor.setRelease(release);
 }
 
-/** The tone-and-shape half of the chain, in the order the track path has always
-    run it. Audio thread: allocates nothing, takes no lock. */
-void AudioEngine::processShapingInserts(TrackDsp& dsp, const ActiveBuiltInInserts& active,
+} // namespace
+
+float AudioEngine::resolveSlotParam(const std::vector<ProcessedAutomationLane>& lanes,
+                                    int slotIdx, std::string_view fxId,
+                                    std::string_view param, float fallback, double beat) const {
+    for (const auto& lane : lanes) {
+        if (!lane.isInsert || lane.insertParamName != param || lane.points.empty()) continue;
+        const bool idMatch = !lane.insertId.empty() && !fxId.empty() && lane.insertId == fxId;
+        const bool idxMatch = (lane.insertId.empty() || fxId.empty()) && lane.insertIndex == slotIdx;
+        if (idMatch || idxMatch)
+            return automation::valueAt(lane.points, beat, fallback);
+    }
+    return fallback;
+}
+
+namespace {
+/** F70: the amp voice's settings for this block, read through automation like every knob.
+    `cab_model` -1 (absent) means the voice's own cabinet; `cab_sim` off still means no cabinet,
+    so the one switch an older song or preset used keeps its meaning. */
+template <typename Param>
+rig::AmpSettings ampVoiceSettings(int model, const ProcessedInsert& fx, Param&& p) {
+    rig::AmpSettings s;
+    s.model = static_cast<rig::AmpModel>(model);
+    s.inputGainDb = std::clamp(p("input_gain", fx.ampInputGain), -12.0f, 12.0f);
+    s.gain = std::clamp(p("gain", fx.ampGain), 0.0f, 10.0f);
+    s.bassDb = std::clamp(p("bass", fx.ampBass), -12.0f, 12.0f);
+    s.midDb = std::clamp(p("mid", fx.ampMid), -12.0f, 12.0f);
+    s.trebleDb = std::clamp(p("treble", fx.ampTreble), -12.0f, 12.0f);
+    s.presenceDb = std::clamp(p("presence", fx.ampPresence), -12.0f, 12.0f);
+    s.output = std::clamp(p("master", fx.ampMaster), 0.0f, 2.0f);
+    const int cab = static_cast<int>(std::lround(p("cab_model", fx.ampCabModel)));
+    s.cab = (cab < 0 || cab >= rig::kCabModelCount) ? rig::voiceSpec(s.model).defaultCab : static_cast<rig::CabModel>(cab);
+    if (p("cab_sim", fx.ampCabSim) < 0.5f) s.cab = rig::CabModel::None;
+    s.micPosition = std::clamp(p("mic_position", fx.ampMic), 0.0f, 1.0f);
+    return s;
+}
+} // namespace
+
+void AudioEngine::processSlotCoreEffect(SlotDsp& slot, int slotIdx, const ProcessedInsert& fx,
                                         const std::vector<ProcessedAutomationLane>& lanes,
-                                        juce::dsp::ProcessContextReplacing<float>& ctx, double beat) {
-    // ProcessedAutomationLane already carries the parsed slot and parameter.
-    // Looking it up this way avoids constructing lane-id strings on the audio
-    // thread and works for every id sourced from EffectMetadata.
-    const auto automated = [this, &lanes, beat](int insertIdx, std::string_view param, float fallback) {
-        for (const auto& lane : lanes) {
-            if (lane.isInsert && lane.insertIndex == insertIdx && lane.insertParamName == param && !lane.points.empty())
-                return getInterpolatedAutomationValue(lanes, lane.parameterId, beat, fallback);
+                                        juce::dsp::ProcessContextReplacing<float>& ctx,
+                                        int numSamples, double beat, double sr, float& outGrDb) {
+    auto p = [&](std::string_view name, float def) { return resolveSlotParam(lanes, slotIdx, fx.id, name, def, beat); };
+    if (fx.type == EffectType::EQ) {
+        slot.eq.setParams(p("hp_freq", fx.eqHpFreq), p("hp_q", fx.eqHpQ), p("low_freq", fx.eqLowFreq), p("low_gain", fx.eqLowGain),
+                          p("peak_freq", fx.eqPeakFreq), p("peak_q", fx.eqPeakQ), p("peak_gain", fx.eqPeakGain),
+                          p("high_freq", fx.eqHighFreq), p("high_gain", fx.eqHighGain), p("lp_freq", fx.eqLpFreq), p("lp_q", fx.eqLpQ), sr);
+        slot.eq.process(ctx);
+    } else if (fx.type == EffectType::Compressor) {
+        const float thresh = p("threshold", fx.compThreshold), ratio = std::max(1.0f, p("ratio", fx.compRatio));
+        const float attack = p("attack", fx.compAttack), release = p("release", fx.compRelease), makeup = p("makeup_gain", fx.compMakeupGain);
+        if (!fx.sidechainTrackId.empty()) {
+            const int scIdx = fx.sidechainMeterIndex;
+            const juce::AudioBuffer<float>* scBuf = (scIdx >= 0 && scIdx < kMaxTracks) ? &mTrackSidechainBuffers[scIdx] : nullptr;
+            slot.sidechainComp.process(ctx.getOutputBlock(), scBuf, numSamples, sr, thresh, ratio, attack, release, makeup);
+            outGrDb = slot.sidechainComp.lastGainReductionDb;
+        } else {
+            updateSlotCompressor(slot, thresh, ratio, attack, release);
+            const float inPeak = blockPeakAbs(ctx.getOutputBlock(), numSamples);
+            slot.compressor.process(ctx);
+            const float outPeak = blockPeakAbs(ctx.getOutputBlock(), numSamples);
+            outGrDb = (inPeak > 1e-5f && outPeak < inPeak) ? (juce::Decibels::gainToDecibels(inPeak) - juce::Decibels::gainToDecibels(std::max(1e-5f, outPeak))) : 0.0f;
+            applyBlockGain(ctx.getOutputBlock(), numSamples, juce::Decibels::decibelsToGain(std::clamp(makeup, -12.0f, 24.0f)));
         }
-        return fallback;
-    };
-    if (active.gate != nullptr) {
-        dsp.gate.process(ctx,
-            automated(active.gateIdx, "threshold", active.gate->gateThreshold),
-            automated(active.gateIdx, "release", active.gate->gateRelease));
-    }
-    if (active.deEsser != nullptr) {
-        dsp.deEsser.process(ctx,
-            automated(active.deEsserIdx, "freq", active.deEsser->deesserFreq),
-            automated(active.deEsserIdx, "threshold", active.deEsser->deesserThreshold),
-            automated(active.deEsserIdx, "amount", active.deEsser->deesserAmount));
-    }
-    if (active.saturation != nullptr) {
-        dsp.saturation.process(ctx,
-            automated(active.saturationIdx, "drive", active.saturation->satDrive),
-            automated(active.saturationIdx, "warmth", active.saturation->satWarmth),
-            automated(active.saturationIdx, "mix", active.saturation->satMix));
-    }
-    if (active.pedalboard != nullptr) {
-        auto p = active.pedalboard->pedalParams;
-        const int i = active.pedalboardIdx;
-        p.overdriveEnable = automated(i, "overdrive_enable", p.overdriveEnable);
-        p.overdriveDrive = automated(i, "overdrive_drive", p.overdriveDrive);
-        p.overdriveTone = automated(i, "overdrive_tone", p.overdriveTone);
-        p.overdriveLevel = automated(i, "overdrive_level", p.overdriveLevel);
-        p.fuzzEnable = automated(i, "fuzz_enable", p.fuzzEnable);
-        p.fuzzFuzz = automated(i, "fuzz_fuzz", p.fuzzFuzz);
-        p.fuzzTone = automated(i, "fuzz_tone", p.fuzzTone);
-        p.fuzzLevel = automated(i, "fuzz_level", p.fuzzLevel);
-        p.phaserEnable = automated(i, "phaser_enable", p.phaserEnable);
-        p.phaserRate = automated(i, "phaser_rate", p.phaserRate);
-        p.phaserDepth = automated(i, "phaser_depth", p.phaserDepth);
-        p.phaserFeedback = automated(i, "phaser_feedback", p.phaserFeedback);
-        p.flangerEnable = automated(i, "flanger_enable", p.flangerEnable);
-        p.flangerRate = automated(i, "flanger_rate", p.flangerRate);
-        p.flangerDepth = automated(i, "flanger_depth", p.flangerDepth);
-        p.flangerFeedback = automated(i, "flanger_feedback", p.flangerFeedback);
-        p.tremoloEnable = automated(i, "tremolo_enable", p.tremoloEnable);
-        p.tremoloRate = automated(i, "tremolo_rate", p.tremoloRate);
-        p.tremoloDepth = automated(i, "tremolo_depth", p.tremoloDepth);
-        p.autowahEnable = automated(i, "autowah_enable", p.autowahEnable);
-        p.autowahSens = automated(i, "autowah_sens", p.autowahSens);
-        p.autowahFreq = automated(i, "autowah_freq", p.autowahFreq);
-        p.gateEnable = automated(i, "gate_enable", p.gateEnable);
-        p.gateThreshold = automated(i, "gate_threshold", p.gateThreshold);
-        p.gateRelease = automated(i, "gate_release", p.gateRelease);
-        dsp.pedalboard.process(ctx, p);
-    }
-    if (active.ampSim != nullptr) {
-        const int i = active.ampSimIdx;
-        dsp.ampSim.process(ctx,
-            automated(i, "gain", active.ampSim->ampGain), automated(i, "bass", active.ampSim->ampBass),
-            automated(i, "mid", active.ampSim->ampMid), automated(i, "treble", active.ampSim->ampTreble),
-            automated(i, "presence", active.ampSim->ampPresence), automated(i, "master", active.ampSim->ampMaster),
-            automated(i, "cab_sim", active.ampSim->ampCabSim));
-    }
-    if (active.pitchShift != nullptr) {
-        dsp.pitchShift.process(ctx,
-            automated(active.pitchShiftIdx, "semitones", active.pitchShift->pitchSemitones),
-            automated(active.pitchShiftIdx, "cents", active.pitchShift->pitchCents));
-    }
-    if (active.stereoWidth != nullptr) {
-        dsp.stereoWidth.process(ctx, automated(active.stereoWidthIdx, "width", active.stereoWidth->stereoWidthPercent));
-    }
-    if (active.modDelay != nullptr) {
-        const int i = active.modDelayIdx;
-        dsp.modDelay.process(ctx,
-            automated(i, "delay_ms", active.modDelay->modDelayMs), automated(i, "rate", active.modDelay->modDelayRate),
-            automated(i, "depth", active.modDelay->modDelayDepth), automated(i, "feedback", active.modDelay->modDelayFeedback),
-            automated(i, "mix", active.modDelay->modDelayMix));
+    } else if (fx.type == EffectType::Reverb && slot.buffersPrepared) {
+        updateSlotReverb(slot, p("room_size", fx.reverbRoomSize), p("damping", fx.reverbDamping),
+                         p("wet_level", fx.reverbWetLevel), p("dry_level", fx.reverbDryLevel), p("width", fx.reverbWidth));
+        slot.reverb.process(ctx);
     }
 }
 
-/** The sidechain compressor and the three time-based effects, all of which read
-    automation lanes and so need the beat and the sample rate.
-    Audio thread: allocates nothing, takes no lock. */
-void AudioEngine::processTimeBasedInserts(TrackDsp& dsp, const ActiveBuiltInInserts& active,
-                                          const std::vector<ProcessedAutomationLane>& lanes,
-                                          juce::dsp::ProcessContextReplacing<float>& ctx,
-                                          int numSamples, double startBeat, double sr) {
-    if (active.compressor != nullptr && !active.compressor->sidechainTrackId.empty()) {
-        const auto& ids = gPrecomputedInsertIds.ids[std::clamp(active.compressorIdx, 0, 7)];
-        const auto* fx = active.compressor;
-        float threshold = hasAutomationLane(lanes, ids.thresholdId) ? getInterpolatedAutomationValue(lanes, ids.thresholdId, startBeat, fx->compThreshold) : fx->compThreshold;
-        float ratio = std::max(1.0f, hasAutomationLane(lanes, ids.ratioId) ? getInterpolatedAutomationValue(lanes, ids.ratioId, startBeat, fx->compRatio) : fx->compRatio);
-        float attack = hasAutomationLane(lanes, ids.attackId) ? getInterpolatedAutomationValue(lanes, ids.attackId, startBeat, fx->compAttack) : fx->compAttack;
-        float release = hasAutomationLane(lanes, ids.releaseId) ? getInterpolatedAutomationValue(lanes, ids.releaseId, startBeat, fx->compRelease) : fx->compRelease;
-
-        const juce::AudioBuffer<float>* sidechainBuf = nullptr;
-        // R25 s3 rule 2: resolved on the message thread when this snapshot was
-        // published. The audio thread must not walk mTrackMeterMap.
-        int scMeterIdx = fx->sidechainMeterIndex;
-        if (scMeterIdx >= 0 && scMeterIdx < kMaxTracks) {
-            sidechainBuf = &mTrackSidechainBuffers[scMeterIdx];
+void AudioEngine::processSlotTimeAndDynEffect(SlotDsp& slot, int slotIdx, const ProcessedInsert& fx,
+                                              const std::vector<ProcessedAutomationLane>& lanes,
+                                              juce::dsp::ProcessContextReplacing<float>& ctx,
+                                              double beat, float& outGrDb) {
+    auto p = [&](std::string_view name, float def) { return resolveSlotParam(lanes, slotIdx, fx.id, name, def, beat); };
+    if (fx.type == EffectType::Delay && slot.buffersPrepared) {
+        float delayMs = p("delay_ms", fx.delayMs);
+        if (p("sync", fx.delaySync) >= 0.5f) {
+            const double syncBeats = std::max(0.01, static_cast<double>(p("sync_beats", fx.delaySyncBeats)));
+            const double spanSec = mTimeConverter.audioView().beatsToSecondsSpan(beat, beat + syncBeats);
+            delayMs = std::clamp(static_cast<float>(spanSec * 1000.0), 1.0f, 2000.0f);
         }
-        dsp.sidechainComp.process(ctx.getOutputBlock(), sidechainBuf, numSamples, sr, threshold, ratio, attack, release);
-    }
-
-    if (active.delay != nullptr) {
-        const auto& ids = gPrecomputedInsertIds.ids[std::clamp(active.delayIdx, 0, 7)];
-        const auto* fx = active.delay;
-        float delayMs = hasAutomationLane(lanes, ids.delayMsId) ? getInterpolatedAutomationValue(lanes, ids.delayMsId, startBeat, fx->delayMs) : fx->delayMs;
-        float feedback = hasAutomationLane(lanes, ids.delayFeedbackId) ? getInterpolatedAutomationValue(lanes, ids.delayFeedbackId, startBeat, fx->delayFeedback) : fx->delayFeedback;
-        float mix = hasAutomationLane(lanes, ids.delayMixId) ? getInterpolatedAutomationValue(lanes, ids.delayMixId, startBeat, fx->delayMix) : fx->delayMix;
-        dsp.delay.process(ctx, delayMs, feedback, mix);
-    }
-
-    if (active.chorus != nullptr) {
-        const auto& ids = gPrecomputedInsertIds.ids[std::clamp(active.chorusIdx, 0, 7)];
-        const auto* fx = active.chorus;
-        float rate = hasAutomationLane(lanes, ids.chorusRateId) ? getInterpolatedAutomationValue(lanes, ids.chorusRateId, startBeat, fx->chorusRate) : fx->chorusRate;
-        float depth = hasAutomationLane(lanes, ids.chorusDepthId) ? getInterpolatedAutomationValue(lanes, ids.chorusDepthId, startBeat, fx->chorusDepth) : fx->chorusDepth;
-        float mix = hasAutomationLane(lanes, ids.chorusMixId) ? getInterpolatedAutomationValue(lanes, ids.chorusMixId, startBeat, fx->chorusMix) : fx->chorusMix;
-        dsp.chorus.process(ctx, rate, depth, mix);
-    }
-
-    if (active.limiter != nullptr) {
-        const auto& ids = gPrecomputedInsertIds.ids[std::clamp(active.limiterIdx, 0, 7)];
-        const auto* fx = active.limiter;
-        float ceiling = hasAutomationLane(lanes, ids.limiterCeilingId) ? getInterpolatedAutomationValue(lanes, ids.limiterCeilingId, startBeat, fx->limiterCeiling) : fx->limiterCeiling;
-        float release = hasAutomationLane(lanes, ids.limiterReleaseId) ? getInterpolatedAutomationValue(lanes, ids.limiterReleaseId, startBeat, fx->limiterRelease) : fx->limiterRelease;
-        dsp.limiter.process(ctx, ceiling, release);
+        slot.delay.process(ctx, delayMs, p("feedback", fx.delayFeedback), p("mix", fx.delayMix));
+    } else if (fx.type == EffectType::Chorus && slot.buffersPrepared) {
+        slot.chorus.process(ctx, p("rate", fx.chorusRate), p("depth", fx.chorusDepth), p("mix", fx.chorusMix));
+    } else if (fx.type == EffectType::Limiter) {
+        slot.limiter.process(ctx, p("ceiling", fx.limiterCeiling), p("release", fx.limiterRelease));
+        outGrDb = slot.limiter.lastGainReductionDb();
+    } else if (fx.type == EffectType::Gate) {
+        slot.gate.process(ctx, p("threshold", fx.gateThreshold), p("release", fx.gateRelease),
+                          p("attack", fx.gateAttack), p("hold", fx.gateHold), p("range", fx.gateRange));
+        outGrDb = slot.gate.lastGainReductionDb();
+    } else if (fx.type == EffectType::DeEsser) {
+        slot.deEsser.process(ctx, p("freq", fx.deesserFreq), p("threshold", fx.deesserThreshold), p("amount", fx.deesserAmount));
+        outGrDb = slot.deEsser.lastGainReductionDb();
     }
 }
 
-/**
- * THE ONE INSERT SWITCH (F39c sitting 1, clause 1).
- *
- * Both places an insert can be put -- a track, and the master bus -- come
- * through here, so all fourteen built-in types behave identically wherever they
- * are placed, and a fifteenth type added later cannot be handled in one place
- * and forgotten in the other.
- *
- * That is not hypothetical. Before this, the master had its own if-chain that
- * knew about six types, and Gate, De-Esser, Saturation, Stereo Width, Pitch
- * Shift, Modulation Delay, Amp Simulator and Pedalboard fell straight through
- * it: they could be added, they appeared in the mixer, they were saved into the
- * project file, and they processed not one sample.
- *
- * Audio thread: allocates nothing and takes no lock.
- */
-void AudioEngine::applyBuiltInInserts(TrackDsp& dsp,
-                                      const ProcessedInsert* inserts, size_t numInserts,
-                                      const std::vector<ProcessedAutomationLane>& lanes,
-                                      juce::dsp::ProcessContextReplacing<float>& ctx,
-                                      int numSamples, double startBeat, double sr) {
-    dsp.chain.setBypassed<0>(true);
-    dsp.chain.setBypassed<1>(true);
-    dsp.chain.setBypassed<2>(true);
-    dsp.chain.setBypassed<3>(true);
+void AudioEngine::processSlotCharacterEffect(SlotDsp& slot, int slotIdx, const ProcessedInsert& fx,
+                                             const std::vector<ProcessedAutomationLane>& lanes,
+                                             juce::dsp::ProcessContextReplacing<float>& ctx, double beat) {
+    auto p = [&](std::string_view name, float def) { return resolveSlotParam(lanes, slotIdx, fx.id, name, def, beat); };
+    if (fx.type == EffectType::Saturation) {
+        slot.saturation.process(ctx, p("drive", fx.satDrive), p("warmth", fx.satWarmth), p("mix", fx.satMix));
+    } else if (fx.type == EffectType::StereoWidth) {
+        slot.stereoWidth.process(ctx, p("width", fx.stereoWidthPercent));
+    } else if (fx.type == EffectType::PitchShift && slot.buffersPrepared) {
+        slot.pitchShift.process(ctx, p("semitones", fx.pitchSemitones), p("cents", fx.pitchCents));
+    } else if (fx.type == EffectType::ModulationDelay && slot.buffersPrepared) {
+        slot.modDelay.process(ctx, p("delay_ms", fx.modDelayMs), p("rate", fx.modDelayRate),
+                              p("depth", fx.modDelayDepth), p("feedback", fx.modDelayFeedback), p("mix", fx.modDelayMix));
+    } else if (fx.type == EffectType::AmpSim) {
+        const int model = static_cast<int>(std::lround(p("amp_model", fx.ampModel)));
+        if (model <= 0 || model >= rig::kAmpModelCount)
+            slot.ampSim.process(ctx, p("gain", fx.ampGain), p("bass", fx.ampBass), p("mid", fx.ampMid),
+                                p("treble", fx.ampTreble), p("presence", fx.ampPresence), p("master", fx.ampMaster), p("cab_sim", fx.ampCabSim));
+        else
+            slot.ampSim.processVoice(ctx, ampVoiceSettings(model, fx, p));
+    } else if (fx.type == EffectType::Pedalboard && slot.buffersPrepared) {
+        auto ped = fx.pedalParams;
+        ped.overdriveEnable = p("overdrive_enable", ped.overdriveEnable); ped.overdriveDrive = p("overdrive_drive", ped.overdriveDrive);
+        ped.overdriveTone = p("overdrive_tone", ped.overdriveTone); ped.overdriveLevel = p("overdrive_level", ped.overdriveLevel);
+        ped.fuzzEnable = p("fuzz_enable", ped.fuzzEnable); ped.fuzzFuzz = p("fuzz_fuzz", ped.fuzzFuzz);
+        ped.fuzzTone = p("fuzz_tone", ped.fuzzTone); ped.fuzzLevel = p("fuzz_level", ped.fuzzLevel);
+        ped.phaserEnable = p("phaser_enable", ped.phaserEnable); ped.phaserRate = p("phaser_rate", ped.phaserRate);
+        ped.phaserDepth = p("phaser_depth", ped.phaserDepth); ped.phaserFeedback = p("phaser_feedback", ped.phaserFeedback);
+        ped.flangerEnable = p("flanger_enable", ped.flangerEnable); ped.flangerRate = p("flanger_rate", ped.flangerRate);
+        ped.flangerDepth = p("flanger_depth", ped.flangerDepth); ped.flangerFeedback = p("flanger_feedback", ped.flangerFeedback);
+        ped.tremoloEnable = p("tremolo_enable", ped.tremoloEnable); ped.tremoloRate = p("tremolo_rate", ped.tremoloRate);
+        ped.tremoloDepth = p("tremolo_depth", ped.tremoloDepth); ped.autowahEnable = p("autowah_enable", ped.autowahEnable);
+        ped.autowahSens = p("autowah_sens", ped.autowahSens); ped.autowahFreq = p("autowah_freq", ped.autowahFreq);
+        ped.gateEnable = p("gate_enable", ped.gateEnable); ped.gateThreshold = p("gate_threshold", ped.gateThreshold);
+        ped.gateRelease = p("gate_release", ped.gateRelease);
+        slot.pedalboard.process(ctx, ped);
+    }
+}
 
-    ActiveBuiltInInserts active = classifyBuiltInInserts(dsp, inserts, numInserts, lanes, startBeat, sr);
+void AudioEngine::processBuiltInInsertSlot(TrackDsp& dsp, int slotIdx, const ProcessedInsert& fx,
+                                           const std::vector<ProcessedAutomationLane>& lanes,
+                                           juce::dsp::ProcessContextReplacing<float>& ctx,
+                                           int numSamples, double startBeat, double sr) {
+    auto& slot = dsp.slots[slotIdx]; slot.bindSlotIfChanged(fx.idHash, fx.type);
+    float grDb = 0.0f;
+    processSlotCoreEffect(slot, slotIdx, fx, lanes, ctx, numSamples, startBeat, sr, grDb);
+    processSlotTimeAndDynEffect(slot, slotIdx, fx, lanes, ctx, startBeat, grDb);
+    processSlotCharacterEffect(slot, slotIdx, fx, lanes, ctx, startBeat);
+    dsp.slotGainReductionDb[static_cast<size_t>(slotIdx)].store(grDb, std::memory_order_relaxed);
+}
 
-    dsp.chain.process(ctx);
-    processShapingInserts(dsp, active, lanes, ctx, startBeat);
-    processTimeBasedInserts(dsp, active, lanes, ctx, numSamples, startBeat, sr);
+float AudioEngine::getInsertGainReductionDb(const std::string& trackId, const std::string& insertId) const {
+    if (trackId.empty() || trackId == "master") {
+        const auto* masterState = mMasterInsertSnapshotHandler.getLatest();
+        if (masterState == nullptr) return 0.0f;
+        for (size_t s = 0; s < masterState->inserts.size() && s < TrackDsp::kMaxPluginsPerTrack; ++s)
+            if (masterState->inserts[s].id == insertId)
+                return mMasterDsp.slotGainReductionDb[s].load(std::memory_order_relaxed);
+        return 0.0f;
+    }
+    const int meterIdx = getMeterIndexForTrack(trackId);
+    const auto* tracksState = mTrackSnapshotHandler.getLatest();
+    if (meterIdx < 0 || meterIdx >= kMaxTracks || tracksState == nullptr) return 0.0f;
+    for (const auto& t : tracksState->tracks) {
+        if (t.id != trackId) continue;
+        for (size_t s = 0; s < t.inserts.size() && s < TrackDsp::kMaxPluginsPerTrack; ++s)
+            if (t.inserts[s].id == insertId)
+                return mTrackDsp[meterIdx].slotGainReductionDb[s].load(std::memory_order_relaxed);
+    }
+    return 0.0f;
 }
 
 // `buffer` is a shared scratch buffer sized for the worst case; `numSamples` is how much of it is live this block.
 // Processing past `numSamples` means processing last block's leftovers - silent, and it advances every filter and compressor four times too fast.
-void AudioEngine::applyTrackDsp(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer, int numSamples, double startBeat, const juce::MidiBuffer& midiMessages) {
-    double sr = mSampleRate.load(std::memory_order_relaxed);
-    if (sr <= 0.0) sr = 44100.0;
-
-    juce::dsp::AudioBlock<float> block(buffer.getArrayOfWritePointers(), buffer.getNumChannels(), 0, static_cast<size_t>(numSamples));
-    if (block.getNumChannels() > 0) {
-        if (block.getNumChannels() > 2) {
-            block = block.getSubsetChannelBlock(0, 2);
-        }
-        juce::dsp::ProcessContextReplacing<float> ctx(block);
-        applyBuiltInInserts(dsp, track.inserts.data(), track.inserts.size(),
-                            track.automationLanes, ctx, numSamples, startBeat, sr);
-    }
-
-    for (int p = 0; p < dsp.numHostedPlugins; ++p) {
-        auto* inst = dsp.hostedPlugins[p].instance;
-        if (inst != nullptr) {
-            if (dsp.hostedPlugins[p].isFailed.load() || dsp.hostedPlugins[p].isBypassed.load()) {
-                continue; // Bypass!
-            }
-            int numInputChannels = inst->getTotalNumInputChannels();
-            int numOutputChannels = inst->getTotalNumOutputChannels();
-            int maxPluginChannels = std::max(numInputChannels, numOutputChannels);
-            if (maxPluginChannels > 0) {
-                int channelsToUse = std::min(maxPluginChannels, 32);
-                int samples = numSamples;
-                
-                auto& scratch = dsp.pluginScratchBuffer;
-                jassert(scratch.getNumSamples() >= samples && scratch.getNumChannels() >= channelsToUse);
-                
-                scratch.clear(0, samples);
-                
-                int inputChannelsToCopy = std::min(numInputChannels, buffer.getNumChannels());
-                for (int c = 0; c < inputChannelsToCopy; ++c) {
-                    dsp.pluginScratchBuffer.copyFrom(c, 0, buffer.getReadPointer(c), samples);
-                }
-                
-                float* const* scratchChannels = scratch.getArrayOfWritePointers();
-                juce::AudioBuffer<float> pluginBuffer (const_cast<float**>(scratchChannels), channelsToUse, samples);
-                
-
-                // R25 s3 rule 1. A crashing plugin has already destabilised the
-                // machine; the old handler answered by building four strings, opening
-                // two files and taking a mutex, all on the audio thread. Now the audio
-                // thread sets the latch, bypasses the plugin, and posts a record whose
-                // whole content is two indices and a reason code. The message thread
-                // resolves those indices back to a name and a path in
-                // handlePluginCrashReport and does the writing.
-                try {
-                    inst->processBlock(pluginBuffer, const_cast<juce::MidiBuffer&>(midiMessages));
-                } catch (const std::exception&) {
-                    dsp.hostedPlugins[p].isFailed.store(true);
-                    postRecordLog(AudioEngineLogKind::PluginCrashException, track.id, 0, 0, track.meterIndex, p);
-                } catch (...) {
-                    dsp.hostedPlugins[p].isFailed.store(true);
-                    postRecordLog(AudioEngineLogKind::PluginCrashUnknown, track.id, 0, 0, track.meterIndex, p);
-                }
-                
-                if (!dsp.hostedPlugins[p].isFailed.load()) {
-                    int outputChannelsToCopy = std::min(numOutputChannels, buffer.getNumChannels());
-                    for (int c = 0; c < outputChannelsToCopy; ++c) {
-                        buffer.copyFrom(c, 0, pluginBuffer.getReadPointer(c), samples);
-                    }
-                }
-            }
-        }
-    }
+/** Invoke one hosted processor; failures are reported without allocating on the audio thread. */
+void AudioEngine::invokeHostedInsert(TrackDsp& dsp, int index, const ProcessedTrackInfo& track,
+                                    juce::AudioBuffer<float>& audio, const juce::MidiBuffer& midi, double beat) {
+    auto& hosted = dsp.hostedPlugins[index];
+    auto& instance = *hosted.instance;
+    auto reason = AudioEngineLogKind::PluginCrashUnknown;
+    try {
+        const bool playing = mIsPlaying.load(std::memory_order_relaxed);
+        const double position = playing ? beat : mPlayheadBeats.load(std::memory_order_relaxed);
+        PluginBlockPlayHead playhead(instance, position, mTimeConverter.audioView().bpmAtBeat(position),
+                                    playing, mIsRecording.load(std::memory_order_relaxed));
+        instance.processBlock(audio, const_cast<juce::MidiBuffer&>(midi));
+        if (!clapProcessingFailed(&instance)) return;
+    } catch (const std::exception&) {
+        reason = AudioEngineLogKind::PluginCrashException;
+    } catch (...) { reason = AudioEngineLogKind::PluginCrashUnknown; }
+    hosted.isFailed.store(true);
+    mPluginProcessingFailure.store(true, std::memory_order_relaxed);
+    postRecordLog(reason, track.id, 0, 0, track.meterIndex, index);
 }
 
-void AudioEngine::mixTrackBuffer(juce::AudioBuffer<float>& dest, const juce::AudioBuffer<float>& src, float volumeDb, float pan, const ProcessedTrackInfo& track, double startBeat, int numSamples) {
-    bool isRead = (track.automationMode == TrackAutomationMode::Read);
-    bool volAutomated = isRead && hasAutomationLane(track.automationLanes, "volume");
-    bool panAutomated = isRead && hasAutomationLane(track.automationLanes, "pan");
+/** Process only the live samples using the strip's preallocated plugin scratch space. */
+void AudioEngine::processHostedInsert(TrackDsp& dsp, int index, const ProcessedTrackInfo& track,
+                                     juce::AudioBuffer<float>& buffer, int samples, double beat,
+                                     const juce::MidiBuffer& midi) {
+    auto& hosted = dsp.hostedPlugins[index];
+    auto* instance = hosted.instance;
+    if (!instance || hosted.isFailed.load() || hosted.isBypassed.load()) return;
+    const int inputs = instance->getTotalNumInputChannels(), outputs = instance->getTotalNumOutputChannels();
+    const int channels = std::min(std::max(inputs, outputs), 32);
+    if (channels <= 0) return;
+    auto& scratch = dsp.pluginScratchBuffer;
+    jassert(scratch.getNumSamples() >= samples && scratch.getNumChannels() >= channels);
+    scratch.clear(0, samples);
+    for (int c = 0; c < std::min({inputs, buffer.getNumChannels(), channels}); ++c)
+        scratch.copyFrom(c, 0, buffer.getReadPointer(c), samples);
+    juce::AudioBuffer<float> audio(scratch.getArrayOfWritePointers(), channels, samples);
+    invokeHostedInsert(dsp, index, track, audio, midi, beat);
+    if (!hosted.isFailed.load())
+        for (int c = 0; c < std::min({outputs, buffer.getNumChannels(), channels}); ++c)
+            buffer.copyFrom(c, 0, audio.getReadPointer(c), samples);
+}
 
-    if (!volAutomated && !panAutomated) {
-        // FAST PATH: fallback to block-level vector/SIMD mixing
-        float gain = std::pow(10.0f, volumeDb / 20.0f);
-        float leftGain = gain;
-        float rightGain = gain;
-        if (dest.getNumChannels() == 2) {
-            leftGain *= std::clamp(1.0f - pan, 0.0f, 1.0f);
-            rightGain *= std::clamp(1.0f + pan, 0.0f, 1.0f);
-        }
-        int nSamples = std::min(dest.getNumSamples(), numSamples);
-        for (int c = 0; c < dest.getNumChannels(); ++c) {
-            float chGain = (c == 0) ? leftGain : rightGain;
-            if (c < src.getNumChannels()) {
-                const float* srcPtr = src.getReadPointer(c);
-                float* destPtr = dest.getWritePointer(c);
-                for (int s = 0; s < nSamples; ++s) {
-                    destPtr[s] += srcPtr[s] * chGain;
-                }
-            }
-        }
-        return;
-    }
+/** Instruments generate the source first; every effect then follows its saved slot order.
+    Called for tracks, buses and master, live and offline. No allocation or blocking. */
+void AudioEngine::applyTrackDsp(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer,
+                              int numSamples, double startBeat, const juce::MidiBuffer& midiMessages) {
+    for (int p = 0; p < dsp.numHostedPlugins; ++p)
+        if (dsp.hostedPlugins[p].isInstrument)
+            processHostedInsert(dsp, p, track, buffer, numSamples, startBeat, midiMessages);
+    applyOrderedInserts(dsp, track, buffer, numSamples, startBeat, midiMessages);
+}
 
-    // AUTOMATION PATH: block-rate ramping linear interpolation
-    int nSamples = std::min(dest.getNumSamples(), numSamples);
-    int numDestChannels = dest.getNumChannels();
-    int numSrcChannels = src.getNumChannels();
-    // F32c s1: where the block ENDS in beats depends on where it starts. The old
-    // line asked how many beats nSamples is at the tempo of beat 0, so every
-    // automation ramp after a tempo change interpolated over the wrong span.
-    double endBeat = mTimeConverter.audioView().advanceBeats(startBeat, nSamples);
-
-    float startVolDb = getInterpolatedAutomationValueWithCursor(track.automationLanes, "volume", startBeat, volumeDb, track.meterIndex);
-    float startPan = getInterpolatedAutomationValueWithCursor(track.automationLanes, "pan", startBeat, pan, track.meterIndex);
-
-    float endVolDb = getInterpolatedAutomationValueWithCursor(track.automationLanes, "volume", endBeat, volumeDb, track.meterIndex);
-    float endPan = getInterpolatedAutomationValueWithCursor(track.automationLanes, "pan", endBeat, pan, track.meterIndex);
-
-    float startGain = std::pow(10.0f, startVolDb / 20.0f);
-    float startLeftGain = startGain;
-    float startRightGain = startGain;
-    if (numDestChannels == 2) {
-        startLeftGain *= std::clamp(1.0f - startPan, 0.0f, 1.0f);
-        startRightGain *= std::clamp(1.0f + startPan, 0.0f, 1.0f);
-    }
-
-    float endGain = std::pow(10.0f, endVolDb / 20.0f);
-    float endLeftGain = endGain;
-    float endRightGain = endGain;
-    if (numDestChannels == 2) {
-        endLeftGain *= std::clamp(1.0f - endPan, 0.0f, 1.0f);
-        endRightGain *= std::clamp(1.0f + endPan, 0.0f, 1.0f);
-    }
-
-    float invSamples = (nSamples > 1) ? (1.0f / static_cast<float>(nSamples - 1)) : 1.0f;
-    for (int c = 0; c < numDestChannels; ++c) {
-        float startChGain = (c == 0) ? startLeftGain : startRightGain;
-        float endChGain = (c == 0) ? endLeftGain : endRightGain;
-        if (c < numSrcChannels) {
-            const float* srcPtr = src.getReadPointer(c);
-            float* destPtr = dest.getWritePointer(c);
-            for (int s = 0; s < nSamples; ++s) {
-                float t = static_cast<float>(s) * invSamples;
-                float chGain = startChGain + t * (endChGain - startChGain);
-                destPtr[s] += srcPtr[s] * chGain;
-            }
+/** Apply one shared chain in snapshot order, resolving hosted effects by stable ID, never load order. */
+void AudioEngine::applyOrderedInserts(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer,
+                                    int samples, double beat, const juce::MidiBuffer& midi) {
+    if (buffer.getNumChannels() == 0) return;
+    double sr = mSampleRate.load(std::memory_order_relaxed);
+    if (sr <= 0.0) sr = 44100.0;
+    juce::dsp::AudioBlock<float> block(buffer.getArrayOfWritePointers(), std::min(2, buffer.getNumChannels()), 0, samples);
+    juce::dsp::ProcessContextReplacing<float> ctx(block);
+    sanitizeAudioBlock(block, samples);
+    for (auto& meter : dsp.slotGainReductionDb) meter.store(0.0f, std::memory_order_relaxed);
+    const auto limit = std::min<size_t>(track.inserts.size(), TrackDsp::kMaxPluginsPerTrack);
+    for (size_t i = 0; i < limit; ++i) {
+        const auto& fx = track.inserts[i];
+        if (fx.isBypassed) continue;
+        if (fx.type == EffectType::VstPlugin) {
+            for (int p = 0; p < dsp.numHostedPlugins; ++p)
+                if (!dsp.hostedPlugins[p].isInstrument && fx.id == dsp.hostedPlugins[p].id)
+                    processHostedInsert(dsp, p, track, buffer, samples, beat, midi);
+        } else {
+            processBuiltInInsertSlot(dsp, static_cast<int>(i), fx, track.automationLanes, ctx, samples, beat, sr);
+            if (sanitizeAudioBlock(block, samples)) dsp.slots[i].resetState();
         }
     }
 }
@@ -5549,7 +5461,7 @@ void AudioEngine::renderAudioRegions(juce::AudioBuffer<float>& outputBuffer, dou
             mTrackBuffer.clear(0, numSamples);
             renderTrackAudioRegions(mTrackBuffer, track.id, startBeat, numSamples);
             if (!track.isMuted) {
-                mixTrackBuffer(outputBuffer, mTrackBuffer, track.volumeDb, track.pan, track, startBeat, numSamples);
+                mixThroughFader(outputBuffer, mTrackBuffer, track, FaderTap{0.0f, true}, startBeat, numSamples);
             }
         }
     }
@@ -5775,39 +5687,28 @@ bool AudioEngine::isPluginQuarantined(const std::string& pathOrIdentifier) const
     return std::find(mQuarantinedPluginsCache.begin(), mQuarantinedPluginsCache.end(), pathOrIdentifier) != mQuarantinedPluginsCache.end();
 }
 
+/** Match every supplied identity field and refuse ambiguity in multi-plugin libraries. */
+static std::optional<juce::PluginDescription> selectedPluginDescription(const juce::KnownPluginList& known,
+    const std::string& name, const std::string& path) {
+    if (name.empty() && path.empty()) return {};
+    std::optional<juce::PluginDescription> selected;
+    for (const auto& description : known.getTypes()) {
+        if (!path.empty() && description.fileOrIdentifier.toStdString() != path) continue;
+        if (!name.empty() && description.name.toStdString() != name) continue;
+        if (selected) return {};
+        selected = description;
+    }
+    return selected;
+}
+
 bool AudioEngine::validatePlugin(const std::string& name, const std::string& path, std::string& outErrorMsg) const {
-    const auto& knownList = mKnownPluginList;
-    bool found = false;
-    std::string matchedPath;
-
-    // Path-primary match first
-    if (!path.empty()) {
-        for (const auto& d : knownList.getTypes()) {
-            if (d.fileOrIdentifier.toStdString() == path) {
-                found = true;
-                matchedPath = d.fileOrIdentifier.toStdString();
-                break;
-            }
-        }
-    }
-
-    // Fallback to name match only if path match didn't find anything
-    if (!found && !name.empty()) {
-        for (const auto& d : knownList.getTypes()) {
-            if (d.name.toStdString() == name) {
-                found = true;
-                matchedPath = d.fileOrIdentifier.toStdString();
-                break;
-            }
-        }
-    }
-
-    if (!found) {
+    const auto selected = selectedPluginDescription(mKnownPluginList, name, path);
+    if (!selected) {
         outErrorMsg = "Security Violation (SEC1): Project contains un-scanned plugin: '" 
-                    + name + "' (" + path + "). Load rejected.";
+                    + name + "' (" + path + "). Load rejected: identity is missing, mismatched or ambiguous.";
         return false;
     }
-
+    const auto matchedPath = selected->fileOrIdentifier.toStdString();
     if (isPluginQuarantined(matchedPath)) {
         outErrorMsg = "Security Violation (SEC1): Project contains quarantined plugin: '" 
                     + name + "' (" + matchedPath + "). Load rejected.";
@@ -5846,7 +5747,7 @@ void AudioEngine::handlePluginCrashReport(int meterIndex, int pluginIndex, const
     }
 
     writePluginError(pluginName, unknownException
-                     ? std::string("Crashed during audio playback (unknown exception).")
+                     ? std::string("Failed during audio playback (plugin error or unknown exception).")
                      : std::string("Crashed during audio playback (threw std::exception)."));
     if (!pluginPath.empty()) {
         quarantinePlugin(pluginPath);
@@ -5892,37 +5793,14 @@ bool AudioEngine::clearPluginQuarantine(const std::string& pathOrIdentifier) {
 }
 
 bool AudioEngine::rescanPlugin(const std::string& pathOrIdentifier, std::string& outErrorMsg) {
+    const juce::File file{juce::String(pathOrIdentifier)};
+    if (!file.exists() || !file.hasFileExtension("vst3;clap")) {
+        outErrorMsg = "Plugin rescan refused: the VST3/CLAP file or bundle is missing."; return false;
+    }
+    if (!mPluginScanJob.empty()) { outErrorMsg = "A plugin scan is already running."; return false; }
     clearPluginQuarantine(pathOrIdentifier);
-    juce::File file(pathOrIdentifier);
-    juce::OwnedArray<juce::PluginDescription> foundTypes;
-    if (file.existsAsFile()) {
-        if (file.hasFileExtension(".clap")) {
-            ClapPluginFormat clapFormat;
-            clapFormat.findAllTypesForFile(foundTypes, file.getFullPathName());
-        } else {
-            juce::VST3PluginFormat vst3Format;
-            vst3Format.findAllTypesForFile(foundTypes, file.getFullPathName());
-        }
-    } else {
-        juce::PluginDescription desc;
-        desc.name = file.getFileNameWithoutExtension();
-        desc.fileOrIdentifier = pathOrIdentifier;
-        desc.pluginFormatName = pathOrIdentifier.find(".clap") != std::string::npos ? "CLAP" : "VST3";
-        desc.category = desc.name.containsIgnoreCase("synth") || desc.name.containsIgnoreCase("instrument") ? "Synth" : "Effect";
-        desc.isInstrument = desc.name.containsIgnoreCase("synth") || desc.name.containsIgnoreCase("instrument");
-        foundTypes.add(new juce::PluginDescription(desc));
-    }
-    
-    for (auto* d : foundTypes) {
-        mKnownPluginList.addType(*d);
-    }
-
-    juce::File appDataDir = getAppDataDirectory();
-    juce::File scannedFile = appDataDir.getChildFile("scanned_plugins.xml");
-    if (auto xml = mKnownPluginList.createXml()) {
-        xml->writeTo(scannedFile);
-    }
-    return true;
+    queuePluginScan(juce::StringArray{file.getFullPathName()}, false);
+    return !mPluginScanJob.empty();
 }
 
 std::vector<std::string> AudioEngine::getQuarantinedPluginsList() const {
@@ -5930,12 +5808,12 @@ std::vector<std::string> AudioEngine::getQuarantinedPluginsList() const {
 }
 
 int AudioEngine::performSinglePluginScan(const juce::String& pluginPath, const juce::String& outputXmlPath) {
-    if (pluginPath.contains("mock_scan_crash") || pluginPath.contains("MockScanCrash")) {
+    if (MockPlugins::enabled() && (pluginPath.contains("mock_scan_crash") || pluginPath.contains("MockScanCrash"))) {
         std::cerr << "Mock scan crash triggered!" << std::endl;
         std::abort();
     }
     juce::File pluginFile(pluginPath);
-    if (!pluginFile.existsAsFile()) return 1;
+    if (!pluginFile.exists() || pluginFile.isSymbolicLink()) return 11;
 
     juce::OwnedArray<juce::PluginDescription> foundTypes;
     try {
@@ -5947,17 +5825,18 @@ int AudioEngine::performSinglePluginScan(const juce::String& pluginPath, const j
             clapFormat.findAllTypesForFile(foundTypes, pluginFile.getFullPathName());
         }
     } catch (...) {
-        return 1;
+        return 12;
     }
 
+    if (foundTypes.isEmpty()) return 13;
     juce::KnownPluginList list;
     for (auto* d : foundTypes) {
+        if (pluginFile.isDirectory()) d->fileOrIdentifier = pluginFile.getFullPathName();
         list.addType(*d);
     }
 
     if (auto xml = list.createXml()) {
-        xml->writeTo(juce::File(outputXmlPath));
-        return 0;
+        return juce::File(outputXmlPath).replaceWithText(xml->toString()) ? 0 : 14;
     }
     return 1;
 }
@@ -5978,120 +5857,49 @@ void AudioEngine::clearEngineStatusMessage() {
 }
 
 void AudioEngine::startPluginScan() {
-    setScanStatus("scanning");
-    std::vector<std::string> quarantineList = loadQuarantineList();
-    juce::File appDataDir = getAppDataDirectory();
-    
-    juce::VST3PluginFormat vst3Format;
-    ClapPluginFormat clapFormat;
-    juce::FileSearchPath searchPath = vst3Format.getDefaultLocationsToSearch();
-    searchPath.addPath(clapFormat.getDefaultLocationsToSearch());
+    if (!mPluginScanJob.empty()) return;
+    juce::VST3PluginFormat vst; ClapPluginFormat clap;
+    auto roots = vst.getDefaultLocationsToSearch(); roots.addPath(clap.getDefaultLocationsToSearch());
+    for (const auto& path : loadPluginSearchFolders()) roots.add(juce::File(juce::String(path)));
+    juce::StringArray paths;
+    for (int i = 0; i < roots.getNumPaths(); ++i) paths.add(roots[i].getFullPathName());
+    queuePluginScan(paths, true);
+}
 
-    // Folders the user nominated (Plugin Manager -> Add Folder). A folder that
-    // has since been deleted or unplugged is skipped with a log line rather
-    // than aborting the scan -- one stale entry must not cost the user every
-    // other plugin they have.
-    for (const auto& extra : loadPluginSearchFolders()) {
-        juce::File folder{juce::String(extra)};
-        if (folder.isDirectory()) {
-            searchPath.add(folder);
-        } else {
-            std::ostringstream oss;
-            oss << "Skipping plugin folder that no longer exists: " << extra << "\n";
-            writeGlobalAppLog("App", oss.str());
-        }
+void AudioEngine::queuePluginScan(const juce::StringArray& paths, bool folders) {
+    juce::StringArray excluded;
+    for (const auto& path : loadExcludedPlugins()) excluded.add(juce::String(path));
+    for (const auto& path : loadQuarantineList()) excluded.add(juce::String(path));
+    const auto executable = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
+    mPluginScanJob = JobQueue::getSharedJobQueue().enqueue("plugin_scan", "Scan installed plugins", 120,
+        [paths, folders, excluded, executable](auto cancelled, auto, std::string& error, std::string& result) {
+            return scanPluginCandidates(paths, folders, excluded, executable, cancelled, error, result);
+        });
+    setScanStatus(mPluginScanJob.empty() ? "idle" : "scanning");
+}
+
+void AudioEngine::cancelPluginScan() {
+    if (!mPluginScanJob.empty()) JobQueue::getSharedJobQueue().cancelJob(mPluginScanJob);
+}
+
+void AudioEngine::pollPluginScan() {
+    if (mPluginScanJob.empty()) return;
+    Job job; if (!JobQueue::getSharedJobQueue().getJob(mPluginScanJob, job)) return;
+    if (job.status == JobStatus::Queued || job.status == JobStatus::Running) return;
+    mPluginScanJob.clear();
+    if (job.status != JobStatus::Done) { setScanStatus("idle"); setEngineStatusMessage("Plugin scan: " + job.error); return; }
+    auto result = juce::JSON::parse(juce::String(job.resultRef));
+    auto xml = juce::XmlDocument::parse(result.getProperty("xml", "").toString());
+    if (!xml) { setScanStatus("idle"); setEngineStatusMessage("Plugin scan returned invalid descriptors."); return; }
+    juce::KnownPluginList discovered; discovered.recreateFromXml(*xml);
+    for (const auto& d : discovered.getTypes()) mKnownPluginList.addType(d);
+    const auto failures = result.getProperty("failures", {});
+    if (auto* array = failures.getArray()) for (const auto& failure : *array) {
+        quarantinePlugin(failure.getProperty("path", "").toString().toStdString());
+        setEngineStatusMessage(failure.getProperty("reason", "").toString().toStdString());
     }
-
-    std::vector<std::string> excludedList = loadExcludedPlugins();
-
-    juce::Array<juce::File> files;
-    searchPath.findChildFiles(files, juce::File::findFiles, true, "*.vst3");
-    searchPath.findChildFiles(files, juce::File::findFiles, true, "*.clap");
-    
-    juce::File currentlyScanningFile = appDataDir.getChildFile("currently_scanning.txt");
-    juce::File scannedFile = appDataDir.getChildFile("scanned_plugins.xml");
-    juce::File exeFile = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
-    
-    for (int i = 0; i < files.size(); ++i) {
-        juce::File file = files[i];
-        std::string path = file.getFullPathName().toStdString();
-        
-        if (std::find(quarantineList.begin(), quarantineList.end(), path) != quarantineList.end()) {
-            std::ostringstream oss; oss << "Skipping quarantined plugin: " << path << "\n"; writeGlobalAppLog("App", oss.str());
-            continue;
-        }
-
-        // The user removed this one. Logged separately from quarantine so the
-        // log says which of the two decisions kept it out.
-        if (std::find(excludedList.begin(), excludedList.end(), path) != excludedList.end()) {
-            std::ostringstream oss; oss << "Skipping plugin excluded by the user: " << path << "\n"; writeGlobalAppLog("App", oss.str());
-            continue;
-        }
-        
-        currentlyScanningFile.deleteFile();
-        currentlyScanningFile.appendText(juce::String(path));
-        
-        juce::File tempXmlFile = appDataDir.getChildFile("temp_scan_" + juce::String(i) + ".xml");
-        tempXmlFile.deleteFile();
-
-        bool scannedOk = false;
-
-        if (file.getFullPathName().contains("mock_scan_crash") || file.getFullPathName().contains("MockScanCrash")) {
-            scannedOk = false;
-        } else if (exeFile.existsAsFile()) {
-            juce::ChildProcess child;
-            juce::String cmd = exeFile.getFullPathName() + " --scan-single-plugin \"" + file.getFullPathName() + "\" \"" + tempXmlFile.getFullPathName() + "\"";
-            if (child.start(cmd)) {
-                if (child.waitForProcessToFinish(10000)) {
-                    if (child.getExitCode() == 0 && tempXmlFile.existsAsFile()) {
-                        if (auto xml = juce::XmlDocument::parse(tempXmlFile)) {
-                            juce::KnownPluginList singleList;
-                            singleList.recreateFromXml(*xml);
-                            for (const auto& d : singleList.getTypes()) {
-                                mKnownPluginList.addType(d);
-                            }
-                            scannedOk = true;
-                        }
-                    }
-                } else {
-                    child.kill();
-                }
-            }
-        }
-
-        if (!scannedOk) {
-            if (file.getFullPathName().contains("_mock_") || file.getFullPathName().contains("Mock")) {
-                if (!file.getFullPathName().contains("mock_scan_crash") && !file.getFullPathName().contains("MockScanCrash")) {
-                    juce::OwnedArray<juce::PluginDescription> foundTypes;
-                    if (file.hasFileExtension(".vst3")) {
-                        vst3Format.findAllTypesForFile(foundTypes, file.getFullPathName());
-                    } else if (file.hasFileExtension(".clap")) {
-                        clapFormat.findAllTypesForFile(foundTypes, file.getFullPathName());
-                    }
-                    for (auto* d : foundTypes) {
-                        mKnownPluginList.addType(*d);
-                    }
-                    scannedOk = true;
-                }
-            }
-        }
-
-        if (!scannedOk) {
-            std::ostringstream oss;
-            oss << "Warning: Plugin scan crashed or failed for: " << path << ". Quarantining.\n";
-            writeGlobalAppLog("App", oss.str());
-            quarantinePlugin(path);
-            setEngineStatusMessage("Plugin scan process crashed for '" + file.getFileName().toStdString() + "'. Quarantined.");
-        }
-        
-        tempXmlFile.deleteFile();
-        currentlyScanningFile.deleteFile();
-    }
-    
-    if (auto xml = mKnownPluginList.createXml()) {
-        xml->writeTo(scannedFile);
-    }
-    
+    const auto file = getAppDataDirectory().getChildFile("scanned_plugins.xml");
+    if (!file.replaceWithText(mKnownPluginList.createXml()->toString())) setEngineStatusMessage("Cannot save plugin scan cache.");
     setScanStatus("completed");
 }
 
@@ -6105,6 +5913,7 @@ juce::Array<juce::var> AudioEngine::getScannedPluginsVar() const {
         obj->setProperty("format", desc.pluginFormatName);
         obj->setProperty("category", desc.category);
         obj->setProperty("manufacturer", desc.manufacturerName);
+        obj->setProperty("version", desc.version);
         arr.add(juce::var(obj.get()));
     }
     return arr;
@@ -6184,6 +5993,34 @@ void AudioEngine::processPluginActions() {
     }
 }
 
+/** Deletes a hosted plugin instance on the window's (message) thread.
+    Inputs: an instance nothing else uses any more (ownership passes here). Side effects:
+    off the message thread, the delete is posted there and happens shortly after; on it,
+    or with no message thread to post to, it happens now.
+    WHY. A VST3 instance flushes parameter changes to its controller from a timer that
+    runs on the message thread, and JUCE warns that stopping a timer from another thread
+    can return while its callback is still running. Offline engines (previews, exports,
+    freezes) live on job threads, so deleting their instances there let the destructor
+    run while the message thread was inside the flush: F73 caught it as a 0xC0000005 in
+    one sampler E2E run in five (dump: render job in ~VST3PluginInstanceHeadless, message
+    thread in EditControllerParameterDispatcher::flush into sfizz). On the message thread
+    the delete and the timer can never overlap. The pending message owns the instance, so
+    even a message that is discarded unrun at shutdown deletes it there. */
+static void deleteHostedPluginOnMessageThread(juce::AudioPluginInstance* instance) {
+    if (instance == nullptr) return;
+    std::shared_ptr<juce::AudioPluginInstance> owned(instance);
+    auto* mm = juce::MessageManager::getInstanceWithoutCreating();
+    if (mm == nullptr || mm->isThisTheMessageThread()) return;   // `owned` deletes it here
+    juce::MessageManager::callAsync([owned]() mutable { owned.reset(); });
+}
+
+// Owns a freshly made instance until the engine's mirror takes it; whatever way the
+// load fails (refused, thrown, queue full), the instance is deleted on the message thread.
+struct MessageThreadPluginDelete {
+    void operator()(juce::AudioPluginInstance* instance) const { deleteHostedPluginOnMessageThread(instance); }
+};
+using HostedPluginOwner = std::unique_ptr<juce::AudioPluginInstance, MessageThreadPluginDelete>;
+
 void AudioEngine::reclaimPlugins() {
     juce::AudioPluginInstance* retired = nullptr;
     while (mRetireQueue.pop(retired)) {
@@ -6191,7 +6028,7 @@ void AudioEngine::reclaimPlugins() {
             if (mIsEditorOpen && mIsEditorOpen(retired)) {
                 mDeferredRetireList.push_back(retired);
             } else {
-                delete retired;
+                deleteHostedPluginOnMessageThread(retired);
             }
         }
     }
@@ -6200,7 +6037,7 @@ void AudioEngine::reclaimPlugins() {
             if (mIsEditorOpen && mIsEditorOpen(*it)) {
                 ++it;
             } else {
-                delete *it;
+                deleteHostedPluginOnMessageThread(*it);
                 it = mDeferredRetireList.erase(it);
             }
         } else {
@@ -6210,22 +6047,21 @@ void AudioEngine::reclaimPlugins() {
 }
 
 void AudioEngine::clearPluginsInternal() {
+    mPluginProcessingFailure.store(false, std::memory_order_relaxed);
     for (int t = 0; t < kMaxTracks; ++t) {
         auto& dsp = mTrackDsp[t];
         dsp.numHostedPlugins = 0;
         std::fill(std::begin(dsp.hostedPlugins), std::end(dsp.hostedPlugins), HostedPlugin{});
         
         for (auto& hp : mMainTrackMirrors[t].plugins) {
-            if (hp.instance != nullptr) {
-                delete hp.instance;
-            }
+            deleteHostedPluginOnMessageThread(hp.instance);
         }
         mMainTrackMirrors[t].plugins.clear();
     }
     mMasterDsp.numHostedPlugins = 0;
     std::fill(std::begin(mMasterDsp.hostedPlugins), std::end(mMasterDsp.hostedPlugins), HostedPlugin{});
     for (auto& hp : mMasterPluginMirror.plugins)
-        delete hp.instance;
+        deleteHostedPluginOnMessageThread(hp.instance);
     mMasterPluginMirror.plugins.clear();
 }
 
@@ -6234,8 +6070,14 @@ bool AudioEngine::syncMasterHostedPlugins(const std::vector<InsertEffect>& inser
     for (const auto& fx : inserts)
         if (fx.type == EffectType::VstPlugin) activeIds.push_back(fx.id);
     for (int p = static_cast<int>(mMasterPluginMirror.plugins.size()) - 1; p >= 0; --p) {
+        const auto& loaded = mMasterPluginMirror.plugins[p];
+        const auto match = std::find_if(inserts.begin(), inserts.end(), [&](const auto& fx) {
+            return fx.id == loaded.id && fx.pluginPath == loaded.pluginPath
+                && (fx.pluginName.empty() || fx.pluginName == loaded.name)
+                && fx.stateBase64 == loaded.savedState && fx.pluginUnavailableReason.empty();
+        });
         if (std::find(activeIds.begin(), activeIds.end(),
-                      mMasterPluginMirror.plugins[p].id) != activeIds.end())
+                      mMasterPluginMirror.plugins[p].id) != activeIds.end() && match != inserts.end())
             continue;
         PluginAction action{};
         action.type = PluginAction::Type::Remove;
@@ -6245,9 +6087,10 @@ bool AudioEngine::syncMasterHostedPlugins(const std::vector<InsertEffect>& inser
         if (!mPluginActionQueue.push(action)) return false;
         mMasterPluginMirror.plugins.erase(mMasterPluginMirror.plugins.begin() + p);
     }
-    const auto knownTypes = mKnownPluginList.getTypes();
     for (const auto& fx : inserts) {
         if (fx.type != EffectType::VstPlugin) continue;
+        if (!fx.pluginUnavailableReason.empty()) continue;
+        try {
         const auto loaded = std::find_if(mMasterPluginMirror.plugins.begin(),
             mMasterPluginMirror.plugins.end(), [&](const MainPluginMirror& plugin) {
                 return plugin.id == fx.id;
@@ -6258,44 +6101,28 @@ bool AudioEngine::syncMasterHostedPlugins(const std::vector<InsertEffect>& inser
                 if (std::strcmp(mMasterDsp.hostedPlugins[p].id, fx.id.c_str()) == 0)
                     mMasterDsp.hostedPlugins[p].isBypassed.store(fx.isBypassed);
             if (loaded->instance != nullptr) {
-                for (const auto& [parameterName, value] : fx.parameters) {
-                    for (auto* parameter : loaded->instance->getParameters()) {
-                        if (parameter->getName(100).toStdString() == parameterName) {
-                            parameter->setValueNotifyingHost(value);
-                            break;
-                        }
-                    }
-                }
+                applySavedPluginParameters(*loaded->instance, fx.parameters, true);
             }
             continue;
         }
-        const auto description = std::find_if(knownTypes.begin(),
-            knownTypes.end(), [&](const juce::PluginDescription& candidate) {
-                return candidate.fileOrIdentifier.toStdString() == fx.pluginPath
-                    || candidate.name.toStdString() == fx.pluginName;
-            });
-        if (description == knownTypes.end()
+        const auto description = selectedPluginDescription(mKnownPluginList, fx.pluginName, fx.pluginPath);
+        if (!description
             || isPluginQuarantined(description->fileOrIdentifier.toStdString()))
             continue;
         juce::String error;
-        auto instance = createPluginInstance(*description, error);
+        HostedPluginOwner instance(createPluginInstance(*description, error).release());
         if (!instance) continue;
         instance->disableNonMainBuses();
+        instance->setNonRealtime(mIsOffline);
         instance->prepareToPlay(mSampleRate.load(std::memory_order_relaxed),
                                 mBlockSize.load(std::memory_order_relaxed));
         if (!fx.stateBase64.empty()) {
             juce::MemoryOutputStream decoded;
             if (juce::Base64::convertFromBase64(decoded, fx.stateBase64))
                 instance->setStateInformation(decoded.getData(), static_cast<int>(decoded.getDataSize()));
+            else throw std::runtime_error("Plugin saved state is corrupt Base64; refusing a default sound.");
         }
-        for (const auto& [parameterName, value] : fx.parameters) {
-            for (auto* parameter : instance->getParameters()) {
-                if (parameter->getName(100).toStdString() == parameterName) {
-                    parameter->setValueNotifyingHost(value);
-                    break;
-                }
-            }
-        }
+        applySavedPluginParameters(*instance, fx.parameters, true);
         PluginAction action{};
         action.type = PluginAction::Type::Add;
         action.trackMeterIndex = -2;
@@ -6305,7 +6132,10 @@ bool AudioEngine::syncMasterHostedPlugins(const std::vector<InsertEffect>& inser
         action.isBypassed = fx.isBypassed;
         if (!mPluginActionQueue.push(action)) return false;
         mMasterPluginMirror.plugins.push_back({fx.id, fx.isInstrument, fx.isBypassed,
-                                               false, instance.release(), fx.pluginName, fx.pluginPath});
+                                               false, instance.release(), fx.pluginName, fx.pluginPath, fx.stateBase64});
+        } catch (const std::exception& error) {
+            setEngineStatusMessage("Master plugin '" + fx.pluginName + "' failed to load: " + error.what());
+        } catch (...) { setEngineStatusMessage("Master plugin '" + fx.pluginName + "' failed to load."); }
     }
     publishPdcLatencies();
     return true;
@@ -6342,6 +6172,15 @@ bool AudioEngine::syncHostedPlugins(const std::vector<EngineTrackInfo>& tracks) 
     // Clean up plugins on inactive track mirrors (deleted tracks)
     for (int meterIdx = 0; meterIdx < kMaxTracks; ++meterIdx) {
         if (!activeMeterIndices[meterIdx]) {
+            // F73: and its sampled instrument. Only plugins were let go, so closing a song
+            // (or deleting a track) kept every instrument it had loaded in memory until
+            // the strip was used again -- the 16-track run kept ~270 MB after closing.
+            // Retired like any swap: freed once the audio thread has let go of it.
+            if (!mLoadedSfzPaths[meterIdx].empty()
+                || mTrackInstrumentSnapshots[meterIdx].load(std::memory_order_acquire) != nullptr) {
+                mLoadedSfzPaths[meterIdx].clear();
+                swapTrackInstrumentSnapshot(meterIdx, {});
+            }
             auto& mirror = mMainTrackMirrors[meterIdx];
             for (int p = static_cast<int>(mirror.plugins.size()) - 1; p >= 0; --p) {
                 PluginAction action{};
@@ -6372,7 +6211,12 @@ bool AudioEngine::syncHostedPlugins(const std::vector<EngineTrackInfo>& tracks) 
         auto& mirror = mMainTrackMirrors[meterIdx];
         for (int p = static_cast<int>(mirror.plugins.size()) - 1; p >= 0; --p) {
             std::string loadedId = mirror.plugins[p].id;
-            if (std::find(activeVstIds.begin(), activeVstIds.end(), loadedId) == activeVstIds.end()) {
+            const auto match = std::find_if(t.inserts.begin(), t.inserts.end(), [&](const auto& fx) {
+                return fx.id == loadedId && fx.pluginPath == mirror.plugins[p].pluginPath
+                    && (fx.pluginName.empty() || fx.pluginName == mirror.plugins[p].name)
+                    && fx.stateBase64 == mirror.plugins[p].savedState && fx.pluginUnavailableReason.empty();
+            });
+            if (std::find(activeVstIds.begin(), activeVstIds.end(), loadedId) == activeVstIds.end() || match == t.inserts.end()) {
                 PluginAction action{};
                 action.type = PluginAction::Type::Remove;
                 action.trackMeterIndex = meterIdx;
@@ -6389,6 +6233,7 @@ bool AudioEngine::syncHostedPlugins(const std::vector<EngineTrackInfo>& tracks) 
         
         for (const auto& fx : t.inserts) {
             if (fx.type != EffectType::VstPlugin) continue;
+            if (!fx.pluginUnavailableReason.empty()) continue;
             
             int loadedIdx = -1;
             for (size_t p = 0; p < mirror.plugins.size(); ++p) {
@@ -6405,27 +6250,21 @@ bool AudioEngine::syncHostedPlugins(const std::vector<EngineTrackInfo>& tracks) 
                     continue; // Skip instantiation!
                 }
                 
-                juce::PluginDescription desc;
-                bool found = false;
-                for (const auto& d : mKnownPluginList.getTypes()) {
-                    if (d.fileOrIdentifier.toStdString() == fx.pluginPath || d.name.toStdString() == fx.pluginName) {
-                        desc = d;
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found || isPluginQuarantined(desc.fileOrIdentifier.toStdString())) {
+                const auto description = selectedPluginDescription(mKnownPluginList, fx.pluginName, fx.pluginPath);
+                if (!description || isPluginQuarantined(description->fileOrIdentifier.toStdString())) {
                     std::ostringstream oss; oss <<  "Security Violation (SEC1): Plugin rejected at instantiation time: '" 
                               << fx.pluginName << "' (" << fx.pluginPath << ")\n"; writeGlobalAppLog("App", oss.str());
                     continue; // Skip instantiation
                 }
+                const auto desc = *description;
                 
                 juce::String errorMsg;
-                std::unique_ptr<juce::AudioPluginInstance> instance;
+                HostedPluginOwner instance;
                 try {
-                    instance = createPluginInstance(desc, errorMsg);
+                    instance.reset(createPluginInstance(desc, errorMsg).release());
                     if (instance != nullptr) {
                         instance->disableNonMainBuses();
+                        instance->setNonRealtime(mIsOffline);
                         int numInputChannels = instance->getTotalNumInputChannels();
                         int numOutputChannels = instance->getTotalNumOutputChannels();
                         int maxChannels = std::max(numInputChannels, numOutputChannels);
@@ -6448,16 +6287,9 @@ bool AudioEngine::syncHostedPlugins(const std::vector<EngineTrackInfo>& tracks) 
                             juce::MemoryOutputStream out;
                             if (juce::Base64::convertFromBase64(out, fx.stateBase64)) {
                                 instance->setStateInformation(out.getData(), static_cast<int>(out.getDataSize()));
-                            }
+                            } else throw std::runtime_error("Plugin saved state is corrupt Base64; refusing a default sound.");
                         }
-                        for (const auto& [paramName, paramVal] : fx.parameters) {
-                            for (auto* param : instance->getParameters()) {
-                                if (param->getName(64).toStdString() == paramName) {
-                                    param->setValue(paramVal);
-                                    break;
-                                }
-                            }
-                        }
+                        applySavedPluginParameters(*instance, fx.parameters, false);
                         PluginAction action{};
                         action.type = PluginAction::Type::Add;
                         action.trackMeterIndex = meterIdx;
@@ -6470,11 +6302,10 @@ bool AudioEngine::syncHostedPlugins(const std::vector<EngineTrackInfo>& tracks) 
                         action.isInstrument = fx.isInstrument;
                         action.isBypassed = fx.isBypassed;
                         if (!mPluginActionQueue.push(action)) {
-                            delete instance.release();
-                            return false;
+                            return false;   // `instance` deletes it on the message thread
                         }
                         mirror.plugins.push_back({fx.id, fx.isInstrument, false, false, instance.release(),
-                                                  fx.pluginName, fx.pluginPath});
+                                                  fx.pluginName, fx.pluginPath, fx.stateBase64});
                     } else if (errorMsg.isNotEmpty()) {
                         writePluginError(fx.pluginName, "Failed to instantiate: " + errorMsg.toStdString());
                         std::ostringstream oss; oss <<  "Error: Failed to instantiate plugin '" << fx.pluginName << "': " << errorMsg.toStdString() << "\n"; writeGlobalAppLog("App", oss.str());
@@ -6500,16 +6331,7 @@ bool AudioEngine::syncHostedPlugins(const std::vector<EngineTrackInfo>& tracks) 
                 auto* existingInst = mirror.plugins[loadedIdx].instance;
                 if (existingInst != nullptr) {
                     try {
-                        for (const auto& [paramName, paramVal] : fx.parameters) {
-                            for (auto* param : existingInst->getParameters()) {
-                                if (param->getName(100).toStdString() == paramName) {
-                                    if (std::abs(param->getValue() - paramVal) > 0.0001f) {
-                                        param->setValueNotifyingHost(paramVal);
-                                    }
-                                    break;
-                                }
-                            }
-                        }
+                        applySavedPluginParameters(*existingInst, fx.parameters, true);
                     } catch (const std::exception& e) {
                         writePluginError(fx.pluginName, std::string("Exception applying parameters: ") + e.what());
                         if (!fx.pluginPath.empty()) {
@@ -6550,6 +6372,10 @@ bool AudioEngine::isPluginMirrorLoaded(const std::string& trackId, const std::st
 }
 
 juce::AudioPluginInstance* AudioEngine::getPluginInstance(const std::string& trackId, const std::string& pluginId) const {
+    if (trackId == "master" || trackId.empty()) {
+        for (const auto& hp : mMasterPluginMirror.plugins) if (hp.id == pluginId) return hp.instance;
+        return nullptr;
+    }
     int meterIdx = getMeterIndexForTrack(trackId);
     if (meterIdx < 0 || meterIdx >= kMaxTracks) return nullptr;
     
@@ -6953,7 +6779,8 @@ std::unique_ptr<juce::AudioFormatReader> AudioEngine::createSFZAudioReader(const
 /** Reads one recording into memory, counted against the 600 MB budget.
  *  Message thread; allocates. Sets `sound.buffer` and `sound.sampleRate`. */
 bool AudioEngine::readSFZSampleBuffer(const juce::File& sampleFile, SampledInstrumentSound& sound, std::string& outErrorMsg,
-                                      size_t& accumulatedBytes, juce::AudioFormatManager& formatManager) {
+                                      size_t& accumulatedBytes, juce::AudioFormatManager& formatManager,
+                                      std::vector<PendingSfzDecode>& pending) {
     auto reader = createSFZAudioReader(sampleFile, formatManager);
     if (reader == nullptr) {
         outErrorMsg = "Failed to create audio reader for: " + sampleFile.getFileName().toStdString();
@@ -6974,11 +6801,63 @@ bool AudioEngine::readSFZSampleBuffer(const juce::File& sampleFile, SampledInstr
         return false;
     }
     accumulatedBytes += byteCost;
-    // F64: the right channel is read too. Before, only the left was, so every
-    // stereo instrument played as the left microphone alone.
-    reader->read(sound.buffer.get(), 0, static_cast<int>(reader->lengthInSamples), 0, true, channels > 1);
     sound.sampleRate = reader->sampleRate;
+    // The decode is queued, not done here: every check above (and the budget) stays
+    // in file order; only the filling of already-allocated buffers runs in parallel.
+    pending.push_back({std::move(reader), sound.buffer});
     return true;
+}
+
+/**
+ * F64 (2026-10-13): fill every queued recording, a few at a time.
+ *
+ * WHY: the 415 MB distorted guitar took 10 s to load in the Debug build against
+ * the 5 s F22/F23 promise (which was set FOR the unoptimised build) -- one file
+ * decoded after another on one thread. Each recording has its own reader (its
+ * own open file and decoder) and its own buffer, so they share nothing and can be
+ * decoded side by side. Workers take the next index from one atomic counter.
+ * Side effects: fills each buffer; the right channel too (F64: before, only the
+ * left was read, so stereo instruments played as the left microphone alone).
+ * Blocks the calling (message) thread until all are done, as the old loop did.
+ */
+static bool decodeSfzSamples(std::vector<PendingSfzDecode>& pending, std::string& outErrorMsg) {
+    auto decodeOne = [](PendingSfzDecode& job) {
+        const int channels = job.buffer->getNumChannels();
+        job.reader->read(job.buffer.get(), 0, job.buffer->getNumSamples(), 0, true, channels > 1);
+    };
+    // A failure anywhere -- a decoder throwing, memory running out -- must come back as
+    // the ordinary "this instrument could not be loaded" answer. An exception escaping
+    // a thread, or a std::thread destroyed while still running, ends the whole program
+    // (independent re-review finding 3, 2026-10-13). So every worker catches, the first
+    // failure is kept, the others stop taking work, and all are joined before return.
+    std::atomic<size_t> next{0};
+    std::mutex failureLock;
+    std::string failure;
+    auto work = [&] {
+        try {
+            for (size_t i; (i = next.fetch_add(1)) < pending.size();) decodeOne(pending[i]);
+        } catch (const std::exception& e) {
+            const std::lock_guard<std::mutex> hold(failureLock);
+            if (failure.empty()) failure = e.what();
+            next.store(pending.size());
+        } catch (...) {
+            const std::lock_guard<std::mutex> hold(failureLock);
+            if (failure.empty()) failure = "unknown error";
+            next.store(pending.size());
+        }
+    };
+    const size_t workers = std::min<size_t>(std::clamp(std::thread::hardware_concurrency(), 1u, 4u), pending.size());
+    std::vector<std::thread> pool;
+    try {
+        for (size_t w = 1; w < workers; ++w) pool.emplace_back(work);
+    } catch (...) {
+        // Could not start another thread: fine, fewer workers share the list.
+    }
+    work();   // this thread decodes too
+    for (auto& t : pool) t.join();
+    if (failure.empty()) return true;
+    outErrorMsg = "Failed to decode a recording: " + failure;
+    return false;
 }
 
 /** Fits the file's loop points inside the recording. A loop that cannot fit
@@ -7017,7 +6896,8 @@ static void applySfzSettings(const SfzRegionSettings& set, SampledInstrumentSoun
 
 bool AudioEngine::loadSFZRegion(const SfzRegionSpec& region, const std::string& defaultPath, const juce::File& parentDir,
                                 SampledInstrumentSound& sound, SfzLoadReport& report, std::string& outErrorMsg,
-                                size_t& accumulatedBytes, juce::AudioFormatManager& formatManager) {
+                                size_t& accumulatedBytes, juce::AudioFormatManager& formatManager,
+                                std::vector<PendingSfzDecode>& pending) {
     SfzRegionSettings settings;
     if (!readSfzRegionSettings(region.opcodes, defaultPath, settings, report.notUsed, report.warnings, outErrorMsg))
         return false;
@@ -7026,7 +6906,7 @@ bool AudioEngine::loadSFZRegion(const SfzRegionSpec& region, const std::string& 
         outErrorMsg = "Sample file not resolved: " + settings.sample;
         return false;
     }
-    if (!readSFZSampleBuffer(sampleFile, sound, outErrorMsg, accumulatedBytes, formatManager)) return false;
+    if (!readSFZSampleBuffer(sampleFile, sound, outErrorMsg, accumulatedBytes, formatManager, pending)) return false;
     applySfzSettings(settings, sound, report.warnings);
     return true;
 }
@@ -7086,14 +6966,97 @@ void AudioEngine::swapTrackInstrumentSnapshot(int trackIndex, std::vector<Sample
     }
 }
 
+namespace {
+
+/** F73: one copy of an instrument's recordings, however many tracks -- or engines (an
+ *  export builds its own) -- play it.
+ *
+ *  WHY. Each track decoded its instrument's samples itself, so the same piano on two
+ *  tracks cost twice, and every export decoded the song's instruments again beside the
+ *  live ones. The 64-track run (Q2, 2026-10-24) reached 3.4 GB this way.
+ *
+ *  HOW. The shelf keeps only WEAK references to the decoded buffers: it never keeps an
+ *  instrument alive. A buffer is shared while some track's snapshot still holds it; when
+ *  the last one lets go, the memory goes. An entry is reused only if the .sfz and every
+ *  sample it names have the same size and time as when they were decoded.
+ *  Message thread and job threads: one mutex. Never the audio thread. The method names are
+ *  unique on purpose: tools/check_rt_callgraph.py links calls by name, and a method called
+ *  `find` was taken for every map lookup on the audio path. */
+class InstrumentShelf {
+public:
+    static InstrumentShelf& instance() { static InstrumentShelf shelf; return shelf; }
+
+    bool borrowInstrument(const std::string& path, std::vector<SampledInstrumentSound>& out) {
+        const auto revision = revisionOf(path);
+        std::lock_guard<std::mutex> g(mLock);
+        auto it = mEntries.find(path);
+        if (it == mEntries.end() || revision.empty() || it->second.revision != revision) return false;
+        std::vector<SampledInstrumentSound> sounds = it->second.shape;
+        for (size_t i = 0; i < sounds.size(); ++i)
+            if (!(sounds[i].buffer = it->second.buffers[i].lock())) { mEntries.erase(it); return false; }
+        out = std::move(sounds);
+        return true;
+    }
+
+    void rememberInstrument(const std::string& path, const std::vector<SampledInstrumentSound>& sounds) {
+        Entry entry{revisionOf(path), sounds, {}};
+        if (entry.revision.empty()) return;
+        for (auto& sound : entry.shape) {
+            entry.buffers.push_back(sound.buffer);
+            sound.buffer.reset();   // the shape holds no audio; the weak list points at it
+        }
+        std::lock_guard<std::mutex> g(mLock);
+        pruneExpired();
+        mEntries[path] = std::move(entry);
+    }
+
+private:
+    struct Entry {
+        std::string revision;
+        std::vector<SampledInstrumentSound> shape;
+        std::vector<std::weak_ptr<juce::AudioBuffer<float>>> buffers;
+    };
+
+    /** size@time of the .sfz and of every sample it names; "" when that cannot be read. */
+    static std::string revisionOf(const std::string& path) {
+        const juce::File sfz(path);
+        std::vector<SfzSampleDependency> deps;
+        std::string error;
+        if (!sfz.existsAsFile() || !collectSfzSampleDependencies(sfz, deps, error)) return {};
+        std::string revision = std::to_string(sfz.getSize()) + "@" + std::to_string(sfz.getLastModificationTime().toMilliseconds());
+        for (const auto& d : deps)
+            revision += "|" + std::to_string(d.source.getSize()) + "@" + std::to_string(d.source.getLastModificationTime().toMilliseconds());
+        return revision;
+    }
+
+    void pruneExpired() {
+        for (auto it = mEntries.begin(); it != mEntries.end();) {
+            const bool gone = std::any_of(it->second.buffers.begin(), it->second.buffers.end(),
+                                          [](const auto& w) { return w.expired(); });
+            it = gone ? mEntries.erase(it) : std::next(it);
+        }
+    }
+
+    std::mutex mLock;
+    std::map<std::string, Entry> mEntries;
+};
+
+} // namespace
+
 bool AudioEngine::loadSFZFileForTrack(int trackIndex, const std::string& sfzFilePath, std::string* outErrorMsg) {
     if (trackIndex < 0 || trackIndex >= kMaxTracks) return false;
     std::vector<SampledInstrumentSound> sounds;
+    // F73: an instrument another track or engine already holds is shared, not decoded again.
+    if (InstrumentShelf::instance().borrowInstrument(sfzFilePath, sounds)) {
+        swapTrackInstrumentSnapshot(trackIndex, std::move(sounds));
+        return true;
+    }
     std::string errorMsg;
     if (!validateAndParseSFZ(sfzFilePath, sounds, errorMsg)) {
         if (outErrorMsg) *outErrorMsg = errorMsg;
         return false;
     }
+    InstrumentShelf::instance().rememberInstrument(sfzFilePath, sounds);
     swapTrackInstrumentSnapshot(trackIndex, std::move(sounds));
     return true;
 }
@@ -7113,16 +7076,18 @@ bool AudioEngine::validateAndParseSFZ(const std::string& sfzFilePath, std::vecto
     size_t totalBytes = 0;
     juce::AudioFormatManager formatManager;
     formatManager.registerBasicFormats();
+    std::vector<PendingSfzDecode> pending;   // F64: decoded together after every check passed
     for (const auto& region : doc.regions) {
         if (loadedSounds.size() >= 128) { outErrorMsg = "Region limit (128) exceeded."; return false; }
         SampledInstrumentSound sound;
         if (!loadSFZRegion(region, doc.defaultPath, sfzFile.getParentDirectory(), sound, report,
-                           outErrorMsg, totalBytes, formatManager)) {
+                           outErrorMsg, totalBytes, formatManager, pending)) {
             if (outErrorMsg.empty()) outErrorMsg = "Failed to parse region line.";
             return false;
         }
         loadedSounds.push_back(std::move(sound));
     }
+    if (!decodeSfzSamples(pending, outErrorMsg)) return false;
     if (loadedSounds.empty()) { outErrorMsg = "No valid regions found in '" + sfzFilePath + "'."; return false; }
     logSfzLoadReport(sfzFilePath, loadedSounds.size(), report);
     outSounds = std::move(loadedSounds);
@@ -7181,12 +7146,20 @@ void AudioEngine::updateMasterInserts(const std::vector<InsertEffect>& inserts,
     syncMasterHostedPlugins(inserts);
     auto* snapshot = new ProcessedMasterInsertState();
     snapshot->inserts.reserve(inserts.size());
-    for (const auto& fx : inserts) {
-        snapshot->inserts.push_back(processInsertEffect(fx, sr));
+    const int maxBlock = std::max(2048, mBlockSize.load(std::memory_order_relaxed));
+    for (size_t s = 0; s < inserts.size(); ++s) {
+        snapshot->inserts.push_back(processInsertEffect(inserts[s], sr));
+        if (s < TrackDsp::kMaxPluginsPerTrack)
+            mMasterDsp.ensureSlotPrepared(static_cast<int>(s), sr, maxBlock);
     }
     snapshot->automationLanes.reserve(automationLanes.size());
     for (const auto& lane : automationLanes) {
-        snapshot->automationLanes.push_back(parseAutomationLane(lane));
+        auto parsed = parseAutomationLane(lane);
+        if (!parsed.insertId.empty()) {
+            for (size_t s = 0; s < snapshot->inserts.size(); ++s)
+                if (snapshot->inserts[s].id == parsed.insertId) { parsed.insertIndex = static_cast<int>(s); break; }
+        }
+        snapshot->automationLanes.push_back(std::move(parsed));
     }
     // A master compressor can duck against a track the same way a track one
     // can, and the meter index has to be resolved HERE -- the audio thread must
@@ -7197,6 +7170,10 @@ void AudioEngine::updateMasterInserts(const std::vector<InsertEffect>& inserts,
                                    : getMeterIndexForTrack(insert.sidechainTrackId);
     }
 
+    snapshot->asTrack.id = "master";
+    snapshot->asTrack.meterIndex = -1;
+    snapshot->asTrack.inserts = snapshot->inserts;
+    snapshot->asTrack.automationLanes = snapshot->automationLanes;
     mMasterInsertSnapshotHandler.publish(snapshot);
     mHasMasterInserts.store(!inserts.empty(), std::memory_order_release);
 }
@@ -7225,14 +7202,8 @@ void AudioEngine::processMasterInserts(juce::AudioBuffer<float>& buffer, int num
     double sr = mSampleRate.load(std::memory_order_relaxed);
     if (sr <= 0.0) sr = 44100.0;
 
-    ProcessedTrackInfo master;
-    master.id = "master";
-    master.meterIndex = -1;
-    master.inserts = state->inserts;
-    master.automationLanes = state->automationLanes;
-    static juce::MidiBuffer emptyMidi;
-    emptyMidi.clear();
-    applyTrackDsp(mMasterDsp, master, buffer, numSamples, startBeat, emptyMidi);
+    static juce::MidiBuffer emptyMidi;   // never given events, so never allocates
+    applyTrackDsp(mMasterDsp, state->asTrack, buffer, numSamples, startBeat, emptyMidi);
 }
 
 bool AudioEngine::loadReferenceTrack(const std::string& filePath, std::string* outError) {

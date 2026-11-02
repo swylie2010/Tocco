@@ -622,6 +622,10 @@ TEST_CASE("T9R Sitting 1: applyTrackDsp operates strictly on live block sample c
     track.id = "t_dsp_count";
     track.type = MusiqueBox::TrackType::Audio;
     track.meterIndex = 0;
+    // As in a real strip, the loaded processor has a matching ordered insert.
+    MusiqueBox::ProcessedInsert insert{};
+    insert.type = MusiqueBox::EffectType::VstPlugin;
+    track.inserts.push_back(insert);
 
     // Execute applyTrackDsp for 512 live samples
     engine.applyTrackDspForTest(dsp, track, scratchBuffer, 512, 0.0);

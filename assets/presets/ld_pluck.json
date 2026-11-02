@@ -1,0 +1,39 @@
+{
+    "name": "Synth Pluck",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Synth Lead",
+    "family": "synth_lead",
+    "tags": [
+        "synth",
+        "pluck",
+        "short",
+        "edm"
+    ],
+    "type": "synth",
+    "wave_shape": 3,
+    "attack": 0.001,
+    "decay": 0.12,
+    "sustain": 0.0,
+    "release": 0.1,
+    "inserts": [
+        {
+            "type": "Delay",
+            "parameters": {
+                "delay_ms": 375,
+                "feedback": 0.4,
+                "mix": 0.25
+            }
+        },
+        {
+            "type": "Reverb",
+            "parameters": {
+                "room_size": 0.5,
+                "damping": 0.5,
+                "wet_level": 0.2,
+                "dry_level": 0.8
+            }
+        }
+    ],
+    "insertion_trim_db": -3.5
+}

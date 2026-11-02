@@ -1,5 +1,14 @@
 {
     "name": "Strings",
     "type": "sfz",
-    "sfz_path": "assets/sounds/strings/SynthStrings1 20200528.sfz"
+    "sfz_path": "assets/sounds/strings/SynthStrings1 20200528.sfz",
+    "category": "Strings",
+    "family": "bowed_strings",
+    "tags": [
+        "strings",
+        "synth",
+        "70s",
+        "disco"
+    ],
+    "insertion_trim_db": -0.5
 }

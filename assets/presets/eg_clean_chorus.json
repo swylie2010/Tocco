@@ -1,0 +1,79 @@
+{
+    "name": "Chorus Clean Guitar",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Electric Guitar",
+    "family": "electric_guitar",
+    "tags": [
+        "guitar",
+        "electric",
+        "clean",
+        "chorus",
+        "80s"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz",
+    "inserts": [
+        {
+            "type": "Chorus",
+            "parameters": {
+                "rate": 0.8,
+                "depth": 5.0,
+                "mix": 0.5
+            }
+        },
+        {
+            "type": "Delay",
+            "parameters": {
+                "delay_ms": 380,
+                "feedback": 0.25,
+                "mix": 0.18
+            }
+        }
+    ],
+    "insertion_trim_db": 4.0,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "chorus",
+            "label": "Chorus",
+            "purpose": "The chorus off or on",
+            "kind": "toggle",
+            "smoothing_ms": 0,
+            "targets": [
+                {
+                    "min": 1,
+                    "max": 0,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "bypassed"
+                }
+            ],
+            "default": 1.0
+        },
+        {
+            "id": "echo",
+            "label": "Echo",
+            "purpose": "No echo, or a trail of repeats",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 0,
+                    "max": 0.36,
+                    "curve": "linear",
+                    "insert": 2,
+                    "param": "mix"
+                },
+                {
+                    "min": 0.05,
+                    "max": 0.45,
+                    "curve": "linear",
+                    "insert": 2,
+                    "param": "feedback"
+                }
+            ],
+            "default": 0.5
+        }
+    ]
+}

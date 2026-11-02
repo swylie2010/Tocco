@@ -1,0 +1,11 @@
+{
+  "name": "Tape Flutter Echo",
+  "effect_type": "ModulationDelay",
+  "parameters": {
+    "delay_ms": 240.0,
+    "rate": 1.2,
+    "depth": 0.35,
+    "feedback": 0.32,
+    "mix": 0.35
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "loops": [
+    {
+      "filename": "pulse.wav",
+      "name": "Test pulse",
+      "bpm": 120,
+      "key": "",
+      "placeholder": true,
+      "audition_trim_db": 0
+    },
+    {
+      "filename": "pulse.aiff",
+      "name": "Test pulse",
+      "bpm": 120,
+      "key": "",
+      "placeholder": true,
+      "audition_trim_db": 0
+    }
+  ]
+}

@@ -1,0 +1,685 @@
+{
+    "schema": "tocco.f64.shelf_presets_report/1",
+    "rows": [
+        {
+            "id": "piano_grand",
+            "name": "Grand Piano",
+            "action": "generated",
+            "file": "piano_grand.json"
+        },
+        {
+            "id": "piano_grand_bright",
+            "name": "Bright Grand",
+            "action": "generated",
+            "file": "piano_grand_bright.json"
+        },
+        {
+            "id": "piano_felt",
+            "name": "Felt Piano",
+            "action": "generated",
+            "file": "piano_felt.json"
+        },
+        {
+            "id": "piano_concert_hall",
+            "name": "Concert Hall Piano",
+            "action": "generated",
+            "file": "piano_concert_hall.json"
+        },
+        {
+            "id": "piano_small",
+            "name": "Small Piano",
+            "action": "existing preset kept",
+            "file": "acoustic_piano.json",
+            "menu_name": "Acoustic Piano"
+        },
+        {
+            "id": "piano_saloon",
+            "name": "Saloon Piano",
+            "action": "generated",
+            "file": "piano_saloon.json"
+        },
+        {
+            "id": "piano_upright_kw",
+            "name": "Upright Piano",
+            "action": "generated",
+            "file": "piano_upright_kw.json"
+        },
+        {
+            "id": "piano_upright_kw_bright",
+            "name": "Bright Upright",
+            "action": "generated",
+            "file": "piano_upright_kw_bright.json"
+        },
+        {
+            "id": "ep_fm2",
+            "name": "FM Electric Piano",
+            "action": "existing preset kept",
+            "file": "electric_piano.json",
+            "menu_name": "Electric Piano"
+        },
+        {
+            "id": "ep_fm2_chorus",
+            "name": "Chorus Electric Piano",
+            "action": "generated",
+            "file": "ep_fm2_chorus.json"
+        },
+        {
+            "id": "ep_fm2_suitcase",
+            "name": "Tremolo Electric Piano",
+            "action": "generated",
+            "file": "ep_fm2_suitcase.json"
+        },
+        {
+            "id": "ep_fm2_drive",
+            "name": "Driven Electric Piano",
+            "action": "generated",
+            "file": "ep_fm2_drive.json"
+        },
+        {
+            "id": "ep_fm1",
+            "name": "FM Piano Classic",
+            "action": "generated",
+            "file": "ep_fm1.json"
+        },
+        {
+            "id": "ep_fm1_mellow",
+            "name": "Mellow FM Piano",
+            "action": "generated",
+            "file": "ep_fm1_mellow.json"
+        },
+        {
+            "id": "organ_pipe_full",
+            "name": "Pipe Organ Full",
+            "action": "generated",
+            "file": "organ_pipe_full.json"
+        },
+        {
+            "id": "organ_pipe_soft",
+            "name": "Pipe Organ Soft",
+            "action": "generated",
+            "file": "organ_pipe_soft.json"
+        },
+        {
+            "id": "organ_cathedral",
+            "name": "Cathedral Organ",
+            "action": "generated",
+            "file": "organ_cathedral.json"
+        },
+        {
+            "id": "organ_chapel",
+            "name": "Chapel Organ",
+            "action": "generated",
+            "file": "organ_chapel.json"
+        },
+        {
+            "id": "organ_accordion",
+            "name": "Button Accordion",
+            "action": "existing preset kept",
+            "file": "accordion.json",
+            "menu_name": "Button Accordion"
+        },
+        {
+            "id": "organ_accordion_musette",
+            "name": "Musette Accordion",
+            "action": "generated",
+            "file": "organ_accordion_musette.json"
+        },
+        {
+            "id": "pluck_classical_guitar",
+            "name": "Classical Guitar",
+            "action": "existing preset kept",
+            "file": "acoustic_guitar.json",
+            "menu_name": "Spanish Classical Guitar"
+        },
+        {
+            "id": "pluck_classical_guitar_room",
+            "name": "Classical Guitar Room",
+            "action": "generated",
+            "file": "pluck_classical_guitar_room.json"
+        },
+        {
+            "id": "pluck_ukulele",
+            "name": "Ukulele",
+            "action": "generated",
+            "file": "pluck_ukulele.json"
+        },
+        {
+            "id": "pluck_harp",
+            "name": "Concert Harp",
+            "action": "existing preset kept",
+            "file": "harp.json",
+            "menu_name": "Concert Harp"
+        },
+        {
+            "id": "pluck_harp_hall",
+            "name": "Harp in a Hall",
+            "action": "generated",
+            "file": "pluck_harp_hall.json"
+        },
+        {
+            "id": "pluck_steel_guitar",
+            "name": "Steel-String Guitar",
+            "action": "skipped",
+            "why": "missing"
+        },
+        {
+            "id": "eg_clean",
+            "name": "Clean Electric Guitar",
+            "action": "existing preset kept",
+            "file": "electric_guitar.json",
+            "menu_name": "Electric Guitar Clean"
+        },
+        {
+            "id": "eg_clean_chorus",
+            "name": "Chorus Clean Guitar",
+            "action": "generated",
+            "file": "eg_clean_chorus.json"
+        },
+        {
+            "id": "eg_fingerpicking",
+            "name": "Fingerpicked Amp",
+            "action": "generated",
+            "file": "eg_fingerpicking.json"
+        },
+        {
+            "id": "eg_crunch",
+            "name": "Crunch Rhythm Guitar",
+            "action": "generated",
+            "file": "eg_crunch.json"
+        },
+        {
+            "id": "eg_high_gain",
+            "name": "High-Gain Guitar",
+            "action": "generated",
+            "file": "eg_high_gain.json"
+        },
+        {
+            "id": "eg_lead",
+            "name": "Lead Guitar",
+            "action": "generated",
+            "file": "eg_lead.json"
+        },
+        {
+            "id": "eg_jazz",
+            "name": "Jazz Guitar",
+            "action": "generated",
+            "file": "eg_jazz.json"
+        },
+        {
+            "id": "eg_distortion_recorded",
+            "name": "Distorted Guitar",
+            "action": "generated",
+            "file": "eg_distortion_recorded.json"
+        },
+        {
+            "id": "bass_finger",
+            "name": "Finger Bass",
+            "action": "existing preset kept",
+            "file": "electric_bass.json",
+            "menu_name": "Finger Bass"
+        },
+        {
+            "id": "bass_finger_punchy",
+            "name": "Punchy Finger Bass",
+            "action": "generated",
+            "file": "bass_finger_punchy.json"
+        },
+        {
+            "id": "bass_lately",
+            "name": "Lately Bass",
+            "action": "existing preset kept",
+            "file": "bass.json",
+            "menu_name": "Bass"
+        },
+        {
+            "id": "bass_upright",
+            "name": "Upright Jazz Bass",
+            "action": "generated",
+            "file": "bass_upright.json"
+        },
+        {
+            "id": "bass_sub",
+            "name": "Sub Bass",
+            "action": "generated",
+            "file": "bass_sub.json"
+        },
+        {
+            "id": "bass_saw",
+            "name": "Saw Bass",
+            "action": "upgraded existing preset",
+            "file": "saw_bass.json",
+            "previous": {
+                "name": "Saw Bass",
+                "type": "synth",
+                "attack": 0.02,
+                "decay": 0.25,
+                "sustain": 0.5,
+                "release": 0.15,
+                "wave_shape": 3
+            }
+        },
+        {
+            "id": "bass_square",
+            "name": "Square Bass",
+            "action": "upgraded existing preset",
+            "file": "square_bass.json",
+            "previous": {
+                "name": "Square Bass",
+                "type": "synth",
+                "attack": 0.01,
+                "decay": 0.15,
+                "sustain": 0.4,
+                "release": 0.1,
+                "wave_shape": 1
+            }
+        },
+        {
+            "id": "bass_synth_lead_low",
+            "name": "Synth Bass",
+            "action": "generated",
+            "file": "bass_synth_lead_low.json"
+        },
+        {
+            "id": "str_violins",
+            "name": "Violin Section",
+            "action": "generated",
+            "file": "str_violins.json"
+        },
+        {
+            "id": "str_violins_trem",
+            "name": "Violins Tremolo",
+            "action": "generated",
+            "file": "str_violins_trem.json"
+        },
+        {
+            "id": "str_violins_pizz",
+            "name": "Violins Pizzicato",
+            "action": "generated",
+            "file": "str_violins_pizz.json"
+        },
+        {
+            "id": "str_violins_spic",
+            "name": "Violins Spiccato",
+            "action": "generated",
+            "file": "str_violins_spic.json"
+        },
+        {
+            "id": "str_violas",
+            "name": "Viola Section",
+            "action": "generated",
+            "file": "str_violas.json"
+        },
+        {
+            "id": "str_violas_pizz",
+            "name": "Violas Pizzicato",
+            "action": "generated",
+            "file": "str_violas_pizz.json"
+        },
+        {
+            "id": "str_cellos",
+            "name": "Cello Section",
+            "action": "generated",
+            "file": "str_cellos.json"
+        },
+        {
+            "id": "str_cellos_pizz",
+            "name": "Cellos Pizzicato",
+            "action": "generated",
+            "file": "str_cellos_pizz.json"
+        },
+        {
+            "id": "str_cellos_trem",
+            "name": "Cellos Tremolo",
+            "action": "generated",
+            "file": "str_cellos_trem.json"
+        },
+        {
+            "id": "str_contrabass",
+            "name": "Contrabass",
+            "action": "generated",
+            "file": "str_contrabass.json"
+        },
+        {
+            "id": "str_solo_violin",
+            "name": "Solo Violin",
+            "action": "generated",
+            "file": "str_solo_violin.json"
+        },
+        {
+            "id": "str_solo_violin_pizz",
+            "name": "Solo Violin Pizzicato",
+            "action": "generated",
+            "file": "str_solo_violin_pizz.json"
+        },
+        {
+            "id": "str_synth_strings",
+            "name": "Synth Strings",
+            "action": "existing preset kept",
+            "file": "strings.json",
+            "menu_name": "Strings"
+        },
+        {
+            "id": "br_trumpet",
+            "name": "Trumpet",
+            "action": "generated",
+            "file": "br_trumpet.json"
+        },
+        {
+            "id": "br_trumpet_stac",
+            "name": "Trumpet Staccato",
+            "action": "generated",
+            "file": "br_trumpet_stac.json"
+        },
+        {
+            "id": "br_trumpet_mute",
+            "name": "Muted Trumpet",
+            "action": "generated",
+            "file": "br_trumpet_mute.json"
+        },
+        {
+            "id": "br_horn",
+            "name": "French Horn",
+            "action": "generated",
+            "file": "br_horn.json"
+        },
+        {
+            "id": "br_horn_stac",
+            "name": "French Horn Staccato",
+            "action": "generated",
+            "file": "br_horn_stac.json"
+        },
+        {
+            "id": "br_trombone",
+            "name": "Trombone",
+            "action": "generated",
+            "file": "br_trombone.json"
+        },
+        {
+            "id": "br_trombone_stac",
+            "name": "Trombone Staccato",
+            "action": "generated",
+            "file": "br_trombone_stac.json"
+        },
+        {
+            "id": "br_tuba",
+            "name": "Tuba",
+            "action": "generated",
+            "file": "br_tuba.json"
+        },
+        {
+            "id": "br_synth_brass",
+            "name": "Synth Brass",
+            "action": "existing preset kept",
+            "file": "brass.json",
+            "menu_name": "Synth Brass"
+        },
+        {
+            "id": "br_saw_brass",
+            "name": "Saw Brass",
+            "action": "upgraded existing preset",
+            "file": "saw_brass.json",
+            "previous": {
+                "name": "Saw Brass",
+                "type": "synth",
+                "attack": 0.25,
+                "decay": 0.3,
+                "sustain": 0.7,
+                "release": 0.35,
+                "wave_shape": 3
+            }
+        },
+        {
+            "id": "wn_flute",
+            "name": "Flute",
+            "action": "generated",
+            "file": "wn_flute.json"
+        },
+        {
+            "id": "wn_flute_stac",
+            "name": "Flute Staccato",
+            "action": "generated",
+            "file": "wn_flute_stac.json"
+        },
+        {
+            "id": "wn_piccolo",
+            "name": "Piccolo",
+            "action": "generated",
+            "file": "wn_piccolo.json"
+        },
+        {
+            "id": "wn_oboe",
+            "name": "Oboe",
+            "action": "generated",
+            "file": "wn_oboe.json"
+        },
+        {
+            "id": "wn_clarinet",
+            "name": "Clarinet",
+            "action": "generated",
+            "file": "wn_clarinet.json"
+        },
+        {
+            "id": "wn_clarinet_stac",
+            "name": "Clarinet Staccato",
+            "action": "generated",
+            "file": "wn_clarinet_stac.json"
+        },
+        {
+            "id": "wn_bassoon",
+            "name": "Bassoon",
+            "action": "generated",
+            "file": "wn_bassoon.json"
+        },
+        {
+            "id": "wn_recorder",
+            "name": "Recorder",
+            "action": "generated",
+            "file": "wn_recorder.json"
+        },
+        {
+            "id": "wn_recorder_soft",
+            "name": "Soft Recorder",
+            "action": "generated",
+            "file": "wn_recorder_soft.json"
+        },
+        {
+            "id": "wn_recorder_breathy",
+            "name": "Breathy Recorder",
+            "action": "generated",
+            "file": "wn_recorder_breathy.json"
+        },
+        {
+            "id": "wn_ocarina",
+            "name": "Ocarina",
+            "action": "generated",
+            "file": "wn_ocarina.json"
+        },
+        {
+            "id": "wn_tenor_sax",
+            "name": "Tenor Saxophone",
+            "action": "generated",
+            "file": "wn_tenor_sax.json"
+        },
+        {
+            "id": "tp_marimba",
+            "name": "Marimba",
+            "action": "generated",
+            "file": "tp_marimba.json"
+        },
+        {
+            "id": "tp_xylophone",
+            "name": "Xylophone",
+            "action": "generated",
+            "file": "tp_xylophone.json"
+        },
+        {
+            "id": "tp_glockenspiel",
+            "name": "Glockenspiel",
+            "action": "generated",
+            "file": "tp_glockenspiel.json"
+        },
+        {
+            "id": "tp_tubular_bells",
+            "name": "Tubular Bells",
+            "action": "generated",
+            "file": "tp_tubular_bells.json"
+        },
+        {
+            "id": "tp_timpani",
+            "name": "Timpani",
+            "action": "generated",
+            "file": "tp_timpani.json"
+        },
+        {
+            "id": "tp_hang",
+            "name": "Hang Drum",
+            "action": "existing preset kept",
+            "file": "hang.json",
+            "menu_name": "Hang D Minor"
+        },
+        {
+            "id": "tp_marimba_ambient",
+            "name": "Ambient Marimba",
+            "action": "generated",
+            "file": "tp_marimba_ambient.json"
+        },
+        {
+            "id": "ld_synth_lead",
+            "name": "Analog Lead",
+            "action": "generated",
+            "file": "ld_synth_lead.json"
+        },
+        {
+            "id": "ld_saw",
+            "name": "Saw Lead",
+            "action": "upgraded existing preset",
+            "file": "saw_lead.json",
+            "previous": {
+                "name": "Saw Lead",
+                "type": "synth",
+                "attack": 0.05,
+                "decay": 0.2,
+                "sustain": 0.8,
+                "release": 0.3,
+                "wave_shape": 3
+            }
+        },
+        {
+            "id": "ld_square",
+            "name": "Square Lead",
+            "action": "upgraded existing preset",
+            "file": "square_lead.json",
+            "previous": {
+                "name": "Square Lead",
+                "type": "synth",
+                "attack": 0.05,
+                "decay": 0.1,
+                "sustain": 0.7,
+                "release": 0.25,
+                "wave_shape": 1
+            }
+        },
+        {
+            "id": "ld_chip",
+            "name": "Chiptune Lead",
+            "action": "generated",
+            "file": "ld_chip.json"
+        },
+        {
+            "id": "ld_sine_whistle",
+            "name": "Whistle Lead",
+            "action": "generated",
+            "file": "ld_sine_whistle.json"
+        },
+        {
+            "id": "ld_triangle_flute",
+            "name": "Soft Triangle Lead",
+            "action": "generated",
+            "file": "ld_triangle_flute.json"
+        },
+        {
+            "id": "ld_pluck",
+            "name": "Synth Pluck",
+            "action": "generated",
+            "file": "ld_pluck.json"
+        },
+        {
+            "id": "ld_driven",
+            "name": "Driven Lead",
+            "action": "generated",
+            "file": "ld_driven.json"
+        },
+        {
+            "id": "ld_batch2_lead",
+            "name": "Sampled Square Lead",
+            "action": "generated",
+            "file": "ld_batch2_lead.json"
+        },
+        {
+            "id": "pd_choir",
+            "name": "Choir Pad",
+            "action": "generated",
+            "file": "pd_choir.json"
+        },
+        {
+            "id": "pd_choir_space",
+            "name": "Space Choir",
+            "action": "generated",
+            "file": "pd_choir_space.json"
+        },
+        {
+            "id": "pd_soft",
+            "name": "Soft Pad",
+            "action": "upgraded existing preset",
+            "file": "soft_pad.json",
+            "previous": {
+                "name": "Soft Pad",
+                "type": "synth",
+                "attack": 0.8,
+                "decay": 0.5,
+                "sustain": 0.9,
+                "release": 1.0,
+                "wave_shape": 2
+            }
+        },
+        {
+            "id": "pd_bright",
+            "name": "Bright Pad",
+            "action": "upgraded existing preset",
+            "file": "bright_pad.json",
+            "previous": {
+                "name": "Bright Pad",
+                "type": "synth",
+                "attack": 0.6,
+                "decay": 0.4,
+                "sustain": 0.8,
+                "release": 0.8,
+                "wave_shape": 3
+            }
+        },
+        {
+            "id": "pd_string_machine",
+            "name": "String Machine Pad",
+            "action": "generated",
+            "file": "pd_string_machine.json"
+        },
+        {
+            "id": "pd_dark_drone",
+            "name": "Dark Drone",
+            "action": "generated",
+            "file": "pd_dark_drone.json"
+        },
+        {
+            "id": "pd_glass",
+            "name": "Glass Texture",
+            "action": "generated",
+            "file": "pd_glass.json"
+        },
+        {
+            "id": "pd_batch2_pad",
+            "name": "Sweep Pad",
+            "action": "generated",
+            "file": "pd_batch2_pad.json"
+        }
+    ]
+}

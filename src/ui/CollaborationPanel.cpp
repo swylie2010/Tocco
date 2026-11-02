@@ -1,6 +1,7 @@
 #include <ui/CollaborationPanel.h>
 #include <agent/FocusedMusicalContext.h>
 #include <agent/CollaborationHistory.h>
+#include <agent/CollaborationComparisons.h>
 #include <ui/MetalLookAndFeel.h>
 
 #include <cmath>
@@ -53,6 +54,13 @@ std::string auditionStatus(bool candidate, double gain) {
               + " dB quieter to avoid clipping. Their difference in level is unchanged.";
     return said;
 }
+/** One comparison request for this song; the var owns the object from the moment it is made. */
+juce::var comparisonRequest(const ProjectState& project, const char* action) {
+    juce::var args(new juce::DynamicObject());
+    args.getDynamicObject()->setProperty("project_id", juce::String(project.projectId));
+    args.getDynamicObject()->setProperty("action", action);
+    return args;
+}
 } // namespace
 
 bool CollaborationFilePlayer::play(const std::string& path, const std::string& label, std::string& error) {
@@ -82,10 +90,12 @@ CollaborationPanel::CollaborationPanel(ProjectState& project, UndoStack& history
     : mProject(project), mHistory(history), mQueue(queue), mPlayer(previews), mOnKept(std::move(onKept)) {
     juce::Component* controls[] = {&mOptions, &mRefresh, &mPrepare, &mOriginal,
          &mCandidate, &mStop, &mKeep, &mReject, &mExplanation, &mDiff, &mStatus,
-         &mConcern, &mProtect, &mSaveConcern, &mArchiveConcern, &mHistoryPage, &mCopyHistory, &mDefer};
+         &mConcern, &mProtect, &mSaveConcern, &mArchiveConcern, &mHistoryPage, &mCopyHistory, &mDefer,
+         &mScope, &mQuestion, &mAnswerWords, &mAnswerOriginal, &mAnswerOption, &mAnswerNeither,
+         &mAnswerNoPreference, &mAnswerNotNow, &mClarify};
     for (juce::Component* c : controls)
         addAndMakeVisible(c);
-    setupConcernControls(); setupReviewControls(); loadConcern();
+    setupConcernControls(); setupReviewControls(); setupComparisonControls(); loadConcern();
     refresh();
     startTimer(250);
 }
@@ -136,6 +146,32 @@ void CollaborationPanel::setupReviewControls() {
     mKeep.onClick = [this] { keep(); };
     mReject.onClick = [this] { reject(); };
 }
+/** F75: a question box, five answers and the person's own words. None of them keeps or rejects. */
+void CollaborationPanel::setupComparisonControls() {
+    mQuestion.setTitle("The question you are answering");
+    // A concrete default question; the person can rewrite it, and the exact text is what gets saved.
+    mQuestion.setText("Which would you use here today?", false);
+    mQuestion.setInputRestrictions(512);
+    mAnswerWords.setTitle("Your own words about this answer (optional)");
+    mAnswerWords.setTextToShowWhenEmpty("Your words, if you want to say why (optional)", juce::Colours::grey);
+    mAnswerWords.setInputRestrictions(1024);
+    mScope.setTitle("What this option may change");
+    mScope.setJustificationType(juce::Justification::topLeft);
+    mAnswerOriginal.onClick = [this] { answer("original"); };
+    mAnswerOption.onClick = [this] { answer("option"); };
+    mAnswerNeither.onClick = [this] { answer("neither"); };
+    mAnswerNoPreference.onClick = [this] { answer("no_preference"); };
+    mAnswerNotNow.onClick = [this] { answer("not_now"); };
+    mClarify.onClick = [this] { clarifyLastAnswer(); };
+    mClarify.setTitle("Add a clarification to your last answer");
+}
+juce::TextButton& CollaborationPanel::answerButton(const std::string& choice) {
+    if (choice == "original") return mAnswerOriginal;
+    if (choice == "option") return mAnswerOption;
+    if (choice == "neither") return mAnswerNeither;
+    if (choice == "no_preference") return mAnswerNoPreference;
+    return mAnswerNotNow;
+}
 /** Populate the visible concern from this song only. */
 void CollaborationPanel::loadConcern() {
     auto handoff = collaborationHandoff(mProject);
@@ -163,7 +199,8 @@ void CollaborationPanel::resized() {
     area.removeFromTop(4); auto options = area.removeFromTop(30);
     mRefresh.setBounds(options.removeFromRight(114)); mOptions.setBounds(options);
     area.removeFromTop(4); mExplanation.setBounds(area.removeFromTop(60));
-    auto footer = area.removeFromBottom(152);
+    auto footer = area.removeFromBottom(152 + 102);
+    mScope.setBounds(area.removeFromTop(std::min(66, area.getHeight() / 2)));
     mDiff.setBounds(area); mHistoryText.setBounds(area);
     auto h = footer.removeFromTop(26); mHistoryPage.setBounds(h.removeFromLeft(125)); mCopyHistory.setBounds(h.removeFromLeft(125));
     footer.removeFromTop(4); auto prepare = footer.removeFromTop(30); mPrepare.setBounds(prepare.removeFromLeft(145));
@@ -171,6 +208,12 @@ void CollaborationPanel::resized() {
     mCandidate.setBounds(hear.removeFromLeft(136)); mStop.setBounds(hear.removeFromLeft(80));
     auto resolve = footer.removeFromTop(30); mKeep.setBounds(resolve.removeFromLeft(100));
     mReject.setBounds(resolve.removeFromLeft(100)); mDefer.setBounds(resolve.removeFromLeft(100));
+    footer.removeFromTop(6); mQuestion.setBounds(footer.removeFromTop(28)); footer.removeFromTop(4);
+    auto answers = footer.removeFromTop(28); const int each = answers.getWidth() / 5;
+    for (auto* b : {&mAnswerOriginal, &mAnswerOption, &mAnswerNeither, &mAnswerNoPreference, &mAnswerNotNow})
+        b->setBounds(answers.removeFromLeft(each).reduced(2, 0));
+    footer.removeFromTop(4); auto words = footer.removeFromTop(28);
+    mClarify.setBounds(words.removeFromRight(140)); mAnswerWords.setBounds(words.withTrimmedRight(4));
     mStatus.setBounds(footer);
 
 }
@@ -196,6 +239,7 @@ std::string CollaborationPanel::describeDiff(const CollaborationProposal& propos
 void CollaborationPanel::refresh() {
     if (mDisplayedProjectId != mProject.projectId) {
         mDisplayedProjectId = mProject.projectId; mPendingKeepId.clear(); mHistoryOffset = 0;
+        mComparisonId.clear(); mComparisonKey.clear();   // a question belongs to the song it was asked in
         const auto intention = collaborationHandoff(mProject).getProperty("intention", {});
         mConcern.setText(intention.getProperty("wording", "").toString());
         const auto ids = intention.getProperty("protected_ids", {});
@@ -228,6 +272,7 @@ void CollaborationPanel::selectOption() {
         mExplanation.setText(juce::String(p->concern + "\n" + p->explanation
              + "\nExpected: " + p->expectedEffect), juce::dontSendNotification);
         mDiff.setText(juce::String(describeDiff(*p)), juce::dontSendNotification);
+        showScope();
         showStatus(p->status == "prepared" && p->sourceRevision == focusedSongRevision(mProject)
             && p->selectionRevision == focusedSelectionRevision(mProject)
             ? "Prepare the sound, then hear both sides before keeping."
@@ -260,7 +305,9 @@ void CollaborationPanel::updatePreview() {
             && rendered.getProperty("source_revision", "").toString().toStdString() == p->sourceRevision) {
             mPreview = rendered;
             if (!mStartedOriginal && !mStartedCandidate)
-                showStatus("Sound ready. Hear Original and Option, then decide.");
+                showStatus(static_cast<bool>(rendered.getProperty("uses_plugins", false))
+                    ? "Sound ready. Plugin dependencies may be unknown and rerenders may differ. Hear these files; Keep needs a render from the last two minutes."
+                    : "Sound ready. Hear Original and Option, then decide.");
         } else showStatus("Preview evidence is invalid. Prepare a fresh option.");
     } else if (job.status == JobStatus::Failed || job.status == JobStatus::Cancelled)
         showStatus("Sound preparation failed: " + job.error);
@@ -385,6 +432,56 @@ void CollaborationPanel::defer() {
     if (!result) { showStatus(result.error); return; }
     mPlayer.stop(); mPendingKeepId.clear(); mHistory.setDirty(); mHistory.setHasUnsavedChanges(true);
     refresh(); showStatus("Deferred. The concern and option remain in the saved conversation.");
+}
+void CollaborationPanel::showScope() {
+    juce::String lines;
+    for (const auto& line : describeOptionScope(mProject, mQueue, selectedId())) lines += juce::String(line) + "\n";
+    mScope.setText(lines, juce::dontSendNotification);
+}
+/** Ask once per (question, option); the exact question text is what gets saved. */
+bool CollaborationPanel::ensureComparison(std::string& error) {
+    const auto id = selectedId();
+    if (id.empty()) { error = "Choose an option first; an answer is about the options you heard."; return false; }
+    const auto key = mQuestion.getText().toStdString() + "|" + id;
+    if (key == mComparisonKey && !mComparisonId.empty()) return true;
+    auto args = comparisonRequest(mProject, "ask"); auto* a = args.getDynamicObject();
+    a->setProperty("source_revision", juce::String(focusedSongRevision(mProject)));
+    a->setProperty("question", mQuestion.getText()); a->setProperty("asked_by", "Human in Tocco");
+    const auto* p = CollaborationWorkspace::instance().find(id);
+    a->setProperty("intention_id", juce::String(p ? p->intentionId : std::string()));
+    a->setProperty("proposal_ids", juce::Array<juce::var>{juce::String(id)});
+    juce::var started(new juce::DynamicObject());
+    started.getDynamicObject()->setProperty("original", mStartedOriginal);
+    started.getDynamicObject()->setProperty("candidates", mStartedCandidate ? juce::Array<juce::var>{juce::String(id)} : juce::Array<juce::var>{});
+    a->setProperty("playback_started", started);
+    const auto asked = recordComparison(mProject, mHistory, mQueue, args);
+    if (!asked) { error = asked.error; return false; }
+    mComparisonId = asked.data.getProperty("comparison_id", "").toString().toStdString(); mComparisonKey = key;
+    return true;
+}
+void CollaborationPanel::answer(const std::string& choice) {
+    std::string error;
+    if (!ensureComparison(error)) { showStatus(error); return; }
+    auto args = comparisonRequest(mProject, "respond"); auto* a = args.getDynamicObject();
+    a->setProperty("comparison_id", juce::String(mComparisonId)); a->setProperty("choice", juce::String(choice));
+    if (choice == "option") a->setProperty("proposal_id", juce::String(selectedId()));
+    a->setProperty("words", mAnswerWords.getText()); a->setProperty("responder", "Human in Tocco");
+    const auto result = recordComparison(mProject, mHistory, mQueue, args);
+    if (!result) { showStatus(result.error); return; }
+    mHistory.setDirty(); mHistory.setHasUnsavedChanges(true); mAnswerWords.clear();
+    showStatus("Answer saved for this question only. Nothing was kept or rejected: Keep, Reject and Defer "
+               "do that. Answer again any time if you change your mind. Save the song to keep it.");
+}
+void CollaborationPanel::clarifyLastAnswer() {
+    if (mComparisonId.empty()) { showStatus("Answer the question first, then add a clarification to it."); return; }
+    if (mAnswerWords.getText().trim().isEmpty()) { showStatus("Type your clarification in the words box first."); return; }
+    auto args = comparisonRequest(mProject, "clarify"); auto* a = args.getDynamicObject();
+    a->setProperty("comparison_id", juce::String(mComparisonId)); a->setProperty("words", mAnswerWords.getText());
+    a->setProperty("author", "Human in Tocco"); a->setProperty("kind", "clarification"); a->setProperty("refers_to", "response");
+    const auto result = recordComparison(mProject, mHistory, mQueue, args);
+    if (!result) { showStatus(result.error); return; }
+    mHistory.setDirty(); mHistory.setHasUnsavedChanges(true); mAnswerWords.clear();
+    showStatus("Clarification added beside your answer; the answer itself is unchanged. Save the song to keep it.");
 }
 void CollaborationPanel::timerCallback() {
     if (mDisplayedProjectId != mProject.projectId) { refresh(); return; }

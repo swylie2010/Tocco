@@ -12,6 +12,10 @@
  *    (what is left is syncopated — a difference, not an error); thickening adds a
  *    pickup one grid step before notes on strong steps.
  *  - Swing then delays every second grid step by swing x step.
+ *  - F75 repair: two notes of one track that started at DIFFERENT times but snap to
+ *    the same grid step would sound together (a one-note bass would suddenly play two
+ *    notes at once). The one farther from that step is dropped instead, and the checks
+ *    say how many were dropped. Notes that started together (a chord) are untouched.
  *  - Protected accents keep their exact time, pitch and length. Ties between
  *    equal choices are broken by the seed, so the same seed gives the same result.
  */
@@ -37,6 +41,7 @@ struct Slot {
     long long step{0};
     double length{0.0};
     float velocity{0.8f};
+    bool collided{false};   // dropped because another note of its track already owns this step
 };
 
 bool near(double a, double b) { return std::abs(a - b) < 1e-6; }
@@ -83,6 +88,22 @@ double placedBeat(const OperationInput& in, const RhythmParams& p, const Slot& s
     return stepBeat(in, p, s.step) + ((s.step % 2 != 0) ? p.swing * p.grid : 0.0);
 }
 
+/** True when b snapped onto a step that a closer note of the same track, which began elsewhere, owns. */
+bool losesStep(const OperationInput& in, const RhythmParams& p, const Slot& a, const Slot& b) {
+    if (b.isProtected || a.removed || a.note->trackId != b.note->trackId || near(a.note->start, b.note->start)) return false;
+    const double home = in.startBeat + static_cast<double>(b.step) * p.grid;
+    // A protected accent keeps its exact time, so nothing else of its line may snap onto that time.
+    if (a.isProtected) return near(a.note->start, home);
+    if (a.step != b.step) return false;
+    const double da = std::abs(a.note->start - home), db = std::abs(b.note->start - home);
+    return da < db - 1e-9 || (near(da, db) && a.note->start < b.note->start);
+}
+void dropSnapCollisions(const OperationInput& in, const RhythmParams& p, std::vector<Slot>& slots) {
+    for (auto& b : slots)
+        for (const auto& a : slots)
+            if (&a != &b && losesStep(in, p, a, b)) { b.removed = true; b.collided = true; break; }
+}
+
 std::vector<Slot> makeSlots(const OperationInput& in, const RhythmParams& p) {
     std::vector<Slot> slots;
     for (const auto& n : in.notes) {
@@ -92,6 +113,7 @@ std::vector<Slot> makeSlots(const OperationInput& in, const RhythmParams& p) {
         s.step = std::llround((n.start - in.startBeat) / p.grid);
         slots.push_back(s);
     }
+    dropSnapCollisions(in, p, slots);
     return slots;
 }
 
@@ -120,10 +142,13 @@ void thin(const OperationInput& in, const RhythmParams& p, std::vector<Slot>& sl
     }
 }
 
-bool stepTaken(const std::vector<Slot>& slots, const PassageNote& like, long long step) {
+bool stepTaken(const OperationInput& in, const RhythmParams& p, const std::vector<Slot>& slots,
+               const PassageNote& like, long long step) {
     for (const auto& s : slots) {
         const auto* src = s.note ? s.note : s.like;
-        if (!s.removed && !s.isProtected && src->trackId == like.trackId && s.step == step) return true;
+        if (s.removed || src->trackId != like.trackId) continue;
+        // A protected note keeps its own time, so its step is taken only if it sits exactly on it.
+        if (s.isProtected ? near(s.note->start, stepBeat(in, p, step)) : s.step == step) return true;
     }
     return false;
 }
@@ -155,7 +180,7 @@ void addPickups(const OperationInput& in, const RhythmParams& p, std::vector<Slo
         const auto& src = *slots[i].note;
         const long long step = slots[i].step - 1;
         const double beat = stepBeat(in, p, step);
-        if (beat < in.startBeat - 1e-9 || beat < src.regionStart - 1e-9 || stepTaken(slots, src, step)) continue;
+        if (beat < in.startBeat - 1e-9 || beat < src.regionStart - 1e-9 || stepTaken(in, p, slots, src, step)) continue;
         Slot added; added.like = &src; added.step = step; added.length = p.grid;
         added.velocity = static_cast<float>(src.velocity * 0.8);
         slots.push_back(added);
@@ -234,6 +259,8 @@ juce::var rhythmChecks(const OperationInput& in, const RhythmParams& p, const st
     put(checks, "protected_accents", protectedCount);
     put(checks, "unprotected_notes_on_grid", grid);
     put(checks, "onsets_after_beats", listed);
+    put(checks, "dropped_to_avoid_stacking", static_cast<int>(std::count_if(slots.begin(), slots.end(),
+        [](const Slot& s) { return s.collided; })));
     put(checks, "pulse_grid_beats", p.grid); put(checks, "swing", p.swing); put(checks, "density_requested", p.density);
     return checks;
 }

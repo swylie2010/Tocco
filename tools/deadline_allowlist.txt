@@ -1,0 +1,39 @@
+# tools/deadline_allowlist.txt — Rule 23 exceptions.
+#
+# Format:  relative/path.ext:LINE:one-line reason it cannot hang
+#
+# An entry with no reason is IGNORED by the checker and the hit stays live. The
+# reason is the entire value of this file: it is what lets the next reader — who
+# will not remember this week — decide whether the exception still holds.
+#
+# Do not add an entry to make the build quiet. Add it when the wait provably
+# terminates without depending on another process, another thread, or the OS.
+#
+# Line numbers drift when files are edited. If an entry stops matching, the hit
+# reappears — that is intended. Re-verify it rather than moving the number blindly.
+
+src/engine/AudioEngine.cpp:6156:pure in-memory string scan over one line of SFZ text; terminates on npos, touches no I/O, no thread, no process
+src/agent/GuestServiceClient.cpp:136:join occurs only after mSpawnRunning became false within the preceding immutable five-second steady-clock deadline
+tests/unit/test_commands.cpp:20:unit test helper async thread join wrapper
+tests/unit/test_commands.cpp:2627:unit test concurrency test thread cleanup join
+tests/unit/test_commands.cpp:2629:unit test concurrency test thread cleanup join
+tests/unit/test_commands.cpp:2676:unit test concurrency test thread cleanup join
+tests/unit/test_commands.cpp:2677:unit test concurrency test thread cleanup join
+tests/unit/test_guest_client.cpp:17:unit test helper async thread join wrapper
+tests/unit/test_r18_sitting4_audio_thread_safety.cpp:79:unit test concurrency test thread cleanup join
+tests/unit/test_r18_sitting4_audio_thread_safety.cpp:80:unit test concurrency test thread cleanup join
+tests/e2e/harness.py:23:test harness reading from subprocess stdout in a background thread, terminates on process exit
+tests/e2e/harness.py:39:test harness parsing JSON from subprocess, caller handles JSONDecodeError or timeout
+tests/e2e/harness.py:84:test harness polling loop over StreamQueue with wall-clock deadline guard inside loop
+tests/e2e/harness.py:98:test harness fallback read from subprocess, deadline guard is handled manually
+tests/e2e/harness.py:116:test harness parsing JSON from subprocess, wrapped in try/except and skipped on failure
+tests/e2e/test_gui_ipc.py:127:test script parsing JSON from well-formed mocked file content
+guest/stub_guest.py:122:test stub background queue worker loop, terminates on sentinel
+guest/stub_guest.py:333:test stub main loop, terminates when stdin closes
+guest/stub_guest.py:334:test stub blocking read from stdin, expected behavior for stdio daemon
+guest/stub_guest.py:341:test stub parsing JSON from MCP host, failure safely crashes the stub
+guest/stem_separator.py:211:service guest parses each host line inside try/except, reports a bounded offending excerpt, and continues after malformed input
+tests/unit/test_gui_events.cpp:1370:midiThread loop is while(!stopThreads) and stopThreads.store(true) is the line above the join; the body calls handleIncomingMidiMessage, which queues and returns
+tests/unit/test_gui_events.cpp:1371:hotplugThread loop is while(!stopThreads), stopped on the same line above; residual risk named in R27 s3 notes is updateMidiDevices() itself blocking, which is a different defect from an unbounded join
+src/engine/JobQueue.cpp:57:thread join is reached only after the same worker published its exited flag through a five-second condition-variable predicate
+src/engine/AudioEngine.cpp:6857:F64 parallel sample decode -- each worker reads a fixed list of local recordings into buffers allocated before it started, takes no lock and waits on nothing; these exact reads ran on this thread with no deadline before 2026-10-13, and a worker cannot be abandoned on a timeout while it still writes into a buffer the instrument will play

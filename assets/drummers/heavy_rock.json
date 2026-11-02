@@ -1,0 +1,27 @@
+{
+  "id": "heavy_rock",
+  "version": 1,
+  "order": 3,
+  "displayName": "Heavy double kick",
+  "description": "Kick that fills in towards sixteenths as it gets busier, hard backbeat, ride on the beat -- crashes on every beat when loud. Recorded acoustic kit.",
+  "kit": "acoustic",
+  "replaces": [
+    "jack_rock",
+    "marcus_metal"
+  ],
+  "swing": 0.0,
+  "swingGrid": 8,
+  "pushPull": 0.0,
+  "velocityVar": 0.04,
+  "fill": "toms",
+  "groove": {
+    "kick": "9363936393639363",
+    "snare": "....9.......9...",
+    "ride": "9...8...9...8..."
+  },
+  "variation": {},
+  "intense": {
+    "crash": "9...7...9...7...",
+    "ride": "................"
+  }
+}

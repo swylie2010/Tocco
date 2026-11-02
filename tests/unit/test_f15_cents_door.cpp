@@ -170,20 +170,17 @@ TEST_CASE("F15 Sitting 2: Dynamic Chords from JSON", "[f15][cents_door]") {
 }
 
 TEST_CASE("F15 Sitting 2: Euclidean Generator Consumer in DrummerPatternEngine", "[f15][cents_door]") {
+    // F65 (2026-10-14): the drummer no longer has a Euclidean style -- its styles are
+    // authored drum charts (DrummerCharacterRegistry.h), and the old Euclidean bar
+    // played the retired pitched-hum kit. A song or script that asks for "euclidean"
+    // gets the four-on-the-floor style instead of nothing: kick on every beat, except
+    // the last, which a new drummer's default "some fills" gives to the section-end fill.
     int nextId = 1;
     auto notes = DrummerPatternEngine::generate("euclidean", 0.5f, 0.5f, 4.0, nextId);
     REQUIRE(!notes.empty());
-
-    // Check that kick (36), snare (38), and hi-hat (42) notes were generated
-    bool hasKick = false, hasSnare = false, hasHat = false;
-    for (const auto& note : notes) {
-        if (note.pitch == 36) hasKick = true;
-        if (note.pitch == 38) hasSnare = true;
-        if (note.pitch == 42) hasHat = true;
-    }
-    REQUIRE(hasKick);
-    REQUIRE(hasSnare);
-    REQUIRE(hasHat);
+    std::vector<double> kicks;
+    for (const auto& note : notes) if (note.pitch == 36) kicks.push_back(note.startBeat);
+    REQUIRE(kicks == std::vector<double>{0.0, 1.0, 2.0});
 }
 
 #include <future>

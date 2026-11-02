@@ -1,0 +1,67 @@
+{
+  "jsonrpc": "2.0",
+  "id": 42,
+  "method": "submit_job",
+  "params": {
+    "job_id": "job_golden_example",
+    "type": "singing_request",
+    "spec_version": "1.1",
+    "params": {
+      "filePath": "C:\\Users\\user\\AntiEverything\\Tocco\\.generated\\job_test.wav",
+      "sample_rate": 44100,
+      "project_key": "A",
+      "project_scale": "minor",
+      "bpm": 135.0,
+      "beats": 8.0,
+      "start_beat": 0.0,
+      "tempo_map": [
+        {
+          "beat": 0.0,
+          "bpm": 135.0
+        }
+      ],
+      "notes": [
+        {
+          "pitch": 69,
+          "start_beat": 0.0,
+          "length_beats": 1.0,
+          "velocity": 0.899999976158142,
+          "pitch_offset_cents": 0.0,
+          "lyric": "glo-",
+          "is_melisma": false,
+          "syllabic": "begin"
+        },
+        {
+          "pitch": 71,
+          "start_beat": 1.0,
+          "length_beats": 1.0,
+          "velocity": 0.800000011920929,
+          "pitch_offset_cents": 0.0,
+          "lyric": "-ri-",
+          "is_melisma": false,
+          "syllabic": "middle"
+        },
+        {
+          "pitch": 72,
+          "start_beat": 2.0,
+          "length_beats": 2.0,
+          "velocity": 0.850000023841858,
+          "pitch_offset_cents": 0.0,
+          "lyric": "-a",
+          "is_melisma": false,
+          "syllabic": "end"
+        },
+        {
+          "pitch": 74,
+          "start_beat": 4.0,
+          "length_beats": 1.0,
+          "velocity": 0.800000011920929,
+          "pitch_offset_cents": 0.0,
+          "lyric": "",
+          "is_melisma": true,
+          "syllabic": ""
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+    "name": "Violins Pizzicato",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Strings",
+    "family": "bowed_strings",
+    "tags": [
+        "strings",
+        "violins",
+        "pizzicato"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/violin_section/ViolinEnsPizz.sfz",
+    "insertion_trim_db": 7.5
+}

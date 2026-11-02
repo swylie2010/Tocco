@@ -1,0 +1,16 @@
+{
+    "name": "French Horn",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Brass",
+    "family": "brass",
+    "tags": [
+        "brass",
+        "horn",
+        "orchestral",
+        "warm"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/french_horn/FHornSus.sfz",
+    "insertion_trim_db": 2.5
+}

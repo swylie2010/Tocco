@@ -1,0 +1,16 @@
+{
+    "name": "Glockenspiel",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Percussion",
+    "family": "tuned_percussion",
+    "tags": [
+        "mallets",
+        "glockenspiel",
+        "metal",
+        "bells"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/glockenspiel/Glockenspiel.sfz",
+    "insertion_trim_db": 12.0
+}

@@ -5,9 +5,21 @@
   "inserts": [
     {
       "type": "EQ",
-      "eqHighGain": 3.5,
-      "eqLowGain": -2.0,
-      "isBypassed": false
+      "isBypassed": false,
+      "parameters": {
+        "peak_freq": 150.0,
+        "peak_q": 0.7,
+        "peak_gain": -2.0
+      }
+    },
+    {
+      "type": "EQ",
+      "isBypassed": false,
+      "parameters": {
+        "peak_freq": 4500.0,
+        "peak_q": 0.5,
+        "peak_gain": 3.5
+      }
     },
     {
       "type": "Compressor",
@@ -28,8 +40,11 @@
       "type": "Reverb",
       "reverbRoomSize": 0.35,
       "reverbDamping": 0.5,
-      "reverbMix": 0.12,
-      "isBypassed": false
+      "isBypassed": false,
+      "parameters": {
+        "wet_level": 0.12,
+        "dry_level": 0.88
+      }
     }
   ]
 }

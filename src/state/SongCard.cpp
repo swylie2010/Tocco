@@ -7,6 +7,7 @@
 
 #include "state/SongCard.h"
 #include "state/PathUtils.h"
+#include "state/ProjectArchive.h"
 
 #include <iomanip>
 #include <sstream>
@@ -24,9 +25,31 @@ std::string formatDb(float value) {
 
 } // namespace
 
+/**
+ * F72: one sentence per kind of sound the song is made of, saying whose it is as far as Tocco
+ * KNOWS: Tocco's bundled sounds point at their recorded licences, the person's own files are
+ * theirs to describe, plugins are their makers'. Nothing is guessed beyond that.
+ */
+static std::vector<std::string> soundsAndRightsOf(const ProjectState& project) {
+    std::vector<std::string> lines;
+    int own = 0, bundled = 0;
+    forEachAssetRef(project, [&](const std::string& ref, const AssetRefSite&) {
+        if (ref.empty()) return;
+        if (juce::String(ref).replaceCharacter('\\', '/').startsWithIgnoreCase("assets/")) ++bundled; else ++own;
+    });
+    if (own > 0) lines.push_back(std::to_string(own) + " sound file(s) are the musician's own (recordings, imports or Tocco renders); their rights are the musician's to state.");
+    if (bundled > 0) lines.push_back(std::to_string(bundled) + " sound file(s) come from Tocco's bundled library; each one's source and licence is recorded in Tocco's assets/PROVENANCE.json and THIRD-PARTY-NOTICES.txt.");
+    for (const auto& line : pluginDependencySentences(project))
+        lines.push_back(line + " -- a third-party plugin's sound is covered by its maker's licence.");
+    if (lines.empty()) lines.push_back("The song uses only Tocco's built-in synthesis; it names no outside sound files.");
+    return lines;
+}
+
 SongCard SongCard::createFromProject(const ProjectState& project, const AudioMeasurements& measurements,
                                      const std::string& projectTitle, int renderedSampleRate) {
     SongCard card;
+    card.soundsAndRights = soundsAndRightsOf(project);
+    card.hasSongNotes = !project.songNotes.empty();
     card.title = projectTitle.empty() ? "Untitled Song" : projectTitle;
     card.bpm = project.bpm;
     card.timeSignature = std::to_string(project.timeSignatureNumerator) + "/" + std::to_string(project.timeSignatureDenominator);
@@ -185,6 +208,12 @@ juce::var SongCard::toVar() const {
         partsArray.add(juce::var(pObj.get()));
     }
     obj->setProperty("generated_parts", partsArray);
+    juce::Array<juce::var> files, rights;
+    for (const auto& name : deliveredFiles) files.add(juce::String(name));
+    for (const auto& line : soundsAndRights) rights.add(juce::String(line));
+    obj->setProperty("delivered_files", files);
+    obj->setProperty("sounds_and_rights", rights);
+    obj->setProperty("song_notes_file", hasSongNotes ? juce::var("NOTES.txt") : juce::var());
     return juce::var(obj.get());
 }
 
@@ -236,6 +265,12 @@ std::string SongCard::toMarkdownString() const {
             md += "\n";
         }
     }
+    md += "\n## Files delivered\n";
+    for (const auto& name : deliveredFiles) md += "- " + name + "\n";
+    if (hasSongNotes) md += "\nThe musician's song notes are in NOTES.txt: their words, nothing added (plain UTF-8 text).\n";
+    md += "\n## Sounds, plugins and rights\n";
+    for (const auto& line : soundsAndRights) md += "- " + line + "\n";
+    md += "\nNothing was uploaded, emailed or published. These files are only in this folder.\n";
     return md;
 }
 

@@ -1,0 +1,159 @@
+{
+  "schema": "tocco.f64.freepats_batch2/1",
+  "packs": [
+    {
+      "attempts": [],
+      "archive": "UprightPianoKW-SFZ+FLAC-20220221.7z",
+      "url": "https://freepats.zenvoid.org/Piano/UprightPianoKW/UprightPianoKW-SFZ+FLAC-20220221.7z",
+      "archive_bytes": 33294287,
+      "archive_sha256": "3a66da3b25a2fd9499d90bcf09f1aee4431825796e249361b48af59b1201e703",
+      "folder": "upright_piano",
+      "title": "Upright Piano KW",
+      "patch_ids": [
+        "piano_upright_kw"
+      ],
+      "date_retrieved": "2026-10-12",
+      "licence": "CC0-1.0",
+      "creator": "created from a Kawai upright piano, located in a living room",
+      "licence_evidence": "cc0.txt: Creative Commons Legal Code CC0 1.0 Universal CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE LEGAL SERVICES.",
+      "sfz_files": 1,
+      "audio_files": 66
+    },
+    {
+      "attempts": [],
+      "archive": "UprightPianoKW-small-bright-SFZ+FLAC-20190703.7z",
+      "url": "https://freepats.zenvoid.org/Piano/UprightPianoKW/UprightPianoKW-small-bright-SFZ+FLAC-20190703.7z",
+      "archive_bytes": 3299501,
+      "archive_sha256": "590f8900aec595a4ad6037c373623837bd34d111ab07251fda4a5c704ffa6742",
+      "folder": "upright_piano_bright",
+      "title": "Upright Piano KW (small, bright)",
+      "patch_ids": [
+        "piano_upright_kw_bright"
+      ],
+      "date_retrieved": "2026-10-12",
+      "licence": "CC0-1.0",
+      "creator": "created from a Kawai upright piano, located in a living room",
+      "licence_evidence": "cc0.txt: Creative Commons Legal Code CC0 1.0 Universal CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE LEGAL SERVICES.",
+      "sfz_files": 1,
+      "audio_files": 26
+    },
+    {
+      "attempts": [],
+      "archive": "FM-Piano1-SFZ+FLAC-20190916.7z",
+      "url": "https://github.com/freepats/fm-piano1/releases/download/2019-09-16/FM-Piano1-SFZ+FLAC-20190916.7z",
+      "archive_bytes": 24932509,
+      "archive_sha256": "fa308cead617211b29f500db2f962f34e18c9cd55a94ae9176e1d63babeab083",
+      "folder": "fm_piano1",
+      "title": "FM Piano 1",
+      "patch_ids": [
+        "ep_fm1",
+        "ep_fm1_mellow"
+      ],
+      "date_retrieved": "2026-10-12",
+      "licence": "CC0-1.0",
+      "creator": "Recorded from Hexter software synthesizer",
+      "licence_evidence": "LICENSE.txt: Creative Commons Legal Code CC0 1.0 Universal CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE LEGAL SERVICES.",
+      "sfz_files": 1,
+      "audio_files": 36
+    },
+    {
+      "attempts": [],
+      "archive": "EGuitarFSBS-jazz-SFZ+FLAC-20260807.7z",
+      "url": "https://github.com/freepats/electric-guitar-FSBS-jazz/releases/download/2026-08-07/EGuitarFSBS-jazz-SFZ+FLAC-20260807.7z",
+      "archive_bytes": 65919794,
+      "archive_sha256": "c584f2e176575ba78c2ae8f45e04309badd0c912e654582880dba3146715c688",
+      "folder": "eguitar_jazz",
+      "title": "Electric Guitar FSBS jazz",
+      "patch_ids": [
+        "eg_jazz"
+      ],
+      "date_retrieved": "2026-10-12",
+      "licence": "CC0-1.0",
+      "creator": null,
+      "licence_evidence": "LICENSE.txt: Creative Commons Legal Code CC0 1.0 Universal CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE LEGAL SERVICES.",
+      "sfz_files": 1,
+      "audio_files": 122
+    },
+    {
+      "attempts": [],
+      "archive": "EGuitarFSBS-dist1-SFZ+FLAC-20220911.7z",
+      "url": "https://github.com/freepats/electric-guitar-FSBS-dist1/releases/download/2022-09-11/EGuitarFSBS-dist1-SFZ+FLAC-20220911.7z",
+      "archive_bytes": 314238934,
+      "archive_sha256": "86715a19fc8da8e9145203be9457d99476c0fe896a64f2adf21e184519302b14",
+      "folder": "eguitar_dist1",
+      "title": "Electric Guitar FSBS distortion 1",
+      "patch_ids": [
+        "eg_distortion_recorded"
+      ],
+      "date_retrieved": "2026-10-12",
+      "licence": "CC0-1.0",
+      "creator": null,
+      "licence_evidence": "LICENSE.txt: Creative Commons Legal Code CC0 1.0 Universal CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE LEGAL SERVICES.",
+      "sfz_files": 1,
+      "audio_files": 122
+    },
+    {
+      "attempts": [],
+      "archive": "TenorSaxophone-SFZ+FLAC-20200717.tar.gz",
+      "url": "https://freepats.zenvoid.org/Reed/TenorSaxophone/TenorSaxophone-SFZ+FLAC-20200717.tar.gz",
+      "archive_bytes": 32204648,
+      "archive_sha256": "ce3bac2d54ac964fc4b4d54cd20cc62135c9ccbedcf5954cd7e1046ad2a31066",
+      "folder": "tenor_sax",
+      "title": "Tenor Saxophone",
+      "patch_ids": [
+        "wn_tenor_sax"
+      ],
+      "date_retrieved": "2026-10-12",
+      "licence": "CC0-1.0",
+      "creator": "created by Versilian Studios LLC",
+      "licence_evidence": "readme.txt: html#TenorSax Published under the terms of Creative Commons CC0 public domain dedication: https://creativecommons.",
+      "sfz_files": 1,
+      "audio_files": 46
+    },
+    {
+      "attempts": [],
+      "archive": "SynthSquare-SFZ+FLAC-20200512.7z",
+      "url": "https://github.com/freepats/synth-square/releases/download/2020-05-12/SynthSquare-SFZ+FLAC-20200512.7z",
+      "archive_bytes": 7276902,
+      "archive_sha256": "0d9fba485b3f542d3730a242f213174febc791598fd62ddad144c05d5bb8aa4c",
+      "folder": "synth_square",
+      "title": "Synth Square (lead)",
+      "patch_ids": [
+        "ld_batch2_lead"
+      ],
+      "date_retrieved": "2026-10-12",
+      "licence": "CC0-1.0",
+      "creator": "created by Roberto <roberto@zenvoid",
+      "licence_evidence": "LICENSE.txt: Creative Commons Legal Code CC0 1.0 Universal CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE LEGAL SERVICES.",
+      "sfz_files": 1,
+      "audio_files": 19
+    },
+    {
+      "attempts": [],
+      "archive": "SweepPad-SFZ+FLAC-20190813.7z",
+      "url": "https://github.com/freepats/sweep-pad/releases/download/2019-08-13/SweepPad-SFZ+FLAC-20190813.7z",
+      "archive_bytes": 2990559,
+      "archive_sha256": "b0b3f334dd89d90507142da76f129a6e43369dda92c1a02f4fcdf7af13b05d49",
+      "folder": "sweep_pad",
+      "title": "Sweep Pad",
+      "patch_ids": [
+        "pd_batch2_pad"
+      ],
+      "date_retrieved": "2026-10-12",
+      "licence": "CC0-1.0",
+      "creator": "Created by roberto@zenvoid",
+      "licence_evidence": "LICENSE.txt: Creative Commons Legal Code CC0 1.0 Universal CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE LEGAL SERVICES.",
+      "sfz_files": 1,
+      "audio_files": 13
+    }
+  ],
+  "not_available": [
+    {
+      "patch_ids": [
+        "pluck_steel_guitar"
+      ],
+      "title": "Steel-string acoustic guitar",
+      "reason": "FreePats' catalogue has no steel-string acoustic guitar (only Spanish classical nylon and ukulele, both already installed). Reported missing."
+    }
+  ]
+}

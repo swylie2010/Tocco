@@ -35,6 +35,9 @@ struct OfflineRenderParams {
     // Freeze tap: selected track after its inserts, before its fader, pan,
     // volume/pan automation, VCA, sends and output routing.
     bool renderTargetPreFader{false};
+    // F68 s3: keep samples beyond full scale (no final clamp). Only a freeze asks for
+    // it -- its file is float and the track's fader may still turn it down.
+    bool keepOverFullScale{false};
     std::function<bool()> isCancelled{nullptr};
     std::function<void(float)> onProgress{nullptr};
 };
@@ -49,6 +52,10 @@ struct OfflineRenderResult {
     double endBeat{4.0};
     float peakMagnitude{0.0f};
     int latencySamples{0};
+    /** F64: one sentence per instrument that could not be loaded. Its track was SILENT
+     *  in this render (never a stand-in synth); a caller that presents the result as
+     *  an instrument's sound -- a preview, a clip -- must treat this as a failure. */
+    std::vector<std::string> instrumentWarnings;
 };
 
 struct FreezeRenderResult {
@@ -64,7 +71,7 @@ struct StemExportParams {
     std::string destinationFolder;
     std::string format{"wav"}; // "wav", "mp3", "aac", "m4a"
     int bitDepth{16};
-    int bitrateKbps{256};
+    int bitrateKbps{192};
     bool includeMasterChain{false}; // Stems rendered BEFORE master chain unless requested
     std::vector<std::string> selectedTrackIds; // empty = export all non-muted tracks
     std::function<bool()> isCancelled{nullptr};
@@ -105,13 +112,31 @@ public:
                                             const std::string& filePath,
                                             int bitDepth = 16,
                                             const std::string& format = "wav",
-                                            int bitrateKbps = 256,
+                                            int bitrateKbps = 192,
                                             bool keepRenderedAudio = false);
     // keepRenderedAudio: also hand back the whole song in `buffer` (Publish
     // measures its loudness). That copy is held to the same budget as
     // renderToBuffer; every other export leaves it false.
 
     static StemExportResult exportStems(const ProjectState& project, const StemExportParams& params);
+
+    /** F72 stage 3 test seam: the `failAtBlock`-th audio block any export writes after this call
+        fails as a full disk does, or throws std::bad_alloc as running out of memory does. Once,
+        then disarmed. 0 disarms. The shipped app never calls it. */
+    static void setExportFaultForTests(int failAtBlock, bool throwBadAlloc = false);
+
+private:
+    /** Renders each track's stem into `stage` under a unique name. False with the reason in `result`. */
+    static bool renderStemsInto(const ProjectState& project, const StemExportParams& params,
+                                const std::vector<const Track*>& tracks, const juce::File& stage,
+                                std::vector<juce::String>& names, StemExportResult& result);
+public:
+
+    /** F68 s3: how long a frozen render runs -- the last region's end plus a tail of
+        kFreezeTailSeconds, so reverb and delay ring out in the frozen audio exactly as
+        they did live. The frozen region on the timeline uses the same number. */
+    static constexpr double kFreezeTailSeconds = 10.0;
+    static double freezeEndBeat(const ProjectState& project, const Track& track);
 
     static FreezeRenderResult renderFreezeGeneration(
         const ProjectState& project,

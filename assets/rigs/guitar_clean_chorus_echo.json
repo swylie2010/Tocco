@@ -1,0 +1,73 @@
+{
+  "schema": "tocco.rig/1",
+  "name": "Chorus Echo Clean",
+  "family": "guitar",
+  "path": "guitar_clean",
+  "description": "Clean with a gentle chorus and a dotted-eighth echo that follows the song's tempo.",
+  "stages": [
+    {
+      "stage": "comp",
+      "type": "Compressor",
+      "parameters": {
+        "threshold": -24.0,
+        "ratio": 3.0,
+        "attack": 15.0,
+        "release": 150.0,
+        "makeup_gain": 8.32
+      },
+      "enabled": true
+    },
+    {
+      "stage": "amp",
+      "type": "AmpSim",
+      "parameters": {
+        "amp_model": 1.0,
+        "input_gain": 0.0,
+        "gain": 2.5,
+        "bass": 0.0,
+        "mid": -1.0,
+        "treble": 2.0,
+        "presence": 2.0,
+        "master": 1.127,
+        "cab_model": 2.0,
+        "mic_position": 0.0,
+        "cab_sim": 1.0
+      },
+      "enabled": true
+    },
+    {
+      "stage": "mod",
+      "type": "Chorus",
+      "parameters": {
+        "rate": 0.8,
+        "depth": 4.0,
+        "mix": 0.35
+      },
+      "enabled": true
+    },
+    {
+      "stage": "delay",
+      "type": "Delay",
+      "parameters": {
+        "delay_ms": 375.0,
+        "feedback": 0.3,
+        "mix": 0.22,
+        "sync": 1.0,
+        "sync_beats": 0.75
+      },
+      "enabled": true
+    },
+    {
+      "stage": "reverb",
+      "type": "Reverb",
+      "parameters": {
+        "room_size": 0.6,
+        "damping": 0.5,
+        "wet_level": 0.12,
+        "dry_level": 0.5,
+        "width": 1.0
+      },
+      "enabled": true
+    }
+  ]
+}

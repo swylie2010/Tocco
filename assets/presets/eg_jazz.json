@@ -1,0 +1,16 @@
+{
+    "name": "Jazz Guitar",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Electric Guitar",
+    "family": "electric_guitar",
+    "tags": [
+        "guitar",
+        "electric",
+        "jazz",
+        "warm"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/electric_guitar_jazz/EGuitarFSBS-jazz bridge 20260807 (2 takes).sfz",
+    "insertion_trim_db": -1.5
+}

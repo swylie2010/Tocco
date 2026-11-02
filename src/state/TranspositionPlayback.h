@@ -20,7 +20,7 @@ inline bool followsTransposition(const Track* track) {
 /** Split only at actual pitch changes; note-off retains its note-on's pitch. */
 inline void compileNoteTransposition(const ProjectState& project, const EngineMidiNote& note,
                                      std::vector<EngineMidiNote>& output) {
-    const bool follows = followsTransposition(transpositionTrack(project, note.trackId));
+    const bool follows = !note.projectTransposeApplied && followsTransposition(transpositionTrack(project, note.trackId));
     double start = note.startBeat;
     auto emit = [&](double end) {
         auto part = note; part.startBeat = start; part.endBeat = end;
@@ -45,7 +45,7 @@ inline void compileNoteTransposition(const ProjectState& project, const EngineMi
 inline void compileAudioTransposition(const ProjectState& project, AudioEngine::EngineAudioRegion& region) {
     region.projectTransposeApplied = true;
     const auto* track = transpositionTrack(project, region.trackId);
-    if (!followsTransposition(track) || track->isFrozen) return;
+    if (!followsTransposition(track) || track->isFrozen || region.fixedPitch) return;
     const int initial = project.transpositionMap.valueAtBeat(region.startBeat, project.projectTranspose);
     if (initial != 0) region.pitchChanges.emplace_back(0, initial);
     int previous = initial;

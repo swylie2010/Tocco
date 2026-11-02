@@ -587,11 +587,16 @@ def test_drummer_engine(process):
     # 4. Verify in shadow state
     state = get_shadow_state(process, 503)
     track = [t for t in state["tracks"] if t["id"] == "trk_drum"][0]
-    assert track["drummer_style"] == "Electronic"
+    # F65: an older style name is stored as the style it resolves to.
+    assert track["drummer_style"] == "electronic_dance"
     assert abs(track["drummer_intensity"] - 0.75) < 0.001
     assert abs(track["drummer_complexity"] - 0.6) < 0.001
     assert len(track["regions"]) == 1
     assert len(track["regions"][0]["midi_notes"]) > 0
+    # F65: the pattern arrived as a take that records how it was made, on the kit's own keys.
+    take = track["regions"][0]["takes"][-1]
+    assert take["drummer_recipe"]["style_id"] == "electronic_dance"
+    assert any(n["pitch"] == 39 for n in track["regions"][0]["midi_notes"])  # the Circuit Kit clap
 
 def test_structured_errors(process):
     # Try split_region with non-existent region
@@ -1297,7 +1302,7 @@ def test_f54_musical_options(process):
     for tool in ("list_musical_operations", "request_musical_options", "read_musical_option_detail", "submit_musical_option"):
         assert tool in names, tool
     catalogue = call(9601, "list_musical_operations", {})["result"]
-    assert catalogue["catalogue_version"] == "f55.catalogue.1", catalogue  # F55 added apply_style_pack
+    assert catalogue["catalogue_version"] == "f76.catalogue.1", catalogue  # F55 added apply_style_pack; F76 propose_melody_turns
     resource = send_json_rpc(process, {"jsonrpc": "2.0", "id": 9602, "method": "resources/read",
         "params": {"uri": "tocco://theory/operations"}})
     assert "propose_voicings" in resource["result"]["contents"][0]["text"]
@@ -2017,6 +2022,11 @@ def start_e2e_process(exe_path):
 def run_e2e_test():
     os.makedirs(os.path.abspath("tests/temp"), exist_ok=True)
     exe_path = os.environ.get("TOCCO_TEST_EXE", os.path.join("build", "Debug", "Tocco_testing.exe"))
+    if not os.path.isfile(exe_path):
+        # F76: a clean checkout that followed developer/BUILDING.md has a Release build only.
+        # Name the missing binary instead of failing inside subprocess with WinError 2.
+        raise AssertionError(f"Tocco_testing.exe not found at {os.path.abspath(exe_path)}. Build it, "
+                             "or set TOCCO_TEST_EXE to its absolute path (e.g. build\\Release\\Tocco_testing.exe).")
     process = start_e2e_process(exe_path)
     timing_parts_source = None
     try:

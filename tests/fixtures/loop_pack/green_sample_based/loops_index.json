@@ -1,0 +1,10 @@
+{
+  "loops": [
+    {
+      "filename": "sample_arrangement.wav",
+      "name": "Sample Arrangement",
+      "placeholder": false,
+      "starter_pack": true
+    }
+  ]
+}

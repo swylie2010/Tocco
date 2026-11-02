@@ -1,0 +1,15 @@
+{
+    "name": "Clarinet",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Wind",
+    "family": "winds",
+    "tags": [
+        "winds",
+        "clarinet",
+        "single reed"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/clarinet/ClarinetSus.sfz",
+    "insertion_trim_db": 8.5
+}

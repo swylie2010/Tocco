@@ -1,0 +1,10 @@
+{
+  "A": {
+    "notes": 32,
+    "notes_sha256": "fabbe06c1fb710d86aeae8f825112c22b92ffa16cb532b190d0bc044756a1a04"
+  },
+  "B": {
+    "notes": 8,
+    "notes_sha256": "512b54b81528311e525f0762336054bb622da57236f64b46f1957167cdbc2a7f"
+  }
+}

@@ -92,7 +92,9 @@ TEST_CASE("F36 Sitting 2 - CLAP Hosting, Parameter Save/Restore, Quarantine Clea
 
         // Rescan plugin command
         bool rescanOk = undoStack.executeDirect(std::make_unique<MusiqueBox::RescanPluginCommand>(engine, testPluginPath), project);
-        REQUIRE(rescanOk == true);
+        // F71: a missing file must no longer fabricate a scanned plugin.
+        // Real positive scan/recall is covered by the installed-plugin probe.
+        REQUIRE(rescanOk == false);
 
         // Verify plugin is in known plugin list
         const auto& knownList = engine.getKnownPluginList();
@@ -103,6 +105,6 @@ TEST_CASE("F36 Sitting 2 - CLAP Hosting, Parameter Save/Restore, Quarantine Clea
                 break;
             }
         }
-        REQUIRE(foundInList == true);
+        REQUIRE(foundInList == false);
     }
 }

@@ -224,7 +224,10 @@ bool isDeliberatelyNotPersisted(const std::string& structName, const std::string
     //   location on one machine is the exact poison R22 exists to remove.
     // selection: what is highlighted on screen is not part of the song, and
     //   saving it would make two people's saves of the same music differ.
-    return field == "projectFilePath" || field == "sandboxProjectRoot" || field == "selection";
+    // compatibilityWarnings: F69 load-time notices derived on each deserializeProject
+    //   call from unknown effect types or clamped parameters.
+    return field == "projectFilePath" || field == "sandboxProjectRoot" || field == "selection"
+        || field == "compatibilityWarnings";
 }
 
 // ---------------------------------------------------------------------------
@@ -259,8 +262,13 @@ InsertEffect makeInsert(const std::string& id, EffectType type) {
     fx.pluginName = "Thing";
     fx.isInstrument = true;
     fx.stateBase64 = "QUJDREVG";
+    if (type == EffectType::VstPlugin) fx.pluginAssetPaths = {"samples/declared.wav", "samples/second.wav"};
     fx.sidechainTrackId = "trk_kick";
     fx.isDuckCompressor = true;
+    fx.ownerPatch = "Bright Grand";   // F64: carried as owner_patch; non-empty so a drop fails the round trip
+    fx.presetName = "Vocal Air";      // F69: carried as preset_name; non-empty so a drop fails the round trip
+    fx.ownerRig = "Edge Blues";       // F70: carried as owner_rig; non-empty so a drop fails the round trip
+    fx.rigStage = "amp";              // F70: carried as rig_stage
     return fx;
 }
 
@@ -306,6 +314,7 @@ ProjectState buildFullyPopulatedProject() {
     p.projectId = "project-r28-durable-id";
     p.nextTimingAnchorId = 42;
     p.ostinatiProjectId = "ost_42";
+    p.songNotes = "Bridge: try the minor four.\nTake 3 is the keeper."; // F72
     p.derivedFromSource = "audio/original_mix.wav";
     p.derivationType = "variation";
     p.derivationTimestamp = "2026-08-31T09:00:00Z";
@@ -374,6 +383,10 @@ ProjectState buildFullyPopulatedProject() {
     t.drummerIntensity = 0.8f;
     t.drummerComplexity = 0.7f;
     t.drummerFollowTrackId = "trk_bass";
+    t.drummerSwing = 0.35f;    // F65: each differs from its default
+    t.drummerFills = 0.9f;
+    t.drummerGroups = 0x15u;
+    t.drummerSeed = 4242u;
     t.inputChannel = 2;
     t.inputDeviceId = "in_dev_1";
     t.inputChannelCount = 2;   // F57 s1: every one differs from its default
@@ -382,6 +395,31 @@ ProjectState buildFullyPopulatedProject() {
     t.rowHeight = 72.0f;
     t.colorHex = "#FF5500";
     t.sfzPath = "audio/instrument.sfz";
+    t.patchTrimDb = -4.5f;   // F64
+    t.rigName = "Edge Blues";   // F70: carried as rig_name
+    t.rigBypassed = true;       // F70: carried as rig_bypassed; true so a drop fails the round trip
+    // F67: a patch control set and arpeggiator settings, every field off its default.
+    t.patchControls.patchName = "Fixture Pad";
+    t.patchControls.catalogueVersion = 3;
+    t.patchControls.mapRevision = 2;
+    {
+        PatchControl c;
+        c.id = "space"; c.label = "Space"; c.purpose = "Closer to farther";
+        c.kind = PatchControlKind::Pad; c.xLabel = "Room"; c.yLabel = "Shimmer";
+        c.value = 0.25f; c.valueY = 0.75f; c.defaultValue = 0.3f; c.defaultValueY = 0.6f; c.smoothingMs = 120.0f;
+        PatchControlTarget x; x.parameterId = "synth:attack"; x.authored = "synth attack";
+        x.axis = 0; x.minValue = 0.01f; x.maxValue = 1.5f; x.curve = "exponential";
+        PatchControlTarget y; y.parameterId = ""; y.authored = "effect 4 (Reverb): mix";
+        y.axis = 1; y.minValue = 0.9f; y.maxValue = 0.1f; y.curve = "smooth"; y.unboundReason = "the patch has no effect 4";
+        c.targets = {x, y};
+        t.patchControls.controls.push_back(c);
+    }
+    t.arpeggiator.enabled = true;
+    t.arpeggiator.mode = ArpMode::Order;
+    t.arpeggiator.rate = ArpRate::SixteenthTriplet;
+    t.arpeggiator.octaves = 3;
+    t.arpeggiator.gate = 0.75f;
+    t.arpeggiator.latch = true;
     t.isTimebaseMusical = false;
     t.outputTrackId = "trk_bus_1";
     t.vcaGroup = 3;
@@ -437,6 +475,7 @@ ProjectState buildFullyPopulatedProject() {
     r.sourceMidiRegionId = "rgn_midi_1";
     r.loopBpmPolicy = "apply";
     r.transposeSemitones = -3;
+    r.fixedPitch = true;
     r.serviceId = "svc_singer";
     r.capabilityName = "sing";
     r.separationMethod = "source_separation_model";
@@ -480,6 +519,14 @@ ProjectState buildFullyPopulatedProject() {
     take.pitchProfileJson = "{\"notes\":[{\"pitch\":60,\"cents\":12.5}]}";
     take.tunedFromTakeId = "take_recorded_original";   // 2026-10-06: non-empty, so a dropped field fails the round trip
     take.pan = -0.75f;
+    take.arpCaptured = true;   // F67: a captured arpeggio, never arpeggiated again
+    // F65: a drummer recipe with every field off its default.
+    take.drummerRecipe.generatorVersion = 3; take.drummerRecipe.styleId = "hip_hop"; take.drummerRecipe.styleVersion = 2;
+    take.drummerRecipe.intensity = 0.15f; take.drummerRecipe.complexity = 0.85f; take.drummerRecipe.swing = 0.6f;
+    take.drummerRecipe.fills = 0.05f; take.drummerRecipe.groups = 0x2Au; take.drummerRecipe.seed = 77u;
+    take.drummerRecipe.followTrackId = "trk_bass"; take.drummerRecipe.followStartBeat = 4.0;
+    take.drummerRecipe.followEndBeat = 36.0; take.drummerRecipe.followRevision = "0123456789abcdef";
+    take.drummerRecipe.followConfidence = 0.875; take.drummerRecipe.followUsed = true;
     take.sourceOffsetBeat = 1.25;
     take.capturedLengthBeats = 7.5;
     take.sourceBpm = 97.0;
@@ -526,6 +573,13 @@ ProjectState buildFullyPopulatedProject() {
     p.tuningSystems.push_back(table);
     // F56: a nonempty rejected decision must survive; the empty default would hide omission.
     p.collaborationHistoryJson = R"({"schema_version":1,"generation":1,"intentions":[],"active_intention":"","expired_records":2,"candidates":[{"id":"rejected-fixture","status":"rejected","generation":1,"concern":"Keep the original melody","decision_reason":"The original leaves more space"}]})";
+    // F77: a real nonempty movie exercises the nested schema and owned path.
+    p.movie.path = "audio/numbered-scene.mp4";
+    p.movie.identity = std::string(64, 'b');
+    p.movie.durationSeconds = 17.25; p.movie.offsetSeconds = -1.125;
+    p.movie.frameRate = 29.97; p.movie.width = 640; p.movie.height = 360;
+    p.movie.hasAudio = true;
+    p.movie.usesPresentationTimestamps = true; // Required invariant, not an optional default.
     return p;
 }
 
@@ -540,7 +594,17 @@ TEST_CASE("R22 s3 - the state's field counts are what the serialiser was written
     // changed LAST -- the field is carried by serializeInsertEffect and
     // deserializeInsertEffect and is populated in makeInsert() above, so the
     // round-trip case below actually exercises it.
-    CHECK(countFields<InsertEffect>() == 27u);
+    // 27 -> 28, F64 stage 2: ownerPatch (the instrument patch an effect came with).
+    // Carried as owner_patch by serializeInsertEffect / deserializeInsertEffect and
+    // populated non-empty in makeInsert() above before this number was changed.
+    // 28 -> 30, F69: presetName (carried as preset_name, populated non-empty in
+    // makeInsert() above) and unknownTypeName (carried as the preserved type string
+    // when an unrecognized effect type is round-tripped).
+    // 30 -> 32, F70: ownerRig and rigStage (carried as owner_rig / rig_stage, populated
+    // non-empty in makeInsert() and asserted by name after load before this number changed).
+    // F71: declared resources survive load. The unavailable reason is a transient
+    // diagnostic recomputed by the loader, tested separately in test_f71_plugins.
+    CHECK(countFields<InsertEffect>() == 34u);
     // 9 -> 10, F48 s1: Take gained timingMap. Carried by serializeTimingMap /
     // deserializeTimingMap and populated in buildFullyPopulatedProject() above (three
     // anchors, a revision and a source identity), so the exact round trip exercises it.
@@ -553,9 +617,14 @@ TEST_CASE("R22 s3 - the state's field counts are what the serialiser was written
     // 15 -> 18, F58: source offset, captured extent and source clock. Each is
     // populated non-default above and compared by the exact round-trip guard.
     // F63: the recorded source tempo map is populated above and persisted exactly.
-    CHECK(countFields<Take>() == 19u);
+    // 19 -> 20, F65: drummerRecipe (how a drummer take was made). Carried as
+    // drummer_recipe; every field populated off its default above and asserted by
+    // name after load below before this number changed.
+    // 20 -> 21, F67: arpCaptured (a take baked from an arpeggio). Carried as arp_captured;
+    // populated true above and asserted by name after load below before this number changed.
+    CHECK(countFields<Take>() == 21u);
     // F61: both new flags are populated true above and asserted after load below.
-    CHECK(countFields<Region>() == 38u);
+    CHECK(countFields<Region>() == 39u);
     // 37 -> 40, F57 s1: inputChannelCount, monitorInput and midiChannel. Carried by
     // serializeTrack / deserializeTrack as input_channel_count, monitor_input and
     // midi_channel, and populated above with non-default values, so the exact round
@@ -563,7 +632,17 @@ TEST_CASE("R22 s3 - the state's field counts are what the serialiser was written
     // 40 -> 41, F59 s1: editLocked. Carried as edit_locked and populated true
     // above, so the exact round trip fails if it is dropped.
     // F63: followProjectTranspose is false above so omission fails the round trip.
-    CHECK(countFields<Track>() == 42u);
+    // 42 -> 43, F64 stage 2: patchTrimDb (the instrument patch's measured level trim).
+    // Carried as patch_trim_db and populated -4.5 above before this number changed.
+    // 43 -> 47, F65: drummerSwing, drummerFills, drummerGroups, drummerSeed (the
+    // direction the next drummer take follows). Populated off default above and
+    // asserted by name after load below before this number changed.
+    // 47 -> 49, F67: patchControls and arpeggiator. Carried as patch_controls and
+    // arpeggiator; populated off default above (a pad with a bound and an unbound target,
+    // every arpeggiator setting) and asserted field by field after load below.
+    // 49 -> 51, F70: rigName and rigBypassed (carried as rig_name / rig_bypassed, populated
+    // off default above and asserted by name after load before this number changed).
+    CHECK(countFields<Track>() == 51u);
     // 55 -> 59, F45: editable sections, their ID counter, and the remembered
     // delete-content choice are all carried by ShadowState and exercised by the
     // F45 exact round-trip proof.
@@ -583,7 +662,13 @@ TEST_CASE("R22 s3 - the state's field counts are what the serialiser was written
     // ShadowState as schema-checked collaboration_history; the exact round trip exercises it.
     // 66 -> 67, F58: explicit MIDI replace/overdub mode, populated false above.
     // F63: transpositionMap has two non-default boundaries above.
-    CHECK(countFields<ProjectState>() == 68u);
+    // 68 -> 69, F69: compatibilityWarnings (load-time notices for unknown effect types
+    // or clamped parameters, exposed in project_metadata.compatibility_warnings).
+    // 69 -> 70, F72: songNotes, saved as song_notes (only when non-empty) and populated
+    // above with two lines, so the exact round trip exercises it.
+    // 70 -> 71, F77: movie is populated above and round-tripped below by every nested field.
+    CHECK(countFields<ProjectState>() == 71u);
+    CHECK(countFields<MovieReference>() == 9u);
 }
 
 TEST_CASE("R22 s3 - every field of the state is known to the serialiser", "[r22][r22s3]") {
@@ -662,6 +747,27 @@ TEST_CASE("R22 s3 - the round-trip check goes red when a field is dropped", "[r2
     std::string difference = roundTripDifference(maimed);
     REQUIRE_FALSE(difference.empty());
     REQUIRE(difference.find("next_tempo_event_id") != std::string::npos);
+    // The movie's own omission must also fail the same round-trip detector.
+    doc = juce::JSON::parse(juce::String(json));
+    auto* movie = doc["project_metadata"]["movie"].getDynamicObject();
+    REQUIRE(movie != nullptr);
+    REQUIRE(movie->hasProperty("offset_seconds"));
+    movie->removeProperty("offset_seconds");
+    // Movie schema fields are mandatory: the hardened reader rejects omission
+    // before a round trip can occur. Verify both the planted field and refusal.
+    difference = firstDifference(juce::JSON::parse(juce::String(json)), doc, "project");
+    INFO("Planted movie field difference: " << difference);
+    REQUIRE(difference.find("project_metadata.movie.offset_seconds") != std::string::npos);
+    ProjectState rejected;
+    std::string parseError;
+    const auto missingOffset = juce::JSON::toString(doc).toStdString();
+    const bool accepted = deserializeProject(missingOffset, rejected, &parseError);
+    INFO("Missing movie offset parse result: " << accepted << "; reason: " << parseError);
+    REQUIRE_FALSE(accepted);
+    REQUIRE(parseError.find("Invalid numeric movie metadata") != std::string::npos);
+    difference = roundTripDifference(missingOffset);
+    INFO("Round-trip detector result: " << difference);
+    REQUIRE(difference == "the document would not parse at all");
 }
 
 TEST_CASE("R22 s3 - the fields the round 28 review named by hand are saved", "[r22][r22s3]") {
@@ -672,9 +778,19 @@ TEST_CASE("R22 s3 - the fields the round 28 review named by hand are saved", "[r
     ProjectState back;
     REQUIRE(deserializeProject(serializeProject(fixture, 0.0, false), back));
 
+    REQUIRE(back.movie.path == "audio/numbered-scene.mp4");
+    REQUIRE(back.movie.identity == std::string(64, 'b'));
+    REQUIRE(back.movie.durationSeconds == 17.25);
+    REQUIRE(back.movie.offsetSeconds == -1.125);
+    REQUIRE(back.movie.frameRate == 29.97);
+    REQUIRE(back.movie.width == 640);
+    REQUIRE(back.movie.height == 360);
+    REQUIRE(back.movie.hasAudio);
+    REQUIRE(back.movie.usesPresentationTimestamps);
     REQUIRE(back.nextTempoEventId == 17);
     REQUIRE(back.tracks.at(0).regions.at(0).reversed);
     REQUIRE(back.tracks.at(0).regions.at(0).timingShortWindow);
+    REQUIRE(back.tracks.at(0).regions.at(0).fixedPitch);
     REQUIRE(back.nextTimeSignatureEventId == 23);
     REQUIRE(back.tempoMap.events.size() == 2);
     REQUIRE(back.tempoMap.events[1].bpm == 96.0);
@@ -684,6 +800,57 @@ TEST_CASE("R22 s3 - the fields the round 28 review named by hand are saved", "[r
     REQUIRE(back.serviceBudget == 7);
     REQUIRE(back.tracks.size() == 1);
     REQUIRE(back.tracks[0].drummerFollowTrackId == "trk_bass");
+    // F65: the drummer's direction and a take's recipe, field by field.
+    CHECK(back.tracks[0].drummerSwing == 0.35f);
+    CHECK(back.tracks[0].drummerFills == 0.9f);
+    CHECK(back.tracks[0].drummerGroups == 0x15u);
+    CHECK(back.tracks[0].drummerSeed == 4242u);
+    {
+        const auto& before = fixture.tracks[0].regions[0].takes.at(0).drummerRecipe;
+        const auto& after = back.tracks[0].regions[0].takes.at(0).drummerRecipe;
+        CHECK(after.generatorVersion == before.generatorVersion);
+        CHECK(after.styleId == before.styleId);
+        CHECK(after.styleVersion == before.styleVersion);
+        CHECK(after.intensity == before.intensity);
+        CHECK(after.complexity == before.complexity);
+        CHECK(after.swing == before.swing);
+        CHECK(after.fills == before.fills);
+        CHECK(after.groups == before.groups);
+        CHECK(after.seed == before.seed);
+        CHECK(after.followTrackId == before.followTrackId);
+        CHECK(after.followStartBeat == before.followStartBeat);
+        CHECK(after.followEndBeat == before.followEndBeat);
+        CHECK(after.followRevision == before.followRevision);
+        CHECK(after.followConfidence == before.followConfidence);
+        CHECK(after.followUsed == before.followUsed);
+    }
+    // F67: the take's captured mark, the arpeggiator and the patch controls, field by field.
+    CHECK(back.tracks[0].regions[0].takes.at(0).arpCaptured);
+    CHECK(back.tracks[0].arpeggiator.enabled);
+    CHECK(back.tracks[0].arpeggiator.mode == ArpMode::Order);
+    CHECK(back.tracks[0].arpeggiator.rate == ArpRate::SixteenthTriplet);
+    CHECK(back.tracks[0].arpeggiator.octaves == 3);
+    CHECK(back.tracks[0].arpeggiator.gate == 0.75f);
+    CHECK(back.tracks[0].arpeggiator.latch);
+    {
+        const auto& set = back.tracks[0].patchControls;
+        CHECK(set.patchName == "Fixture Pad");
+        CHECK(set.catalogueVersion == 3);
+        CHECK(set.mapRevision == 2);
+        REQUIRE(set.controls.size() == 1);
+        const auto& c = set.controls[0];
+        CHECK(c.id == "space"); CHECK(c.label == "Space"); CHECK(c.purpose == "Closer to farther");
+        CHECK(c.kind == PatchControlKind::Pad); CHECK(c.xLabel == "Room"); CHECK(c.yLabel == "Shimmer");
+        CHECK(c.value == 0.25f); CHECK(c.valueY == 0.75f);
+        CHECK(c.defaultValue == 0.3f); CHECK(c.defaultValueY == 0.6f); CHECK(c.smoothingMs == 120.0f);
+        REQUIRE(c.targets.size() == 2);
+        CHECK(c.targets[0].parameterId == "synth:attack"); CHECK(c.targets[0].authored == "synth attack");
+        CHECK(c.targets[0].axis == 0); CHECK(c.targets[0].minValue == 0.01f); CHECK(c.targets[0].maxValue == 1.5f);
+        CHECK(c.targets[0].curve == "exponential");
+        CHECK(c.targets[1].parameterId.empty()); CHECK(c.targets[1].authored == "effect 4 (Reverb): mix");
+        CHECK(c.targets[1].axis == 1); CHECK(c.targets[1].minValue == 0.9f); CHECK(c.targets[1].maxValue == 0.1f);
+        CHECK(c.targets[1].curve == "smooth"); CHECK(c.targets[1].unboundReason == "the patch has no effect 4");
+    }
     REQUIRE(back.tracks[0].isFrozen);
     REQUIRE(back.tracks[0].frozenFileReference == "frozen_audio/trk_1_frozen.wav");
     REQUIRE(back.tracks[0].isDuckSource);
@@ -699,6 +866,12 @@ TEST_CASE("R22 s3 - the fields the round 28 review named by hand are saved", "[r
     REQUIRE(back.tracks[0].inserts.size() == 3);
     REQUIRE(back.tracks[0].inserts[0].sidechainTrackId == "trk_kick");
     REQUIRE(back.tracks[0].inserts[2].stateBase64 == "QUJDREVG");
+    REQUIRE(back.tracks[0].inserts[2].pluginAssetPaths == fixture.tracks[0].inserts[2].pluginAssetPaths);
+    // F70: the rig an effect belongs to, its stage, and the track's rig and switch, by name.
+    CHECK(back.tracks[0].inserts[0].ownerRig == "Edge Blues");
+    CHECK(back.tracks[0].inserts[0].rigStage == "amp");
+    CHECK(back.tracks[0].rigName == "Edge Blues");
+    CHECK(back.tracks[0].rigBypassed);
 }
 
 TEST_CASE("R22 s3 - an evicted undo entry says which files it was holding", "[r22][r22s3]") {

@@ -3,13 +3,15 @@
  * intelligence plays (F54 stage 1).
  *
  * WHAT IT IS: a small, versioned catalogue of bounded musical moves, and the
- * arithmetic that carries them out. Three families exist:
+ * arithmetic that carries them out. The F54 families:
  *   1. propose_voicings          — 2-3 re-voicings of the passage's chords under
  *                                  register and voice-leading limits;
  *   2. propose_rhythm_variants   — 2 rhythmic variants with an explicit density,
  *                                  pulse grid, swing and protected accents;
  *   3. map_tuning_degrees        — a step sequence mapped through a declared tuning
  *                                  to exact pitch (MIDI key + cents).
+ * F55 added apply_style_pack and F76 propose_melody_turns. Every family is
+ * registered once, in theory/OperationFamily.h's list (MusicalOperations.cpp).
  *
  * WHAT IT IS NOT: a composer, a critic or a model. It never decides what sounds
  * good; it calculates what a request asks for and reports the facts (checks)
@@ -34,7 +36,7 @@ namespace MusiqueBox {
 struct StylePack;   // packs/StylePack.h -- F55, read-only to every operation
 
 /** Bumped whenever an operation's inputs, outputs or meaning change. */
-inline constexpr const char* kMusicalOperationCatalogueVersion = "f55.catalogue.1";
+inline constexpr const char* kMusicalOperationCatalogueVersion = "f76.catalogue.1";   // F76 added propose_melody_turns
 inline constexpr int kMaxOperationEdits = 32;      // the F50 review ceiling, kept, not raised
 inline constexpr int kMaxPassageNotes = 512;
 
@@ -116,5 +118,7 @@ OperationOutcome runRhythmOperation(const OperationInput& input);
 OperationOutcome runTuningOperation(const OperationInput& input);
 /** F55: runs a style pack's alternatives (theory/PackRecipe.cpp). */
 OperationOutcome runStylePackOperation(const OperationInput& input);
+/** F76: turns one melody line upside down, backwards or both (theory/MelodyTurnOperation.cpp). */
+OperationOutcome runMelodyTurnOperation(const OperationInput& input);
 
 } // namespace MusiqueBox

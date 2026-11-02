@@ -22,6 +22,7 @@ constexpr int kMaxChannels = 64;
 
 std::atomic<int64_t> gLive{0};
 std::atomic<int64_t> gOpened{0};
+std::atomic<int64_t> gAwakeBytes{0}; // F73: every stream's window memory, together
 
 /** The smallest power of two at least `frames`, kept inside the window bounds.
     A power of two lets a frame find its slot with a mask instead of a division. */
@@ -45,6 +46,26 @@ std::string readerRefusal(const juce::AudioFormatReader* reader, const juce::Fil
 }
 
 } // namespace
+
+namespace {
+// F73: one place for a window's pieces, so the memory reserved for windows (awakeBytesFor)
+// and the memory a window takes (setAsideBuffers) are the same arithmetic.
+int chunkFramesFor(int64_t ring) { return static_cast<int>(std::min<int64_t>(kMaxChunkFrames, ring / 4)); }
+int64_t cueFramesFor(int64_t ring, double sampleRate) {
+    // The cue holds up to one second -- far longer than the reader needs to refill the
+    // main window after a jump -- and never more than half the window.
+    return std::min<int64_t>(ring / 2, static_cast<int64_t>(std::ceil(sampleRate)));
+}
+uint64_t heldBytes(int64_t ring, int chunk, int64_t cue, int channels) {
+    // The ring, the read chunk, and TWO cue slots (the cue is double-buffered).
+    return static_cast<uint64_t>(std::max(1, channels)) * static_cast<uint64_t>(ring + chunk + 2 * cue) * sizeof(float);
+}
+} // namespace
+
+uint64_t MediaStream::awakeBytesFor(double windowSeconds, double sampleRate, int channels) {
+    const int64_t ring = windowCapacityFor(windowSeconds, sampleRate, kMaxWindowFrames);
+    return heldBytes(ring, chunkFramesFor(ring), cueFramesFor(ring, sampleRate), channels);
+}
 
 // ---------------------------------------------------------------------------
 // Waveform overview
@@ -116,9 +137,13 @@ bool timelineReachesSoon(double startBeat, double endBeat, const TimelineNow& no
 // ---------------------------------------------------------------------------
 
 MediaStream::MediaStream() { gLive.fetch_add(1, std::memory_order_relaxed); }
-MediaStream::~MediaStream() { gLive.fetch_sub(1, std::memory_order_relaxed); }
+MediaStream::~MediaStream() {
+    gLive.fetch_sub(1, std::memory_order_relaxed);
+    gAwakeBytes.fetch_sub(static_cast<int64_t>(mBytes.load(std::memory_order_relaxed)), std::memory_order_relaxed);
+}
 int64_t MediaStream::liveCount() noexcept { return gLive.load(std::memory_order_relaxed); }
 int64_t MediaStream::openedCount() noexcept { return gOpened.load(std::memory_order_relaxed); }
+int64_t MediaStream::awakeBytesNow() noexcept { return gAwakeBytes.load(std::memory_order_relaxed); }
 
 std::shared_ptr<MediaStream> MediaStream::open(juce::AudioFormatManager& formats, const juce::File& file,
                                                double windowSeconds, int64_t firstFrame, Mode mode,
@@ -147,19 +172,18 @@ std::shared_ptr<MediaStream> MediaStream::open(std::unique_ptr<juce::AudioFormat
     s->mSampleRate = reader->sampleRate;
     s->mCapacity = windowCapacityFor(windowSeconds, reader->sampleRate, reader->lengthInSamples);
     s->mMask = s->mCapacity - 1;
-    s->mChunkFrames = static_cast<int>(std::min<int64_t>(kMaxChunkFrames, s->mCapacity / 4));
-    // The cue holds up to one second -- far longer than the reader needs to
-    // refill the main window after a jump -- and never more than half the window.
-    s->mCueCapacity = std::min<int64_t>(s->mCapacity / 2, static_cast<int64_t>(std::ceil(s->mSampleRate)));
+    s->mChunkFrames = chunkFramesFor(s->mCapacity);
+    s->mCueCapacity = cueFramesFor(s->mCapacity, s->mSampleRate);
     s->mReader = std::move(reader);
     gOpened.fetch_add(1, std::memory_order_relaxed);
     const int64_t start = std::clamp<int64_t>(firstFrame, 0, s->mLength);
     s->mWinStart.store(start);
     s->mWinEnd.store(start);
     s->mReadPos.store(start);
-    if (startParked && mode == Mode::RealTime) {
+    if (startParked) {
         // A region playback will not reach soon: its file is open (so a bad file is
         // refused now, by name), but no memory is set aside until it is wanted.
+        // F73: an export's streams start parked too; fillNow wakes each as the render arrives.
         s->mParked.store(true, std::memory_order_release);
         return s;
     }
@@ -187,9 +211,9 @@ bool MediaStream::setAsideBuffers(std::string& whyNot) {
         whyNot = "Tocco ran out of memory setting up playback of " + juce::File(mPath).getFileName().toStdString() + ".";
         return false;
     }
-    mBytes.store(static_cast<uint64_t>(mChannels)
-                     * static_cast<uint64_t>(mCapacity + mChunkFrames + 2 * mCueCapacity) * sizeof(float),
-                 std::memory_order_relaxed);
+    const uint64_t held = heldBytes(mCapacity, mChunkFrames, mCueCapacity, mChannels);
+    gAwakeBytes.fetch_add(static_cast<int64_t>(held) - static_cast<int64_t>(mBytes.exchange(held, std::memory_order_relaxed)),
+                          std::memory_order_relaxed);
     return true;
 }
 
@@ -250,6 +274,10 @@ MediaStream::Fetch MediaStream::prepareRange(int64_t first, int64_t endExclusive
     }
     mReadPos.store(first, std::memory_order_release);
     mLastServedEnd = endExclusive;
+    // F73: the window may start past the jump point (the cue serves the start: see
+    // windowStartAfterJump), so a block below the window's start comes from the cue --
+    // its ring slots were never written.
+    if (first < mWinStart.load(std::memory_order_acquire)) return serveFromCueOrWait(first, endExclusive);
     if (endExclusive <= end) {
         mCatchingUp = false;
         return Fetch::Ready;
@@ -307,6 +335,14 @@ bool MediaStream::fillNow(int64_t first, int64_t endExclusive) {
     first = std::max<int64_t>(first, 0);
     endExclusive = std::min(endExclusive, mLength);
     if (endExclusive <= first) return true;
+    if (mParked.load(std::memory_order_acquire)) {   // F73: the render has reached this region
+        std::string why;
+        if (!setAsideBuffers(why)) { fail(why); return false; }
+        mWinStart.store(first, std::memory_order_relaxed);
+        mWinEnd.store(first, std::memory_order_relaxed);
+        mReadPos.store(first, std::memory_order_relaxed);
+        mParked.store(false, std::memory_order_release);
+    }
     if (endExclusive - first > mCapacity) {
         fail(juce::File(mPath).getFileName().toStdString() + " needs a larger read-ahead window than Tocco set aside.");
         return false;
@@ -367,6 +403,12 @@ void MediaStream::planAhead(const TimelineNow& now) {
     mFarAtLastLook = !wanted;
 }
 
+bool MediaStream::releaseAfterExportPassed() {
+    // One thread renders an export, so nothing is reading this window between blocks.
+    if (mMode != Mode::Blocking || mParked.load(std::memory_order_acquire)) return false;
+    return letGoOfWindow();
+}
+
 bool MediaStream::letGoOfWindow() {
     // Raise the flag, THEN look at the audio thread's; it does the same the other
     // way round. If it is inside a block, back off and try at the next look.
@@ -381,7 +423,7 @@ bool MediaStream::letGoOfWindow() {
     std::vector<std::vector<float>>().swap(mRing); // swap: clear() alone keeps the memory
     for (auto& slot : mCue) std::vector<std::vector<float>>().swap(slot);
     mChunk = juce::AudioBuffer<float>();
-    mBytes.store(0, std::memory_order_relaxed);
+    gAwakeBytes.fetch_sub(static_cast<int64_t>(mBytes.exchange(0, std::memory_order_relaxed)), std::memory_order_relaxed);
     return true;
 }
 
@@ -430,15 +472,33 @@ bool MediaStream::fillCueIfWanted() {
     return true;
 }
 
+/** F73: where the window starts again after a jump to `pos`. Reader thread.
+    WHY. A cycle wrap lands on the cue point, and the cue already holds up to a second
+    from there. Starting the window AT the jump made the reader read that second again
+    before it could get ahead of the cue: for the 255-track song every wrap needed ~3,000
+    reads inside the cue's second, it did not finish, and blocks went silent (final-3,
+    57,713 blocks behind the disk, in bursts a minute apart). Started near the cue's END,
+    the window needs a chunk or two per stream in that second. It starts kStraddleFrames
+    before the end, so a block that runs off the cue's end is whole in the window. */
+static int64_t windowStartAfterJump(int64_t pos, int64_t cueStart, int64_t cueLen) {
+    constexpr int64_t kStraddleFrames = 8192;   // more than any device block
+    if (cueStart < 0 || pos < cueStart || pos >= cueStart + cueLen) return pos;   // no cue here
+    return std::max(pos, cueStart + cueLen - std::min(cueLen / 2, kStraddleFrames));
+}
+
 bool MediaStream::resetIfJumped() {
     const uint64_t gen = mRequestGen.load(std::memory_order_acquire);
     if (gen == mServingGen) return false;
     const int64_t pos = std::clamp<int64_t>(mRequestPos.load(std::memory_order_relaxed), 0, mLength);
+    // The reader is the only writer of the cue, so its published slot cannot change here.
+    const int slot = mCuePublished.load(std::memory_order_seq_cst);
+    const int64_t from = slot < 0 ? pos
+        : windowStartAfterJump(pos, mCueStart[slot].load(std::memory_order_relaxed), mCueLen[slot].load(std::memory_order_relaxed));
     // Empty the window at the new place first, THEN answer. The audio thread reads
     // nothing until it sees its generation answered, so it never sees a half-built
     // window, and nothing old is ever mistaken for the new position.
-    mWinStart.store(pos, std::memory_order_relaxed);
-    mWinEnd.store(pos, std::memory_order_relaxed);
+    mWinStart.store(from, std::memory_order_relaxed);
+    mWinEnd.store(from, std::memory_order_relaxed);
     mServingGen = gen;
     mServedGen.store(gen, std::memory_order_release);
     return true;

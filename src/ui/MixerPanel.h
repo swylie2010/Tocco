@@ -31,8 +31,12 @@
 
 namespace MusiqueBox {
 
-class MixerPanel : public juce::Component {
+class DrummerControls;
+
+class MixerPanel : public juce::Component, public juce::TooltipClient {
 public:
+    /** F68: hovering the master meter says what it measures. */
+    juce::String getTooltip() override;
     // The single-instance "selected track" widgets relocated from layoutParams
     // plus master volume from layoutMixer. Grouped so the wiring stays in
     // MainComponent while the geometry lives here. All pointers are non-owning.
@@ -51,6 +55,13 @@ public:
         juce::Label*   drummerComplexityLabel = nullptr; juce::Slider*   drummerComplexitySlider= nullptr;
         juce::Button*  drummerFillButton      = nullptr; juce::Button*   drummerGenerateButton  = nullptr;
         juce::Label*   drummerMeterWarningLabel= nullptr;
+        // F65: swing, fills, kit parts and takes -- one block, laid out below the sliders.
+        DrummerControls* drummerControls = nullptr;
+        // F67: opens a MIDI track's patch controls and arpeggiator in their own window. One
+        // row here, because the sidebar does not scroll: a tall block would squeeze the
+        // routing controls below it to nothing.
+        juce::Button* soundControlsButton = nullptr;
+        juce::Button* rigButton = nullptr;            // F70
         juce::Label*   masterLabel     = nullptr; juce::Slider*   masterSlider   = nullptr;
         juce::TextButton* masterMuteButton = nullptr;
         juce::TextButton* masterDimButton  = nullptr;

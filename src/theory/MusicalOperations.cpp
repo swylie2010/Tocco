@@ -1,10 +1,13 @@
 /**
- * MusicalOperations.cpp — the versioned catalogue and the one dispatcher.
- * The three families live in VoicingOperation.cpp, RhythmOperation.cpp and
- * TuningOperation.cpp. See MusicalOperations.h for what this module is.
+ * MusicalOperations.cpp — the versioned catalogue, the family registry and the
+ * one dispatcher. The families live in VoicingOperation.cpp, RhythmOperation.cpp,
+ * TuningOperation.cpp, PackRecipe.cpp and (F76) MelodyTurnOperation.cpp. See
+ * MusicalOperations.h for what this module is and OperationFamily.h for how a
+ * family registers.
  */
 #include <theory/MusicalOperations.h>
 #include <theory/MusicalOperationsDetail.h>
+#include <theory/OperationFamily.h>
 
 namespace MusiqueBox {
 using namespace OpDetail;
@@ -71,13 +74,73 @@ juce::var stylePackEntry() {
         "one option per pack alternative (1-3); each is one replace_region_notes edit per region, with the pack's "
         "declared checks, the facts measured, and a generator record (pack id, version, SHA-256, seed, choices)");
 }
+
+const char* kVoicingHelp = "Voicings - two or three new voicings of the passage's chords. You may fix the lowest and highest "
+    "note, the largest move of any voice, the bass pitch class and the top voice.";
+const char* kRhythmHelp = "Rhythm - two variants at a density you choose (0.25 = a quarter of the notes, 2 = twice as many), "
+    "on a pulse grid you choose, with optional swing. Accents you protect keep their exact time.";
+const char* kTuningHelp = "Tuning - maps steps (degrees) through a declared tuning, for example 13 equal steps of a 3:1 "
+    "period, to exact pitch. Tracks that cannot play between piano keys are refused, never rounded.";
+const char* kPackHelp = "Style pack - a musical style written as data by anyone (a 'flava pack'): pick a pack and its "
+    "choices; it re-plays the chords part with Tocco's own operations and checks the result. "
+    "Options > Style Packs installs, checks and removes packs.";
+
+MusicalOperationFamily builtIn(const char* name, const char* menu, const char* purpose, const char* help,
+                               juce::var (*entry)(), OperationOutcome (*run)(const OperationInput&)) {
+    MusicalOperationFamily f;
+    f.name = name; f.menuLabel = menu; f.purpose = purpose; f.helpParagraph = help;
+    f.catalogueEntry = entry; f.run = run;
+    return f;
+}
+
+/** THE registration list. Order = Explore menu order; the first four keep their F54/F55 ids 1-4. */
+std::vector<MusicalOperationFamily> registeredFamilies() {
+    std::vector<MusicalOperationFamily> all;
+    auto voicings = builtIn("propose_voicings", "Voicings (how chords are stacked)",
+        "Same chords, stacked differently: darker, brighter, tighter or wider. Try it when chords sound muddy, thin or plain.",
+        kVoicingHelp, voicingEntry, runVoicingOperation);
+    voicings.onlyRole = "harmony";
+    all.push_back(voicings);
+    auto rhythm = builtIn("propose_rhythm_variants", "Rhythm (when notes play)",
+        "Same notes, different timing. Try it when a part feels too busy, too empty, or stiff.",
+        kRhythmHelp, rhythmEntry, runRhythmOperation);
+    rhythm.editsDrummerTracks = true;
+    all.push_back(rhythm);
+    all.push_back(builtIn("map_tuning_degrees", "Tuning (pitch experiments)",
+        "Plays the selected notes in another tuning system, one step per note. For sound experiments.",
+        kTuningHelp, tuningEntry, runTuningOperation));
+    all.push_back(builtIn("apply_style_pack", "Style pack (try a musical style)", "", kPackHelp, stylePackEntry,
+        runStylePackOperation));
+    // F76: every family added since registers here, one line each (developer/EXTENDING.md).
+    all.push_back(melodyTurnFamily());
+    return all;
+}
 } // namespace
+
+const std::vector<MusicalOperationFamily>& musicalOperationFamilies() {
+    static const std::vector<MusicalOperationFamily> families = registeredFamilies();
+    return families;
+}
+
+const MusicalOperationFamily* findMusicalOperationFamily(const std::string& name) {
+    for (const auto& f : musicalOperationFamilies()) if (f.name == name) return &f;
+    return nullptr;
+}
+
+std::string musicalOperationNamesText() {
+    const auto& all = musicalOperationFamilies();
+    std::string text;
+    for (size_t i = 0; i < all.size(); ++i)
+        text += std::string(i == 0 ? "" : i + 1 == all.size() ? " or " : ", ") + all[i].name;
+    return text;
+}
 
 juce::var musicalOperationCatalogue() {
     auto root = object();
     put(root, "catalogue_version", kMusicalOperationCatalogueVersion);
     put(root, "common_inputs", commonInputs());
-    juce::Array<juce::var> ops; ops.add(voicingEntry()); ops.add(rhythmEntry()); ops.add(tuningEntry()); ops.add(stylePackEntry());
+    juce::Array<juce::var> ops;
+    for (const auto& f : musicalOperationFamilies()) ops.add(f.catalogueEntry());
     put(root, "operations", ops);
     put(root, "result_shape", "operation, operation_version, result_id, candidates[{candidate_id,label,edits,"
         "changed,fixed,checks,descriptors}], assumptions, unsupported, requirements_enforced, novelty");
@@ -89,32 +152,24 @@ juce::var musicalOperationCatalogue() {
 }
 
 std::string musicalOperationCatalogueText() {
-    return std::string("Musical operations (catalogue ") + kMusicalOperationCatalogueVersion + ")\n\n"
-        "Select a passage, then Region menu > Explore musical options. Tocco calculates; you listen and decide.\n\n"
-        "1. Voicings - two or three new voicings of the passage's chords. You may fix the lowest and highest "
-        "note, the largest move of any voice, the bass pitch class and the top voice.\n\n"
-        "2. Rhythm - two variants at a density you choose (0.25 = a quarter of the notes, 2 = twice as many), "
-        "on a pulse grid you choose, with optional swing. Accents you protect keep their exact time.\n\n"
-        "3. Tuning - maps steps (degrees) through a declared tuning, for example 13 equal steps of a 3:1 "
-        "period, to exact pitch. Tracks that cannot play between piano keys are refused, never rounded.\n\n"
-        "4. Style pack - a musical style written as data by anyone (a 'flava pack'): pick a pack and its "
-        "choices; it re-plays the chords part with Tocco's own operations and checks the result. "
-        "Options > Style Packs installs, checks and removes packs.\n\n"
-        "Every option lists exactly which notes change and which stay fixed, plus calculated checks. "
+    std::string text = std::string("Musical operations (catalogue ") + kMusicalOperationCatalogueVersion + ")\n\n"
+        "Select a passage, then Region menu > Explore musical options. Tocco calculates; you listen and decide.\n\n";
+    int number = 1;
+    for (const auto& f : musicalOperationFamilies()) text += std::to_string(number++) + ". " + f.helpParagraph + "\n\n";
+    return text + "Every option lists exactly which notes change and which stay fixed, plus calculated checks. "
         "No option is scored as better or 'correct', and none is called novel or common.\n"
         "Options go to Review Musical Options: hear Original and Option, then Keep (one Undo) or Reject.";
 }
 
 bool isKnownMusicalOperation(const std::string& name) {
-    return name == "propose_voicings" || name == "propose_rhythm_variants" || name == "map_tuning_degrees"
-        || name == "apply_style_pack";
+    return findMusicalOperationFamily(name) != nullptr;
 }
 
 OperationOutcome runMusicalOperation(const OperationInput& input) {
     OperationOutcome refused;
-    if (!isKnownMusicalOperation(input.operation)) {
-        refused.refusal = "Unsupported musical operation '" + input.operation
-            + "'. Known: propose_voicings, propose_rhythm_variants, map_tuning_degrees, apply_style_pack.";
+    const auto* family = findMusicalOperationFamily(input.operation);
+    if (family == nullptr) {
+        refused.refusal = "Unsupported musical operation '" + input.operation + "'. Known: " + musicalOperationNamesText() + ".";
         return refused;
     }
     if (input.maxResults < 1 || input.maxResults > 3) { refused.refusal = "'max_results' must be 1, 2 or 3."; return refused; }
@@ -125,10 +180,7 @@ OperationOutcome runMusicalOperation(const OperationInput& input) {
     if (input.hardConstraints.isVoid() == false && !input.hardConstraints.isObject()) {
         refused.refusal = "'hard_constraints' must be an object."; return refused;
     }
-    if (input.operation == "propose_voicings") return runVoicingOperation(input);
-    if (input.operation == "propose_rhythm_variants") return runRhythmOperation(input);
-    if (input.operation == "apply_style_pack") return runStylePackOperation(input);
-    return runTuningOperation(input);
+    return family->run(input);
 }
 
 } // namespace MusiqueBox

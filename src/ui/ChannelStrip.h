@@ -21,8 +21,10 @@ enum class StripWidthMode {
     Wide = 120
 };
 
-class ChannelStrip : public juce::Component {
+class ChannelStrip : public juce::Component, public juce::TooltipClient {
 public:
+    /** F68: hovering the meter says what it measures; elsewhere nothing (the child controls have their own). */
+    juce::String getTooltip() override;
     ChannelStrip();
 
     void setTrack(const Track& t, const std::string& instrumentName = "");

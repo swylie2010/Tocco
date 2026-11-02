@@ -1,0 +1,33 @@
+{
+    "name": "Synth Bass",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Bass",
+    "family": "bass",
+    "tags": [
+        "bass",
+        "synth",
+        "multisampled"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/synth_lead/SynthBassLead 20200522.sfz",
+    "inserts": [
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 150.0,
+                "peak_q": 0.7,
+                "peak_gain": 2.0
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 4500.0,
+                "peak_q": 0.5,
+                "peak_gain": -3.0
+            }
+        }
+    ],
+    "insertion_trim_db": -1.0
+}

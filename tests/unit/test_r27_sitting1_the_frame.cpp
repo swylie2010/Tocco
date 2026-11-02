@@ -67,8 +67,13 @@ constexpr std::size_t kDefaultStackReserveBytes = 1048576;
     rounded up to the next 64 KB. Raising either of these is a decision, not a
     formality: see the decision of record in the R27 spec, §4. If the budget is
     raised twice in a row, the growth is the problem and the engine needs its own
-    sitting. */
-constexpr std::size_t kAudioEngineSizeBudgetBytes = 589824;  // 576 KB; measured 564,960
+    sitting.
+    2026-10-20 (F69): TrackDsp replaced its single shared built-in effect instance
+    with 8 independent SlotDsp slots per strip across 32 tracks + Master (so
+    effects run in true slot order and two EQs/compressors on one strip never
+    overwrite each other). Measured sizeof(AudioEngine) = 1,169,296 bytes (Release)
+    and 1,181,584 bytes (Debug), rounded up to the next 64 KB (1,245,184 bytes). */
+constexpr std::size_t kAudioEngineSizeBudgetBytes = 1245184; // 1216 KB; measured 1,169,296 Release / 1,181,584 Debug (F69 per-slot DSP)
 constexpr std::size_t kMainComponentSizeBudgetBytes = 65536; //  64 KB; measured  40,632
 
 struct ToolResult {

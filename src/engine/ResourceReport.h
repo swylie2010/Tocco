@@ -23,6 +23,8 @@
 #include <optional>
 #include <string>
 #include <juce_core/juce_core.h>
+#include <engine/CallbackTiming.h>
+#include <engine/MessageThreadWatch.h>
 
 namespace MusiqueBox {
 
@@ -51,6 +53,11 @@ struct ProcessMemory {
     std::optional<uint64_t> commitLimit;
     std::optional<uint64_t> physicalAvailable;
     std::optional<uint64_t> physicalTotal;
+    // F73: the process heap, as Windows sums it (HeapSummary): what the program's live
+    // allocations hold, and what the heap has committed for them. Committed minus allocated
+    // is memory freed by the program but kept by the heap for reuse -- still "private bytes".
+    std::optional<uint64_t> heapAllocated;
+    std::optional<uint64_t> heapCommitted;
     std::string unavailableReason; // "" when everything was measured
 };
 
@@ -90,6 +97,13 @@ struct EngineMemoryCounters {
     size_t diskStretchRegions{0};    // regions playing one, each through its own window
     size_t diskRenderFailures{0};    // stretches kept in memory because the disk refused them
     std::string lastDiskRenderFailure;
+    // F73: strips whose buffers exist (a strip costs memory only once a track uses it).
+    size_t preparedStrips{0};
+    // F73: strips holding a loaded sampled instrument (a closed song's are let go).
+    size_t loadedInstruments{0};
+    // F73: the sampled instruments' recordings, each counted once however many tracks
+    // play it. Part of the decoded-audio budget: whole decodes get what they leave.
+    uint64_t instrumentBytes{0};
 };
 
 struct ResourceReport {
@@ -99,6 +113,11 @@ struct ResourceReport {
     double sampleRate{0.0};
     int blockSize{0};
     int64_t underruns{-1}; // -1 = this device does not report them
+    // F73: what `underruns` counts on this driver, in words ("" = no device was asked).
+    std::string deviceDropoutCountMeans;
+    // F73: Tocco's own timing of the device callback, and of the window's message thread.
+    CallbackTimingSnapshot callback;
+    MessageThreadWatchSnapshot messageThread;
 };
 
 /** Structured form for MCP. Unavailable measurements are JSON null. */

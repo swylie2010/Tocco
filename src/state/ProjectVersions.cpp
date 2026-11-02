@@ -182,6 +182,7 @@ std::string kindName(AssetRefKind kind)
         case AssetRefKind::SfzInstrument: return "instrument";
         case AssetRefKind::FrozenRender: return "frozen";
         case AssetRefKind::ReferenceTrack: return "reference_track";
+        case AssetRefKind::Movie: return "movie";
     }
     return "region";
 }

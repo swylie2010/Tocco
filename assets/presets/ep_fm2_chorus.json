@@ -1,0 +1,79 @@
+{
+    "name": "Chorus Electric Piano",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Electric Piano",
+    "family": "electric_piano",
+    "tags": [
+        "electric",
+        "keys",
+        "chorus",
+        "ballad"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/electric_piano/FM-Piano2 20161112.sfz",
+    "inserts": [
+        {
+            "type": "Chorus",
+            "parameters": {
+                "rate": 0.6,
+                "depth": 6.0,
+                "mix": 0.45
+            }
+        },
+        {
+            "type": "Reverb",
+            "parameters": {
+                "room_size": 0.4,
+                "damping": 0.5,
+                "wet_level": 0.15,
+                "dry_level": 0.85
+            }
+        }
+    ],
+    "insertion_trim_db": -2.0,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "shimmer",
+            "label": "Shimmer",
+            "purpose": "Plain, or wide and shimmering",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 0,
+                    "max": 0.9,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "mix"
+                },
+                {
+                    "min": 0,
+                    "max": 12,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "depth"
+                }
+            ],
+            "default": 0.5
+        },
+        {
+            "id": "room",
+            "label": "Room",
+            "purpose": "Dry, or in a room",
+            "kind": "knob",
+            "smoothing_ms": 80,
+            "targets": [
+                {
+                    "min": 0,
+                    "max": 0.3,
+                    "curve": "linear",
+                    "insert": 2,
+                    "param": "wet_level"
+                }
+            ],
+            "default": 0.5
+        }
+    ]
+}

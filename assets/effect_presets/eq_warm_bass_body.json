@@ -1,0 +1,17 @@
+{
+  "name": "Warm Bass Body",
+  "effect_type": "EQ",
+  "parameters": {
+    "hp_freq": 35.0,
+    "hp_q": 0.8,
+    "low_freq": 85.0,
+    "low_gain": 4.0,
+    "peak_freq": 750.0,
+    "peak_q": 1.1,
+    "peak_gain": 1.8,
+    "high_freq": 5500.0,
+    "high_gain": -3.0,
+    "lp_freq": 9000.0,
+    "lp_q": 0.707
+  }
+}

@@ -64,7 +64,10 @@ TrackHeaderComponent::TrackHeaderComponent() {
     mVoiceCombo.setTextWhenNothingSelected("Select Voice...");
     mVoiceCombo.onChange = [this] {
         if (mType == TrackType::Drummer) {
-            mDrummerCharacterId = mVoiceCombo.getText().toStdString();
+            const int index = mVoiceCombo.getSelectedId() - 1;
+            if (index < 0 || index >= static_cast<int>(mDrummerStyleIds.size())) return;
+            mDrummerCharacterId = mDrummerStyleIds[static_cast<size_t>(index)];
+            if (onDrummerStyleChosen) onDrummerStyleChosen(mDrummerCharacterId);
             return;
         }
         if (onVoiceChanged) {
@@ -275,14 +278,8 @@ void TrackHeaderComponent::setTrack(const Track& t, const std::string& instrumen
             mDuckingChip.removeColour(juce::TextButton::buttonColourId);
         }
 
-        mFreezeChip.setToggleState(mIsFrozen, juce::dontSendNotification);
-        if (mIsFrozen) {
-            mFreezeChip.setButtonText(juce::String::fromUTF8("FROZEN ❄"));
-            mFreezeChip.setColour(juce::TextButton::buttonColourId, juce::Colours::deepskyblue.withAlpha(0.7f));
-        } else {
-            mFreezeChip.setButtonText(juce::String::fromUTF8("❄"));
-            mFreezeChip.removeColour(juce::TextButton::buttonColourId);
-        }
+        if (mIsFrozen && mFreezeJob != FreezeJob::Running) mFreezeJob = FreezeJob::None;   // it worked
+        paintFreezeChip();
 
         // dontSendNotification: this is a snapshot copy, not a user gesture --
         // it must not re-fire the very callbacks that report user gestures.
@@ -320,11 +317,14 @@ void TrackHeaderComponent::setTrack(const Track& t, const std::string& instrumen
         // Voice picker, or the data-driven character picker on a drummer.
         mVoiceCombo.clear(juce::dontSendNotification);
         if (t.type == TrackType::Drummer) {
-            mDrummerCharacterId = t.drummerStyle;
+            // F65: the list shows what a musician reads; the ids stay behind it.
+            mDrummerCharacterId = DrummerCharacterRegistry::getInstance().resolveId(t.drummerStyle);
+            mDrummerStyleIds.clear();
             int item = 1;
             for (const auto& drummer : DrummerCharacterRegistry::getInstance().getAllCharacters()) {
-                mVoiceCombo.addItem(drummer.id, item);
-                if (drummer.id == t.drummerStyle) mVoiceCombo.setSelectedId(item, juce::dontSendNotification);
+                mVoiceCombo.addItem(drummer.displayName, item);
+                mDrummerStyleIds.push_back(drummer.id);
+                if (drummer.id == mDrummerCharacterId) mVoiceCombo.setSelectedId(item, juce::dontSendNotification);
                 ++item;
             }
             mAuditionButton.setButtonText(juce::String::fromUTF8("▶"));
@@ -735,6 +735,15 @@ void TrackHeaderComponent::mouseDown(const juce::MouseEvent& e) {
         menu.addItem(8, "Stack This");
         menu.addSeparator();
         menu.addItem(9, "Lock Edits", true, mEditLocked); // F59 s1: ticked while locked
+        // F68 s3: does a frozen track still sound the same? Hear 8 bars both ways.
+        menu.addSeparator();
+        if (mIsFrozen) {
+            menu.addItem(20, "Hear 8 bars played live (instrument and effects)");
+            menu.addItem(21, "Hear the same 8 bars frozen");
+            menu.addItem(22, "Stop listening");
+        } else {
+            menu.addItem(20, "Compare live and frozen (freeze the track first)", false);
+        }
 
         juce::PopupMenu vcaSubMenu;
         vcaSubMenu.addItem(10, "None", true, mVcaGroup == 0);
@@ -765,9 +774,10 @@ void TrackHeaderComponent::mouseDown(const juce::MouseEvent& e) {
         auto lockCb = onEditLockToggled;
         auto vcaCb = onVcaGroupChanged;
         auto applyPresetCb = onApplyChannelStripPreset;
+        auto frozenCb = onHearFrozenComparison;
         std::string trkId = mTrackId;
         
-        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [renameCb, moveUpCb, moveDownCb, deleteCb, suggestCb, doubleCb, shadowCb, stackCb, lockCb, vcaCb, applyPresetCb, presets, trkId](int result) {
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [renameCb, moveUpCb, moveDownCb, deleteCb, suggestCb, doubleCb, shadowCb, stackCb, lockCb, vcaCb, applyPresetCb, frozenCb, presets, trkId](int result) {
             if (result == 1) { if (renameCb) renameCb(); }
             else if (result == 2) { if (moveUpCb) moveUpCb(); }
             else if (result == 3) { if (moveDownCb) moveDownCb(); }
@@ -777,6 +787,7 @@ void TrackHeaderComponent::mouseDown(const juce::MouseEvent& e) {
             else if (result == 7) { if (shadowCb) shadowCb(); }
             else if (result == 8) { if (stackCb) stackCb(); }
             else if (result == 9) { if (lockCb) lockCb(); }
+            else if (result >= 20 && result <= 22) { if (frozenCb) frozenCb(result - 20); }
             else if (result >= 10 && result <= 18) {
                 int group = result - 10;
                 if (vcaCb) vcaCb(group);
@@ -805,6 +816,34 @@ void TrackHeaderComponent::mouseDrag(const juce::MouseEvent& e) {
 void TrackHeaderComponent::mouseUp(const juce::MouseEvent& e) {
     if (onHeaderDragEnded) {
         onHeaderDragEnded(e);
+    }
+}
+
+void TrackHeaderComponent::setFreezeJob(FreezeJob state, const juce::String& why) {
+    mFreezeJob = state;
+    mFreezeFailure = why;
+    paintFreezeChip();
+}
+
+/** The freeze button's words and colour: frozen, freezing, failed, or ready. */
+void TrackHeaderComponent::paintFreezeChip() {
+    mFreezeChip.setToggleState(mIsFrozen, juce::dontSendNotification);
+    if (mFreezeJob == FreezeJob::Running) {
+        mFreezeChip.setButtonText(juce::String::fromUTF8("FREEZING…"));
+        mFreezeChip.setColour(juce::TextButton::buttonColourId, juce::Colours::orange.withAlpha(0.7f));
+        mFreezeChip.setTooltip("Freezing this track. Cancel it in Jobs.");
+    } else if (mFreezeJob == FreezeJob::Failed && !mIsFrozen) {
+        mFreezeChip.setButtonText("FREEZE FAILED");
+        mFreezeChip.setColour(juce::TextButton::buttonColourId, juce::Colours::red.withAlpha(0.7f));
+        mFreezeChip.setTooltip("Freeze failed: " + mFreezeFailure + " Click to try again.");
+    } else if (mIsFrozen) {
+        mFreezeChip.setButtonText(juce::String::fromUTF8("FROZEN ❄"));
+        mFreezeChip.setColour(juce::TextButton::buttonColourId, juce::Colours::deepskyblue.withAlpha(0.7f));
+        mFreezeChip.setTooltip("Frozen: plays its rendered audio. Volume, pan, mute and sends still work. Click to unfreeze; right-click the track name to hear it live and frozen.");
+    } else {
+        mFreezeChip.setButtonText(juce::String::fromUTF8("❄"));
+        mFreezeChip.removeColour(juce::TextButton::buttonColourId);
+        mFreezeChip.setTooltip(juce::String::fromUTF8("Freeze Track (❄): render it to audio to save processing power."));
     }
 }
 

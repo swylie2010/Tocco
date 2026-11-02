@@ -1,0 +1,28 @@
+{
+  "id": "electronic_dance",
+  "version": 1,
+  "order": 7,
+  "displayName": "Four on the floor",
+  "description": "Kick on every beat, clap on 2 and 4, open hat on the off-beats, busy sixteenth hats. Circuit kit, made in Tocco.",
+  "kit": "circuit",
+  "replaces": [
+    "synthia_electronic"
+  ],
+  "swing": 0.0,
+  "swingGrid": 16,
+  "pushPull": 0.0,
+  "velocityVar": 0.02,
+  "fill": "snare_roll",
+  "groove": {
+    "kick": "9...9...9...9...",
+    "clap": "....9.......9...",
+    "open_hat": "..8...8...8...8.",
+    "closed_hat": ".3.3.3.3.3.3.3.3"
+  },
+  "variation": {
+    "rim": "...........4..4."
+  },
+  "intense": {
+    "snare": "....8.......8..."
+  }
+}

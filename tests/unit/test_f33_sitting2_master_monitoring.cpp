@@ -233,6 +233,11 @@ TEST_CASE("F33 Sitting 2 - Live Monitor Path: Dim, Mono, and Clip Indicator", "[
     // Test Master Clip Indicator & Reset
     engine.setMasterMono(false);
     engine.loadReferenceTrack(clipFile.getFullPathName().toStdString());
+    // F68: the clip light reads the mix, before Mono. The mono step's left channel is
+    // a full-scale 1.0 -- a real full-scale peak in the mix, which Mono used to hide by
+    // halving it before the meter. Clear the latch so this step proves the over below.
+    REQUIRE(engine.hasMasterClipped());
+    engine.resetMasterClip();
     REQUIRE_FALSE(engine.hasMasterClipped());
 
     juce::AudioBuffer<float> clipOut(2, 512);

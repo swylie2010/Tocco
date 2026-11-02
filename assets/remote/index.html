@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Tocco Companion Remote</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <span class="brand-title">TOCCO COMPANION</span>
+      <span id="connBadge" class="badge disconnected">Unpaired</span>
+      <span id="revReadout" class="readout">rev: -- | beat: 0.00</span>
+    </div>
+    <button id="prominentStopBtn" class="stop-prominent" type="button" aria-label="Stop Playback and Release All Notes">
+      STOP / PANIC
+    </button>
+  </header>
+
+  <main class="container">
+    <div id="statusBanner" class="status-banner" role="status">
+      Ready. Enter a single-use desktop invitation or use active session credentials.
+    </div>
+
+    <!-- Stage 1: Pairing & Session Card -->
+    <section class="card" id="pairingCard">
+      <h2>
+        <span>1. Paired Session &amp; Security</span>
+        <button id="disconnectBtn" class="touch-btn" type="button">Disconnect</button>
+      </h2>
+      <div class="grid-row">
+        <label>Invitation ID
+          <input id="invIdInput" type="text" placeholder="inv_..." autocomplete="off" />
+        </label>
+        <label>6-Digit Pairing Code
+          <input id="pairCodeInput" type="text" placeholder="123456" autocomplete="off" />
+        </label>
+        <label>Invitation Secret
+          <input id="invSecretInput" type="text" placeholder="sec_..." autocomplete="off" />
+        </label>
+        <label>Device Label
+          <input id="clientLabelInput" type="text" value="Phone Companion" />
+        </label>
+      </div>
+      <div class="grid-row">
+        <label>Session ID (after Desktop Confirm)
+          <input id="sessionIdInput" type="text" placeholder="rsess_..." autocomplete="off" />
+        </label>
+        <label>Session Token
+          <input id="sessionTokenInput" type="text" placeholder="rtok_..." autocomplete="off" />
+        </label>
+      </div>
+      <div class="btn-row">
+        <button id="requestPairBtn" class="touch-btn primary" type="button">Request Pairing</button>
+        <button id="syncStateBtn" class="touch-btn" type="button">Sync Song State</button>
+      </div>
+    </section>
+
+    <!-- Stage 1 & 2: Transport & Record Readiness -->
+    <section class="card" id="transportCard">
+      <h2>
+        <span>2. Transport &amp; Armed Recording</span>
+        <span id="armedReadout" class="readout">Armed tracks: 0</span>
+      </h2>
+      <div class="btn-row">
+        <button id="playBtn" class="touch-btn primary" type="button">Play</button>
+        <button id="stopBtn" class="touch-btn" type="button">Stop</button>
+        <button id="recordBtn" class="touch-btn record" type="button">Record (Armed)</button>
+        <button id="loopBtn" class="touch-btn" type="button">Cycle Loop</button>
+        <button id="metroBtn" class="touch-btn" type="button">Metronome</button>
+        <button id="countInBtn" class="touch-btn" type="button">Count-In</button>
+      </div>
+      <div class="grid-row" style="margin-top: 10px;">
+        <label>Seek Beat
+          <input id="seekBeatInput" type="number" min="0" max="100000" step="1" value="0" />
+        </label>
+        <div class="btn-row" style="align-items: flex-end;">
+          <button id="seekBtn" class="touch-btn" type="button">Seek to Beat</button>
+          <button id="rewindBtn" class="touch-btn" type="button">Return to Zero</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Stage 1 & 2: Track Mix Strips -->
+    <section class="card" id="mixCard">
+      <h2>
+        <span>3. Track Mix &amp; Arm</span>
+        <label style="flex-direction: row; align-items: center; gap: 6px;">
+          Active Track:
+          <select id="activeTrackSelect"></select>
+        </label>
+      </h2>
+      <div id="trackStripsContainer"></div>
+    </section>
+
+    <!-- Stage 2: F67 Sound Controls & 2D XY Pad -->
+    <section class="card" id="soundControlCard">
+      <h2>
+        <span>4. Sound Controls &amp; XY Pad (F67)</span>
+        <button id="arpToggleBtn" class="touch-btn" type="button">Arpeggiator: OFF</button>
+      </h2>
+      <div id="xyPad" class="xy-pad" aria-label="2D Sound Control Pad (Brightness X, Resonance Y)">
+        <div id="xyPuck" class="xy-puck"></div>
+      </div>
+      <div class="grid-row" style="margin-top: 10px;">
+        <label>Brightness (0..1)
+          <input id="scBrightness" type="range" min="0" max="1" step="0.01" value="0.5" />
+        </label>
+        <label>Resonance (0..1)
+          <input id="scResonance" type="range" min="0" max="1" step="0.01" value="0.2" />
+        </label>
+        <label>Attack (0..1)
+          <input id="scAttack" type="range" min="0" max="1" step="0.01" value="0.1" />
+        </label>
+        <label>Release (0..1)
+          <input id="scRelease" type="range" min="0" max="1" step="0.01" value="0.3" />
+        </label>
+      </div>
+    </section>
+
+    <!-- Stage 2: Playable Touch Keyboard & Pads -->
+    <section class="card" id="keyboardCard">
+      <h2>
+        <span>5. Playable Touch Keyboard &amp; Pads</span>
+        <button id="allNotesOffBtn" class="touch-btn" type="button">All Notes Off</button>
+      </h2>
+      <div id="keyboardStrip" class="keyboard-strip"></div>
+    </section>
+
+    <!-- Stage 3: Scratch Idea Capture & Handoff -->
+    <section class="card" id="scratchCard">
+      <h2>
+        <span>6. Scratch Idea Capture (Explicit Permission &amp; Preview)</span>
+        <span id="micPermBadge" class="badge">Mic: Not Requested</span>
+      </h2>
+      <div class="grid-row">
+        <label>Idea Title
+          <input id="scratchTitleInput" type="text" value="Voice Memo Riff" />
+        </label>
+        <label>Situated Musical Intention
+          <input id="scratchIntentionInput" type="text" value="Chorus vocal melody idea" />
+        </label>
+      </div>
+      <label style="margin-bottom: 10px;">User Notes (preserved into Song Notes on import)
+        <textarea id="scratchNotesInput">Recorded away from the desk; try doubling with warm pad at bar 9.</textarea>
+      </label>
+      <div class="btn-row" style="margin-bottom: 10px;">
+        <button id="reqMicBtn" class="touch-btn" type="button">1. Request Mic Permission</button>
+        <button id="startRecScratchBtn" class="touch-btn record" type="button">2. Record Scratch Audio</button>
+        <button id="stopRecScratchBtn" class="touch-btn" type="button">3. Stop Capture</button>
+        <button id="synthTestToneBtn" class="touch-btn" type="button">Prepare Test Tone WAV</button>
+        <label class="touch-btn" style="display: inline-flex; align-items: center; justify-content: center;">
+          Native Mic / File
+          <input id="nativeAudioInput" type="file" accept="audio/*" capture="microphone" style="display: none;" />
+        </label>
+      </div>
+      <div style="margin-bottom: 10px;">
+        <span class="readout" id="scratchPreviewInfo">No scratch capture prepared yet.</span>
+        <audio id="scratchAudioPreview" controls style="width: 100%; margin-top: 6px; display: none;"></audio>
+      </div>
+      <div class="btn-row">
+        <button id="sendScratchBtn" class="touch-btn primary" type="button" disabled>
+          4. Send Scratch Idea to Desktop Staging Inbox
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

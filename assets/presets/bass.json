@@ -1,5 +1,14 @@
 {
     "name": "Bass",
     "type": "sfz",
-    "sfz_path": "assets/sounds/bass/LatelyBass 20240409.sfz"
+    "sfz_path": "assets/sounds/bass/LatelyBass 20240409.sfz",
+    "category": "Bass",
+    "family": "bass",
+    "tags": [
+        "bass",
+        "synth",
+        "fm",
+        "80s"
+    ],
+    "insertion_trim_db": -3.0
 }

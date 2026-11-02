@@ -1,0 +1,121 @@
+# public-files.txt - the ONE list of what leaves this machine (F76 stage 1).
+#
+# publish.ps1 sends exactly these paths to GitHub, and tools/clean_checkout.ps1
+# copies exactly these paths into a fresh folder so the newcomer's route can be
+# proved without the developer's populated build folder.
+#
+# WHY A LIST AND NOT AN EXCLUDE FILE: this repository tracks private material
+# (Origins.md, docs/superpowers, Research And Resources, Design, .claude ...).
+# Anything not named here never leaves. Adding a path here publishes it, so add
+# a reason beside it. A folder publishes every TRACKED file inside it.
+#
+# One path per line, relative to the repository root. '#' starts a comment.
+
+# --- Build, test and package the app -----------------------------------------
+CMakeLists.txt
+.gitignore
+.gitattributes
+.clang-format
+run.ps1
+preflight.ps1
+run_tests.ps1
+package.ps1
+requirements.txt
+src
+assets
+thirdparty
+guest
+.github
+# The build checks this generated catalogue against the GUI's reachability promises (F44).
+generated/control_harness_catalogue.json
+# The GUI's MCP bridge (tests/e2e drive it) and the one-click launcher MANUAL.md names.
+mcp_gui_bridge.py
+Play Tocco.bat
+tools/Run The Suite.bat
+tools/Run The Suite (Debug).bat
+
+# --- Tests: sources, end-to-end drivers and the fixtures they read ------------
+# Fixture audio is generated, CC0 (FreePats) or CC BY-SA (digit dataset, see
+# tests/fixtures/f62/LICENSE.md); developer/MANIFEST.md lists each source.
+tests/unit
+tests/e2e
+tests/fixtures
+tests/content
+tests/door
+tests/singing_request_golden.json
+tests/PickYourVoiceTest.cpp
+tests/TruePitchTest.cpp
+tests/test_check_landed_inline_constructor.py
+tests/test_check_proof_log_kind.py
+tests/test_check_proof_observed_failure.py
+tests/test_check_proof_reviewer_boundaries.py
+tests/test_r31_tools.py
+
+# --- Tools the build, preflight, the suite runner and the tests call ----------
+tools/__init__.py
+tools/RunLease.ps1
+tools/run_suite.ps1
+tools/suite_proof.py
+tools/WritePackageManifest.cmake.in
+tools/open_tocco_gui.ps1
+tools/clean_checkout.ps1
+tools/prove_clean_checkout.ps1
+tools/public-files.txt
+tools/check_deadlines.py
+tools/deadline_allowlist.txt
+tools/check_assets.py
+tools/check_required_assets.py
+tools/check_proof_files.py
+tools/check_stack_objects.py
+tools/check_bpm_arithmetic.py
+tools/bpm_arithmetic_allowlist.txt
+tools/check_control_harness_catalogue.py
+tools/check_rt_callgraph.py
+tools/rt_callgraph_allowlist.txt
+tools/check_tautologies.py
+tools/tautology_allowlist.txt
+tools/check_loop_names.py
+tools/check_f52_starter_pack.py
+tools/loop_analysis.py
+tools/stack_frame_sweep.py
+tools/read_hang_dump.py
+tools/prune_test_leftovers.py
+tools/style_pack_hashes.py
+tools/gen_measurement_methods.py
+tools/make_drum_kits.py
+# Content-building tools: assets/PROVENANCE.json and THIRD-PARTY-NOTICES.txt name these as
+# how shipped sounds, loops and fixtures were made, so they ship to keep that checkable.
+tools/f52_content
+tools/f64_content
+tools/f70
+tools/library_survey
+tools/f53_qualify.py
+tools/f73_qualify.py
+tools/f71_plugin_probe.cpp
+# The maintainer's record checkers. They read RUNWAY.md and the review notes,
+# which stay private; preflight skips them, by name, when those records are
+# absent. They ship because unit tests exercise them on tests/fixtures.
+tools/check_landed.py
+tools/check_doors.py
+tools/check_ledger.py
+tools/check_countersign.py
+tools/check_proof.py
+tools/tag.ps1
+
+# --- What a newcomer reads -----------------------------------------------------
+README.md
+MANUAL.md
+GUIDE.md
+CONVENTIONS.md
+CONTRIBUTING.md
+LICENSE
+THIRD-PARTY-NOTICES.txt
+# Developer and pack-author documents. They live outside docs/ on purpose:
+# docs/ holds private development records and the publication guards forbid
+# all of it, so a public document there could never reach a newcomer.
+developer
+tools/PublicFiles.ps1
+
+# F77 native movie helper and qualification-only stalled-child fixture are build inputs.
+tools/MovieFaultWorker.cpp
+tools/verify_release_package.py

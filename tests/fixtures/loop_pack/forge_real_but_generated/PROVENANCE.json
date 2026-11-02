@@ -1,0 +1,16 @@
+{
+  "loops": {
+    "generated_loop.wav": {
+      "generator": "tool",
+      "generated": true,
+      "synthesised": true,
+      "tool": "tests/fixtures/build_loop_pack.py",
+      "tool_version": "fixture",
+      "source": "Synthesised by a fixture builder. No performance was recorded.",
+      "license": "CC0 1.0 Universal",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "url": "https://github.com/swylie2010/Tocco",
+      "date_retrieved": "2026-09-02"
+    }
+  }
+}

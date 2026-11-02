@@ -75,7 +75,7 @@ TEST_CASE("F52 - starter view and diagnostic loop counts stay explicit", "[f20c]
 
     const auto& files = panel.getFilteredFiles();
     size_t totalCount = files.size();
-    REQUIRE(totalCount == 48);
+    REQUIRE(totalCount == 240); // F66: unchanged 48 starter + 192 authored range loops.
 
     panel.getHidePlaceholdersButton().setToggleState(false, juce::sendNotificationSync);
     REQUIRE(panel.getFilteredFiles().size() >= 176);
@@ -91,7 +91,10 @@ TEST_CASE("F52 - starter view and diagnostic loop counts stay explicit", "[f20c]
         }
     }
     const auto& starterFiles = panel.getFilteredFiles();
-    REQUIRE(starterFiles.size() == totalCount);
+    // F66 adds other genres; the original Starter collection remains exactly 48.
+    REQUIRE(starterFiles.size() == 48);
+    for (const auto& file : starterFiles)
+        CHECK(file.getFileName().startsWith("Starter_"));
 
     // Test Instrument filtering
     panel.getGenreFilterCombo().setSelectedItemIndex(0, juce::sendNotificationSync); // Genre: All

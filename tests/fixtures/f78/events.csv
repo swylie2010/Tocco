@@ -1,0 +1,15 @@
+case,note,seconds
+expected,60,0.5
+expected,62,1.5
+expected,64,2.5
+correct,60,0.5
+correct,62,1.5
+correct,64,2.5
+wrong,60,0.5
+wrong,63,1.5
+wrong,64,2.5
+missing,60,0.5
+missing,64,2.5
+late,60,0.5
+late,62,1.7
+late,64,2.5

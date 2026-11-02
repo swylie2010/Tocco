@@ -12,6 +12,10 @@
  * pack's own named choices. The window shows the sounds the pack was written for
  * and what it will touch before anything is calculated.
  *
+ * F76: the menu is the musical-operation registry (theory/OperationFamily.h). A
+ * family that declares its questions is drawn from them; the first four keep the
+ * hand-made controls below. Adding an operation never needs code in this panel.
+ *
  * WHY CHOICES, NOT NUMBER BOXES (2026-10-03): on first use Sowily typed 0 and 1
  * into "Lowest note (MIDI number)" -- nothing told him it wanted note numbers.
  * Every control here is a named choice; the numbers they stand for are shown in
@@ -29,6 +33,8 @@
 
 namespace MusiqueBox {
 
+struct MusicalOperationFamily;
+
 class ExploreOptionsPanel : public juce::Component {
 public:
     /** onSentToReview receives the new proposal id; the owner opens the Review window. */
@@ -41,7 +47,8 @@ public:
     void findOptions();
     void sendToReview();
 
-    static constexpr int kStylePackFamily = 4;
+    static constexpr int kStylePackFamily = 4;   // menu ids 1-4 are the F54/F55 families; 5+ are registry-drawn
+    static int familyCount();
     static constexpr size_t kRows = 8;   // pack + part + up to six pack choices
 
     juce::ComboBox& familyCombo() { return mFamily; }
@@ -67,6 +74,8 @@ private:
     bool addTuningChoices(juce::var& constraints, std::string& error) const;
     bool addPackChoices(juce::var& request, juce::var& constraints, std::string& error) const;
     void showRow(size_t row, const juce::String& question, const juce::StringArray& choices, int selectedIndex);
+    void showDeclaredQuestions(const MusicalOperationFamily& family);
+    void addDeclaredChoices(const MusicalOperationFamily& family, juce::var& constraints) const;
 
     ProjectState& mProject;
     std::function<void(const std::string&)> mOnSent;

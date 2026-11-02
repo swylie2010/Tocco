@@ -83,9 +83,12 @@ TEST_CASE("F8 Drummer GUI Reachability - Styles & Intensity", "[f8][drummer]") {
         track.regions.push_back(reg);
         project.tracks.push_back(track);
 
-        SetDrummerTrackParamsCommand cmd(&engine, "trk_drum_1", "pop", 0.8f, 0.6f);
+        // F65: the command now re-generates only the region it is given (the GUI passes
+        // the selected one) -- before F65 it rewrote every region on the track. And "pop"
+        // is stored as the style it resolves to.
+        SetDrummerTrackParamsCommand cmd(&engine, "trk_drum_1", "pop", 0.8f, 0.6f, "rgn_drum_1");
         REQUIRE(cmd.execute(project));
-        REQUIRE(project.tracks[0].drummerStyle == "pop");
+        REQUIRE(project.tracks[0].drummerStyle == "pop_rock");
         REQUIRE(project.tracks[0].drummerIntensity == 0.8f);
         REQUIRE_FALSE(project.tracks[0].regions[0].midiNotes.empty());
 

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  F72 stage 1: lets Tocco save, open and export songs in folders deeper than Windows' old
+  260-character limit. Windows honours this only when "long paths" are turned on for the
+  computer (LongPathsEnabled); where they are off, a save past the limit is refused with a
+  sentence saying so. The linker merges this with the manifest it writes itself.
+-->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings xmlns:ws2="http://schemas.microsoft.com/SMI/2016/WindowsSettings">
+      <ws2:longPathAware>true</ws2:longPathAware>
+    </windowsSettings>
+  </application>
+</assembly>

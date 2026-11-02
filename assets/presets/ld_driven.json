@@ -1,0 +1,83 @@
+{
+    "name": "Driven Lead",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Synth Lead",
+    "family": "synth_lead",
+    "tags": [
+        "synth",
+        "lead",
+        "distorted",
+        "rock"
+    ],
+    "type": "synth",
+    "wave_shape": 3,
+    "attack": 0.005,
+    "decay": 0.2,
+    "sustain": 0.85,
+    "release": 0.2,
+    "inserts": [
+        {
+            "type": "Saturation",
+            "parameters": {
+                "drive": 6.0,
+                "warmth": 1.5,
+                "mix": 0.8
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 150.0,
+                "peak_q": 0.7,
+                "peak_gain": -1.0
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 4500.0,
+                "peak_q": 0.5,
+                "peak_gain": 2.0
+            }
+        }
+    ],
+    "insertion_trim_db": -12.0,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "grit",
+            "label": "Grit",
+            "purpose": "Warm, or gritty and aggressive",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 2,
+                    "max": 10,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "drive"
+                }
+            ],
+            "default": 0.5
+        },
+        {
+            "id": "tone",
+            "label": "Tone",
+            "purpose": "Dark, or bright and edgy",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": -4,
+                    "max": 8,
+                    "curve": "linear",
+                    "insert": 3,
+                    "param": "peak_gain"
+                }
+            ],
+            "default": 0.5
+        }
+    ]
+}

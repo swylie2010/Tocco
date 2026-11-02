@@ -231,12 +231,26 @@ if (-not $runLease.Acquired) {
 if ($LASTEXITCODE -ne 0) { $preflightCode = $LASTEXITCODE; Exit-ToccoRunLease $runLease; exit $preflightCode }
 
 # --- Ensure CMake and build tools are on PATH if available ---
-$pioCmakePath = "C:\Users\user\.platformio\packages\tool-cmake\bin"
+# The developer machine keeps CMake in PlatformIO; elsewhere CMake is simply on PATH.
+$pioCmakePath = Join-Path $env:USERPROFILE ".platformio\packages\tool-cmake\bin"
 $vsCmakePath = "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
 if (Test-Path $pioCmakePath) {
     $env:PATH = "$pioCmakePath;$env:PATH"
 } elseif (Test-Path $vsCmakePath) {
     $env:PATH = "$vsCmakePath;$env:PATH"
+}
+
+# --- A bare program name must exist before a log claims anything ran (F76). ---
+#     A newcomer without CMake or Python used to get an opaque launch error; now the
+#     missing component is named, with where to get it.
+if ($exeSpec -notmatch '[\\/]' -and -not (Get-Command $exeSpec -ErrorAction SilentlyContinue)) {
+    $hint = switch -Regex ($exeSpec) {
+        '^cmake(\.exe)?$' { ' Install CMake 3.20 or newer (cmake.org, or the C++ CMake tools of Visual Studio Build Tools) and put it on PATH. See developer/BUILDING.md.' }
+        '^(py|python|python3)(\.exe)?$' { ' Install Python (3.14 is what Tocco is tested with) from python.org and tick Add to PATH. See developer/BUILDING.md.' }
+        default { '' }
+    }
+    Exit-ToccoRunLease $runLease
+    Stop-Run "'$exeSpec' was not found on PATH. Nothing ran.$hint" 3
 }
 
 # --- Cap build parallelism (cmake --build respects this env var). ---

@@ -1,0 +1,15 @@
+{
+    "name": "FM Piano Classic",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Electric Piano",
+    "family": "electric_piano",
+    "tags": [
+        "electric",
+        "keys",
+        "fm"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/fm_piano/FM-Piano1 20190916.sfz",
+    "insertion_trim_db": -2.0
+}

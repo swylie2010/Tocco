@@ -51,6 +51,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <engine/DiskRender.h>
 
 #include "TestFixtures.h"
 
@@ -500,6 +501,10 @@ TEST_CASE("F53 s4: stretches a song is playing stay put when they outgrow the ca
     // 256 MiB cache evicted each other, and every sync made the evicted ones again --
     // a 34 s make/evict cycle for 30 minutes. In use = pinned; the budget governs spares.
     TempFolder tmp;
+    struct RendersHere {   // F73: the fourth's copy is written to disk -- into this test's own folder
+        explicit RendersHere(const juce::File& d) { DiskRender::setRootForTesting(d); }
+        ~RendersHere() { DiskRender::setRootForTesting({}); }
+    } renders(tmp.dir.getChildFile("renders"));
     auto owner = TestFixtures::makeEngine();
     AudioEngine& engine = *owner;
     engine.prepareToPlay(kSR, 512);
@@ -531,15 +536,21 @@ TEST_CASE("F53 s4: stretches a song is playing stay put when they outgrow the ca
     std::vector<std::shared_ptr<juce::AudioBuffer<float>>> before;
     for (const auto& r : regions) before.push_back(engine.getRegionPreparedBuffer(r.regionId));
     engine.updateAudioRegions(regions); // an ordinary re-sync (any edit does one)
-    for (size_t i = 0; i < regions.size(); ++i) {
+    // The three playing copies stay put: the same audio, never evicted and made again.
+    for (size_t i = 0; i + 1 < regions.size(); ++i) {
         INFO(regions[i].regionId);
         REQUIRE(before[i] != nullptr);
         CHECK(engine.getRegionPreparedBuffer(regions[i].regionId) == before[i]); // the same audio, not made again
         CHECK(engine.getRegionStretchStatus(regions[i].regionId) == StretchStatus::Ready);
     }
+    // F73 changed what happens to the FOURTH: three copies already playing from memory are
+    // past this budget, so its copy waits on disk and plays through a window, instead of being
+    // added to memory (the 64-track qualification run held 1.1 GB of playing copies this way).
+    CHECK(before.back() == nullptr);   // not a buffer in memory...
+    CHECK(engine.getRegionStretchStatus(fourth.regionId) == StretchStatus::Ready);   // ...but made
     const auto c = engine.getMemoryCounters();
-    CHECK(c.derivedCacheBytes <= each * 3 / 2);  // spares still obey the budget
-    CHECK(c.heldAfterEvictionBytes >= each);     // and the pinned ones are reported, not hidden
+    CHECK(c.diskStretchRegions == 1);
+    CHECK(c.derivedCacheBytes + c.heldAfterEvictionBytes <= 3 * each);   // the fourth added nothing to memory
 }
 
 TEST_CASE("F53 s3: the engine says why it is not playing a song file it used to skip in silence",

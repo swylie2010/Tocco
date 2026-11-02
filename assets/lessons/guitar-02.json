@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "id": "guitar-02",
+  "version": 1,
+  "task_id": "main",
+  "title": "Four gentle plucks",
+  "instrument": "guitar",
+  "order": 2,
+  "explanation": "On the open first string, pluck once per beat. Count 1, 2, 3, 4 twice. Keep the picking motion small.",
+  "practice_hint": "Mute the other strings. This detector supports one clear note at a time, not strums.",
+  "assessment": "monophonic_audio",
+  "assessment_note": "Pitch and note starts only. Timing target is +/-80 ms after input compensation. Quiet input, unavailable input and uncertain pitch are not a poor-performance score.",
+  "tempo_bpm": 60,
+  "practice_start_beat": 0,
+  "practice_end_beat": 8,
+  "license": "CC0-1.0",
+  "author": "Tocco",
+  "media": [],
+  "chord_reference": "String 1: 0 0 0 0 | 0 0 0 0",
+  "events": [
+    {
+      "beat": 0,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 1,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 2,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 3,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 4,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 5,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 6,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 7,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    }
+  ]
+}
+

@@ -252,6 +252,10 @@ TEST_CASE("R21 s2: every collection the loader fills has a stated cap", "[r21][r
 
     std::vector<std::string> capped(std::begin(ProjectLimits::kCappedCollections),
                                     std::end(ProjectLimits::kCappedCollections));
+    // F69: LoadGuard::warnings collects deduplicated compatibility notices into
+    // ProjectState::compatibilityWarnings (named in kCappedCollections and bounded
+    // by the capped track, insert, and parameter counts).
+    capped.push_back("warnings");
 
     int checked = 0;
     int searchFrom = 0;

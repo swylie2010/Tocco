@@ -86,6 +86,17 @@ if ($lockedSomething) {
     exit 1
 }
 
+# 4b. Whose records are these? (F76) RUNWAY.md and docs/superpowers/ are the
+#     maintainer's milestone records. They are never published, so a public copy
+#     of Tocco has neither. The gates that READ those records (Runway, doors,
+#     ledger, proof notes) have nothing to check there and are skipped, by name.
+#     Every gate that checks the CODE still runs. Fails closed: if either record
+#     is present this is the maintainer's tree and every gate runs as before.
+$hasRecords = (Test-Path (Join-Path $repoRoot 'RUNWAY.md')) -or (Test-Path (Join-Path $repoRoot 'docs/superpowers'))
+if (-not $hasRecords) {
+    Write-Host "[preflight] No development records here (RUNWAY.md, docs/superpowers): a public copy. Skipping the Runway, door, ledger and proof-notes gates; they check the maintainer's milestone records, not the code."
+}
+
 # 5. Rule 23 (CONVENTIONS §11): nothing in this repo may wait forever.
 #
 #    WHY HERE: the freezes this project keeps hitting are one shape wearing many
@@ -107,7 +118,15 @@ foreach ($cand in @(".venv/Scripts/python.exe", "python", "python3")) {
 if (-not $py -and (Get-Command "py" -ErrorAction SilentlyContinue)) { $py = "py -3" }
 
 if (-not $py) {
-    Write-Error "[preflight] Aborting: No Python interpreter found; cannot execute project mechanical gates."
+    Write-Error "[preflight] Aborting: No Python interpreter found; cannot execute project mechanical gates. Install Python (3.14 is what Tocco is tested with; developer/BUILDING.md)."
+    exit 1
+}
+
+# 4c. F76: the asset gate measures audio with numpy (tools/loop_analysis.py). Without it the
+#     gate used to die in a traceback; now the missing package is named, with the fix.
+$numpyOut = & cmd /c "$py -c `"import numpy`" 2>&1"
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "[preflight] Aborting: the Python package 'numpy' is missing; the asset gate measures audio with it. Run: $py -m pip install -r requirements.txt (developer/BUILDING.md)."
     exit 1
 }
 
@@ -136,6 +155,7 @@ if ($checkExit -ne 0) {
     }
 }
 
+if ($hasRecords) {
 # 6. Mechanical Runway Gate: verify that every completed/countersigned row in RUNWAY.md
 #    references a valid, branch-reachable commit hash and satisfies reachability.
 $landedChecker = Join-Path $repoRoot "tools/check_landed.py"
@@ -160,6 +180,7 @@ if ($landedExit -ne 0) {
     Write-Error "[preflight] Aborting: Runway mechanical gate failed. Run '$py tools/check_landed.py' for details."
     exit 1
 }
+}
 
 # 7. Mechanical Asset Gate: verify shipped audio assets match metadata
 $assetChecker = Join-Path $repoRoot "tools/check_assets.py"
@@ -177,6 +198,29 @@ if (Test-Path $assetChecker) {
     Write-Host "[preflight] Asset Gate: SUCCESS"
 }
 
+# 7b. F76: a required asset that is missing fails the build BY NAME. The gate above checks
+#     what the provenance says and how the audio measures; it passed with a shipped sample
+#     deleted. This one checks that every file PROVENANCE.json lists, and every sample an
+#     .sfz instrument names, is actually there. Self-test first: it must refuse its forgeries.
+$requiredChecker = Join-Path $repoRoot "tools/check_required_assets.py"
+if (-not (Test-Path $requiredChecker)) {
+    Write-Error "[preflight] Aborting: Required checker 'tools/check_required_assets.py' missing!"
+    exit 1
+}
+$requiredSelf = & cmd /c "$py `"$requiredChecker`" --self-test 2>&1"
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "[preflight] Aborting: required-asset gate self-test failed! $requiredSelf"
+    exit 1
+}
+$requiredOut = & cmd /c "$py `"$requiredChecker`" 2>&1"
+$requiredExit = $LASTEXITCODE
+$requiredSummary = $requiredOut | Select-String -Pattern "ACCEPTED|REFUSED" | Select-Object -Last 1
+if ($requiredSummary) { Write-Host "[preflight] Required assets: $requiredSummary" }
+if ($requiredExit -ne 0) {
+    Write-Error "[preflight] Aborting: a required asset is missing or damaged. $(($requiredOut | Select-Object -First 3) -join ' | ') Run '$py tools/check_required_assets.py' for the full list."
+    exit 1
+}
+
 # 8. Rule 27-A (R24 sitting 3): a manifest entry names a door a person can open.
 #
 #    Runs at --sample 0, which is the free half: it reads every ## Reachability
@@ -190,6 +234,7 @@ if (Test-Path $assetChecker) {
 #    `python tools/check_doors.py --sample N` -- and the measurement that forced
 #    the default is written into the script's own docstring rather than asserted
 #    here.
+if ($hasRecords) {
 $doorsChecker = Join-Path $repoRoot "tools/check_doors.py"
 if (Test-Path $doorsChecker) {
     $doorsOut = & cmd /c "$py `"$doorsChecker`" --strict 2>&1"
@@ -201,12 +246,14 @@ if (Test-Path $doorsChecker) {
         exit 1
     }
 }
+}
 
 # 8b. R26 sitting 1, rule 6: the round-28 ledger is read by a machine.
 #     Thirty-eight rows, each `built` or `struck`, a built row naming a milestone
 #     the runway marks complete, and every assertion still in its proof file
 #     VERBATIM -- because editing an assertion to match the code is the one move
 #     that milestone forbids, and it is invisible in a diff summary.
+if ($hasRecords) {
 $ledgerChecker = Join-Path $repoRoot "tools/check_ledger.py"
 if (-not (Test-Path $ledgerChecker)) {
     Write-Error "[preflight] Aborting: Required checker 'tools/check_ledger.py' missing!"
@@ -219,6 +266,7 @@ if ($ledgerSummary) { Write-Host "[preflight] Round-28 ledger: $ledgerSummary" }
 if ($ledgerExit -ne 0) {
     Write-Error "[preflight] Aborting: R26 rule 6. The round-28 ledger has an open row, a third disposition, or an assertion that was edited or deleted. Run '$py tools/check_ledger.py' for the list."
     exit 1
+}
 }
 
 # 8c. R26 sitting 3: tests that touch the program. Every proof file under
@@ -335,6 +383,7 @@ if (Test-Path $countersignChecker) {
 #     modes: failing every build over something that cannot be fixed by the build
 #     teaches people to bypass the door, which is the one thing that must never
 #     happen.
+if ($hasRecords) {
 $proofChecker = Join-Path $repoRoot "tools/check_proof.py"
 if (Test-Path $proofChecker) {
     $proofOut = & cmd /c "$py `"$proofChecker`" 2>&1"
@@ -346,6 +395,18 @@ if (Test-Path $proofChecker) {
     } else {
         Write-Host "[preflight] Rule 19 gate: SUCCESS"
     }
+}
+}
+
+# 10. Disk stewardship (2026-10-18): finished test runs leave folders behind and nothing removed
+#     them -- the second time tests quietly filled Sowily's disk. Trim every finished run (untouched
+#     for an hour) down to its small report files. Report-only: a failure here never blocks a build.
+$pruner = Join-Path $repoRoot "tools/prune_test_leftovers.py"
+if (Test-Path $pruner) {
+    $pruneOut = & cmd /c "$py `"$pruner`" 2>&1"
+    $pruneSummary = $pruneOut | Select-String -Pattern "prune_test_leftovers" | Select-Object -Last 1
+    if ($pruneSummary) { Write-Host "[preflight] $pruneSummary" }
+    if ($LASTEXITCODE -ne 0) { Write-Warning "[preflight] Test leftovers were not pruned. Details: $py tools/prune_test_leftovers.py --dry-run" }
 }
 
 Write-Host "[preflight] Runway clear."

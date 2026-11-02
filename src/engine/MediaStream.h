@@ -125,10 +125,17 @@ public:
                                              std::string& whyNot, bool startParked = false);
     ~MediaStream();
 
+    /** F73: the memory one awake window of `windowSeconds` takes for a file at this rate
+        and channel count -- the main ring (rounded up to a power of two, as open() does)
+        plus the cue -- for a file long enough to fill it. Pure arithmetic. */
+    static uint64_t awakeBytesFor(double windowSeconds, double sampleRate, int channels);
+
     /** Streams alive right now, and ever opened, in this process. They let a test
         see that the window path was really taken and really let go. */
     static int64_t liveCount() noexcept;
     static int64_t openedCount() noexcept;
+    /** F73: bytes of window memory every stream in this process holds right now. */
+    static int64_t awakeBytesNow() noexcept;
 
     // ---- audio thread (or the offline render thread in Blocking mode) --------
 
@@ -151,6 +158,11 @@ public:
         next prepareRange() for them is Ready. False = the stream has failed, and
         failureReason() says why by the file's name. */
     bool fillNow(int64_t first, int64_t endExclusive);
+    /** F73, export only: the render has passed this region, so let its window go.
+        A parked export stream takes its window back in fillNow when the render arrives.
+        Until F73 every export stream held a window from the start: an hour-long song of
+        1,000 regions asked for ~2 GB at once (probe 3). Returns whether memory was freed. */
+    bool releaseAfterExportPassed();
 
     /** One sample from the window. Only valid for frames inside the range the
         last prepareRange() call returned Ready for. */

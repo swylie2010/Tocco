@@ -1,0 +1,39 @@
+{
+  "schema": "tocco.rig/1",
+  "name": "Driven Bass",
+  "family": "bass",
+  "path": "bass_driven",
+  "description": "Growling midrange drive with the low end kept clean underneath.",
+  "stages": [
+    {
+      "stage": "comp",
+      "type": "Compressor",
+      "parameters": {
+        "threshold": -18.0,
+        "ratio": 4.0,
+        "attack": 5.0,
+        "release": 100.0,
+        "makeup_gain": 3.46
+      },
+      "enabled": true
+    },
+    {
+      "stage": "amp",
+      "type": "AmpSim",
+      "parameters": {
+        "amp_model": 6.0,
+        "input_gain": 0.0,
+        "gain": 5.0,
+        "bass": 1.0,
+        "mid": 3.0,
+        "treble": 1.0,
+        "presence": 1.0,
+        "master": 0.997,
+        "cab_model": 5.0,
+        "mic_position": 0.1,
+        "cab_sim": 1.0
+      },
+      "enabled": true
+    }
+  ]
+}

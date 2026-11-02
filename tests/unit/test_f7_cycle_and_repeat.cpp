@@ -44,7 +44,8 @@ TEST_CASE("F7 Cycle And Repeat - State, Commands, Validation & Undo/Redo", "[f7]
         SetCycleRegionCommand cmdInvalidEqual(4.0, 4.0, &engine);
         REQUIRE_FALSE(cmdInvalidEqual.execute(project));
 
-        SetCycleRegionCommand cmdExcessiveEnd(0.0, 5000.0, &engine);
+        // F73: the limit is kMaxTimelineBeats (it was 4,000, which cut off a 60-minute song).
+        SetCycleRegionCommand cmdExcessiveEnd(0.0, kMaxTimelineBeats + 1.0, &engine);
         REQUIRE_FALSE(cmdExcessiveEnd.execute(project));
     }
 

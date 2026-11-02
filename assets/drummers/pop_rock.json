@@ -1,0 +1,30 @@
+{
+  "id": "pop_rock",
+  "version": 1,
+  "order": 2,
+  "displayName": "Pop/rock drive",
+  "description": "Syncopated kick, solid backbeat, hi-hat that opens on the last eighth of the bar. Recorded acoustic kit.",
+  "kit": "acoustic",
+  "replaces": [
+    "leo_pop"
+  ],
+  "swing": 0.0,
+  "swingGrid": 8,
+  "pushPull": 0.0,
+  "velocityVar": 0.07,
+  "fill": "toms",
+  "groove": {
+    "kick": "9..5..5.9..5....",
+    "snare": "....9.......9...",
+    "ghost": ".......3........",
+    "closed_hat": "8.6.8.6.8.6.8...",
+    "open_hat": "..............7."
+  },
+  "variation": {
+    "kick": "9..5..5.9.5..4.."
+  },
+  "intense": {
+    "ride": "8.6.8.6.8.6.8...",
+    "closed_hat": "................"
+  }
+}

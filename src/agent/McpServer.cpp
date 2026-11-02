@@ -1,10 +1,18 @@
+#include <practice/LessonService.h>
+#include <remote/RemoteService.h>
+#include <state/MovieJobs.h>
+#include <state/MoviePersistence.h>
+#include <state/HelpTopics.h>
+#include <state/LoopSearch.h>
 #include <engine/ScoreExport.h>
+#include <engine/PluginParameters.h>
 #include <state/ReverseRegionCommand.h>
 /**
  * McpServer implementation handling JSON-RPC 2.0 stdio stream processing
  * and routing incoming tool actions to core DAW commands.
  */
 #include <agent/McpServer.h>
+#include <agent/OpenedSongTidy.h>
 #include <atomic>
 #include <cmath>
 #include <optional>
@@ -12,11 +20,15 @@
 #include <agent/FocusedMusicalContext.h>
 #include <agent/CollaborationProposals.h>
 #include <agent/CollaborationHistory.h>
+#include <agent/CollaborationComparisons.h>
 #include <agent/MusicalOptions.h>
 #include <packs/StylePackStore.h>
 #include <theory/MusicalOperations.h>
+#include <theory/OperationFamily.h>
 #include <engine/PreviewText.h>
 #include <engine/ResourceHealth.h>
+#include <engine/AudioDeviceSettings.h>
+#include <common/SlowSectionLog.h>
 #include <engine/InstrumentAudition.h>
 #include <engine/LoopAudition.h>
 #include <engine/TakeAudition.h>
@@ -27,18 +39,29 @@
 #include <agent/GuestServiceClient.h>
 #include <agent/SongSwitch.h>
 #include <state/CommandVocabulary.h>
+#include <state/MixReport.h>   // F68
+#include <engine/FreezeCompare.h>   // F68
+#include <engine/PreviewSources.h>
 #include <state/PitchTakeJobs.h>
 #include <state/SectionCommands.h>
 #include <state/LoopFolderRegistry.h>
 #include <state/LibraryPack.h>
+#include <state/CreateLoop.h>
 #include <state/ProjectTemplates.h>
 #include <state/TimingCommands.h>
 #include <state/VersionCommands.h>
 #include <engine/TimingAnalysisJobs.h>
 #include <state/PublishService.h>
+#include <state/ProjectArchive.h>
+#include <state/SongNotes.h>
+#include <engine/ExportFormats.h>
 #include <state/DestinationRegistry.h>
 #include <engine/AudioMeasurements.h>
 #include <state/PathUtils.h>
+#include <state/UserPatches.h>
+#include <state/GuitarRigs.h>
+#include <agent/DrummerTools.h>
+#include <agent/SoundControlTools.h>
 #include <shadow/ShadowState.h>
 #include <common/Version.h>
 #include <common/JsonLimits.h>
@@ -75,6 +98,57 @@ static bool constantTimeCompare(const std::string& a, const std::string& b) {
 namespace {
 
 thread_local bool t_isProcessingFileIpc = false;
+
+/** F72: what an agent export job is handed: its own copy of the song, Cancel, progress,
+    the error sentence and the JSON result get_job shows. */
+using ExternalOutputWork = std::function<bool(ProjectState&, std::function<bool()>, std::function<void(float)>,
+                                              std::string&, std::string&)>;
+
+/**
+ * F72: queue an export, archive or Finish Song exactly as the window does: on the shared job
+ * queue, with a COPY of the song (edits made meanwhile do not change what is written), adding no
+ * Undo step and marking nothing unsaved -- a file written elsewhere is not an edit of the song.
+ * Returns the job id ("" if the queue refused it).
+ */
+std::string enqueueExternalOutputJob(const std::string& kind, const std::string& title, const ProjectState& song,
+                                     ExternalOutputWork work) {
+    return JobQueue::getSharedJobQueue().enqueue(kind, title, 5,
+        [work, copy = song](std::function<bool()> cancelled, std::function<void(float)> progress,
+                            std::string& error, std::string& resultRef) mutable {
+            return work(copy, cancelled, progress, error, resultRef);
+        });
+}
+
+juce::var stringList(const std::vector<std::string>& values) {
+    juce::Array<juce::var> out;
+    for (const auto& value : values) out.add(juce::String(value));
+    return out;
+}
+
+juce::var archiveVar(const ArchiveResult& archived) {
+    juce::DynamicObject::Ptr row = new juce::DynamicObject();
+    row->setProperty("archive_folder", juce::String(archived.archiveDirectoryPath));
+    row->setProperty("song_file", juce::String(archived.projectFilePath));
+    row->setProperty("contents_list", juce::String(archived.contentsPath));
+    row->setProperty("sounds_carried", archived.assetCountCopied);
+    row->setProperty("named_versions", archived.versionCountCopied);
+    row->setProperty("not_included", stringList(archived.dependencies));
+    return juce::var(row.get());
+}
+
+/** Every file Finish Song delivered, by path, plus what the song still relies on. */
+juce::var finishedSongVar(const PublishResult& published) {
+    juce::DynamicObject::Ptr row = new juce::DynamicObject();
+    row->setProperty("audio", juce::String(published.exportedAudioPath));
+    row->setProperty("folder", juce::String(published.songCardDirectoryPath));
+    row->setProperty("files", stringList(published.deliveredFiles));
+    row->setProperty("stems", stringList(published.stemResult.exportedFilePaths));
+    row->setProperty("rendered_seconds", published.renderedSeconds);
+    row->setProperty("source_revision", juce::String(published.sourceRevision));
+    if (published.archiveResult.success) row->setProperty("archive", archiveVar(published.archiveResult));
+    row->setProperty("relies_on", stringList(published.dependencies));
+    return juce::var(row.get());
+}
 
 // F53 s4: when Tocco began handling the current file-channel request. The reply
 // carries the time since then as "tocco_handled_ms", so a caller can tell Tocco's
@@ -166,8 +240,8 @@ namespace PathPolicy {
     constexpr const char* kDestination = "destination_folder";
     // A bare file name: no separator, no drive letter, no "..".
     constexpr const char* kFileName = "filename";
-    // A plugin identifier that only sometimes looks like a path. Checked for traversal
-    // and UNC, never rewritten, because rewriting would destroy the identifier.
+    // A literal external folder or identifier. Checked for traversal and UNC, never
+    // rewritten: the owning command checks its location and preserves its identity.
     constexpr const char* kOpaque = "opaque_path";
 }
 
@@ -208,6 +282,13 @@ juce::var makeArrayProp(const std::string& itemType, const std::string& desc) {
     items->setProperty("type", juce::var(juce::String(itemType)));
     obj->setProperty("items", juce::var(items.get()));
     return juce::var(obj.get());
+}
+/** Resource identities are literal external files; the owning command validates each. */
+juce::var makeDependencyFilesProp() {
+    auto property = makeArrayProp("string", "Absolute external resource files, replacing the previous list.");
+    property.getDynamicObject()->setProperty("maxItems", 128);
+    property.getDynamicObject()->setProperty("items", makePathProp("External resource file.", PathPolicy::kOpaque));
+    return property;
 }
 
 /** Rejects the two shapes no path-shaped argument may ever contain, whatever its policy. */
@@ -325,7 +406,12 @@ inline bool isMasterInsertType(const std::string& typeName) {
     std::string lowered;
     for (char c : typeName) lowered += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return lowered == "eq" || lowered == "compressor" || lowered == "reverb"
-        || lowered == "delay" || lowered == "chorus" || lowered == "limiter";
+        || lowered == "delay" || lowered == "chorus" || lowered == "limiter"
+        || lowered == "ampsim" || lowered == "amp_sim" || lowered == "pedalboard"
+        || lowered == "gate" || lowered == "deesser" || lowered == "de_esser"
+        || lowered == "saturation" || lowered == "stereowidth" || lowered == "stereo_width"
+        || lowered == "pitchshift" || lowered == "pitch_shift"
+        || lowered == "modulationdelay" || lowered == "modulation_delay";
 }
 
 /** add_master_insert: accept effect_type, type or plugin_name, then run the
@@ -588,6 +674,7 @@ std::string McpServer::serializeProjectStateSafe(std::string* outProjectPath) {
 
     auto capture = [](void* userData) -> void* {
         auto* c = static_cast<SnapshotContext*>(userData);
+        c->server->mEngine.pollPluginScan();
         c->project = c->server->mProject;
         c->version = c->server->mUndoStack.getVersion();
         c->playheadBeats = c->server->mEngine.getPlayheadBeats();
@@ -612,7 +699,8 @@ std::string McpServer::serializeProjectStateSafe(std::string* outProjectPath) {
         capture(&ctx);
     }
 
-    if (ctx.version == mLastSerializedVersion && !mCachedShadowState.empty()) {
+    const auto scanSnapshot = ctx.pluginScanStatus + juce::JSON::toString(juce::var(ctx.scannedPluginsVar), true).toStdString();
+    if (ctx.version == mLastSerializedVersion && scanSnapshot == mLastPluginScanSnapshot && !mCachedShadowState.empty()) {
         if (outProjectPath != nullptr) {
             *outProjectPath = ctx.project.projectFilePath;
         }
@@ -628,6 +716,7 @@ std::string McpServer::serializeProjectStateSafe(std::string* outProjectPath) {
     }
 
     mCachedShadowState = currentJson;
+    mLastPluginScanSnapshot = scanSnapshot;
     mLastSerializedVersion = ctx.version;
     return currentJson;
 }
@@ -793,6 +882,374 @@ void addVersionReviewTools(Registry& registry) {
             request.endBeat = static_cast<double>(args.getProperty("end_beat", 0.0));
             AuditionVersionCommand cmd(request);
             return runVersionStoreCommand(cmd, proj, stack, createdId);
+        }});
+}
+
+/** F67: patch controls and the arpeggiator -- the same commands the sidebar runs. */
+template <typename Registry>
+void addPatchControlTools(Registry& registry) {
+    registry.push_back({"list_patch_controls",
+        "A track's playable sound controls (from its patch) and its arpeggiator. For each control: label, purpose, kind "
+        "(knob/toggle/pad), position 0..1, and per target the value the control implies, the value actually on the track, "
+        "available (+reason), agrees (false = set by hand since the control moved) and automated. Read-only.",
+        false,
+        makeSchema({{"track_id", makeProp("string", "Track ID.")}}, {"track_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            const Track* track = findTrack(proj, args["track_id"].toString().toStdString());
+            if (track == nullptr) { stack.setLastErrorMsg("Track '" + args["track_id"].toString().toStdString() + "' does not exist."); return false; }
+            stack.setLastResultMessage(sound_control_tools::describeTrack(*track));
+            return true;
+        }});
+    registry.push_back({"set_patch_control",
+        "Move one of a track's sound controls (list_patch_controls) to a position from 0 to 1 -- a pad takes value (left-right) "
+        "and value_y (down-up); a toggle is off below 0.5. Every parameter the control moves is written at once, one Undo. "
+        "Same command as letting go of the knob in the Patch Controls panel.",
+        true,
+        makeSchema({{"track_id", makeProp("string", "Track ID.")}, {"control_id", makeProp("string", "Control id, e.g. tone.")},
+                    {"value", makeProp("number", "0..1 (pads: left-right).")}, {"value_y", makeProp("number", "Pads only: 0..1 down-up.")}},
+                   {"track_id", "control_id", "value"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            std::string error;
+            std::optional<float> x, y;
+            if (!sound_control_tools::readNumberArg(args, "value", x, error) || !sound_control_tools::readNumberArg(args, "value_y", y, error) || !x) {
+                stack.setLastErrorMsg(error.empty() ? "value must be a number from 0 to 1." : error);
+                return false;
+            }
+            return stack.executeCommand(std::make_unique<SetPatchControlCommand>(&eng, args["track_id"].toString().toStdString(),
+                args["control_id"].toString().toStdString(), *x, y), proj);
+        }});
+}
+
+template <typename Registry>
+void addPatchControlMapTools(Registry& registry) {
+    registry.push_back({"edit_patch_control_map",
+        "Change what a sound control moves. action: set_target (parameter_id like fx_12:peak_gain or synth:attack, min, max, "
+        "curve linear|exponential|smooth, axis x|y for pads), remove_target, add_control (label, kind knob|toggle|pad), "
+        "remove_control, relabel (label/purpose/x_label/y_label/smoothing_ms). Refuses a parameter another control already "
+        "moves, and a target the track does not have. Each accepted edit adds 1 to map_revision; one Undo.",
+        true,
+        makeSchema({{"track_id", makeProp("string", "Track ID.")}, {"control_id", makeProp("string", "Control id.")},
+                    {"action", makeProp("string", "set_target, remove_target, add_control, remove_control or relabel.")},
+                    {"parameter_id", makeProp("string", "fx_<id>:<parameter> or synth:<attack|decay|sustain|release>.")},
+                    {"min", makeProp("number", "Target value at position 0.")}, {"max", makeProp("number", "Target value at position 1.")},
+                    {"curve", makeProp("string", "linear, exponential (both ends > 0) or smooth.")},
+                    {"axis", makeProp("string", "Pads: x (left-right) or y (down-up).")},
+                    {"label", makeProp("string", "Shown name.")}, {"purpose", makeProp("string", "What you hear.")},
+                    {"kind", makeProp("string", "knob, toggle or pad (add_control).")},
+                    {"x_label", makeProp("string", "Pad left-right name.")}, {"y_label", makeProp("string", "Pad down-up name.")},
+                    {"smoothing_ms", makeProp("number", "Glide time constant, 0-2000 ms.")}},
+                   {"track_id", "control_id", "action"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            PatchControlMapEdit edit;
+            std::string error;
+            if (!sound_control_tools::readMapEdit(args, edit, error)) { stack.setLastErrorMsg(error); return false; }
+            return stack.executeCommand(std::make_unique<EditPatchControlMapCommand>(&eng, args["track_id"].toString().toStdString(),
+                args["control_id"].toString().toStdString(), edit), proj);
+        }});
+    registry.push_back({"record_patch_control_motion",
+        "Record a sound control moving over time: points [{beat, value 0..1}] onto the control's own lane. Playback and "
+        "export move every target the same way, except a target with its own hand-drawn lane (that lane wins) and synth "
+        "envelope targets (not automatable). Replaces earlier motion between the first and last beat. One Undo.",
+        true,
+        makeSchema({{"track_id", makeProp("string", "Track ID.")}, {"control_id", makeProp("string", "Control id.")},
+                    {"axis", makeProp("string", "Pads: x or y. Default x.")},
+                    {"points", makeProp("array", "[{\"beat\": 0, \"value\": 0.2}, ...], up to 4096.")}},
+                   {"track_id", "control_id", "points"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            std::vector<AutomationPoint> points;
+            std::string error;
+            if (!sound_control_tools::readMotionPoints(args, points, error)) { stack.setLastErrorMsg(error); return false; }
+            const int axis = args.getProperty("axis", "x").toString() == "y" ? 1 : 0;
+            return stack.executeCommand(std::make_unique<WritePatchControlMotionCommand>(&eng, args["track_id"].toString().toStdString(),
+                args["control_id"].toString().toStdString(), axis, points), proj);
+        }});
+}
+
+inline std::string serializeInsertChainJson(const ProjectState& proj, const AudioEngine& eng,
+                                            const std::string& trackId, const std::vector<InsertEffect>& chain) {
+    juce::Array<juce::var> arr;
+    for (size_t i = 0; i < chain.size(); ++i) {
+        const auto& fx = chain[i];
+        juce::DynamicObject::Ptr o = new juce::DynamicObject();
+        o->setProperty("slot_index", static_cast<int>(i));
+        o->setProperty("id", juce::String(fx.id));
+        o->setProperty("type", juce::String(fx.unknownTypeName.empty() ? effectTypeToString(fx.type) : fx.unknownTypeName));
+        o->setProperty("bypass", fx.isBypassed);
+        o->setProperty("preset_name", juce::String(fx.presetName));
+        o->setProperty("unknown_type_name", juce::String(fx.unknownTypeName));
+        o->setProperty("gain_reduction_db", eng.getInsertGainReductionDb(trackId, fx.id));
+        juce::DynamicObject::Ptr pObj = new juce::DynamicObject();
+        for (const auto& [k, v] : fx.parameters) pObj->setProperty(juce::Identifier(k), v);
+        o->setProperty("parameters", juce::var(pObj.get()));
+        arr.add(juce::var(o.get()));
+    }
+    juce::ignoreUnused(proj);
+    return juce::JSON::toString(juce::var(arr), true).toStdString();
+}
+
+inline std::string listEffectPresetsJson(const ProjectState& proj, const std::string& filterType) {
+    juce::Array<juce::var> arr;
+    for (const auto& p : getAvailableEffectPresets(proj.projectFilePath)) {
+        const std::string& tStr = p.effectType;
+        if (!filterType.empty() && !juce::String(tStr).equalsIgnoreCase(juce::String(filterType))) continue;
+        juce::DynamicObject::Ptr o = new juce::DynamicObject();
+        o->setProperty("name", juce::String(p.name));
+        o->setProperty("filename", juce::String(p.filename));
+        o->setProperty("effect_type", juce::String(tStr));
+        arr.add(juce::var(o.get()));
+    }
+    return juce::JSON::toString(juce::var(arr), true).toStdString();
+}
+
+inline std::string listChannelStripPresetsJson(const ProjectState& proj) {
+    juce::Array<juce::var> arr;
+    for (const auto& p : getAvailableChannelStripPresets(proj.projectFilePath)) {
+        juce::DynamicObject::Ptr o = new juce::DynamicObject();
+        o->setProperty("name", juce::String(p.name));
+        o->setProperty("filename", juce::String(p.filename));
+        arr.add(juce::var(o.get()));
+    }
+    return juce::JSON::toString(juce::var(arr), true).toStdString();
+}
+
+template <typename Registry>
+void addEffectPresetAndStripTools(Registry& registry) {
+    registry.push_back({"list_effect_presets",
+        "List single-effect presets from assets/effect_presets (optional effect_type filter). Read-only.",
+        false,
+        makeSchema({{"effect_type", makeProp("string", "Optional effect type filter, e.g. EQ or Compressor.")}}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            const std::string filter = args.getProperty("effect_type", "").toString().toStdString();
+            stack.setLastResultMessage(listEffectPresetsJson(proj, filter));
+            return true;
+        }});
+    registry.push_back({"apply_effect_preset",
+        "Apply a curated single-effect preset from assets/effect_presets to an insert slot on a track, bus, or master. Undoable.",
+        true,
+        makeSchema({{"track_id", makeProp("string", "Track ID, bus ID, or 'master'.")},
+                    {"effect_id", makeProp("string", "Insert effect ID.")},
+                    {"preset_name", makeProp("string", "Preset display name or filename stem.")}},
+                   {"track_id", "effect_id", "preset_name"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<ApplyEffectPresetCommand>(
+                eng, args["track_id"].toString().toStdString(),
+                args["effect_id"].toString().toStdString(),
+                args["preset_name"].toString().toStdString()), proj);
+        }});
+    registry.push_back({"list_channel_strip_presets",
+        "List channel-strip presets from assets/channel_strips. Read-only.",
+        false,
+        makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            stack.setLastResultMessage(listChannelStripPresetsJson(proj));
+            return true;
+        }});
+    registry.push_back({"apply_channel_strip_preset",
+        "Apply a channel-strip preset from assets/channel_strips to a track or bus. Undoable.",
+        true,
+        makeSchema({{"track_id", makeProp("string", "Track or bus ID.")},
+                    {"preset_name", makeProp("string", "Channel-strip preset name or filename.")}},
+                   {"track_id", "preset_name"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<ApplyChannelStripPresetCommand>(
+                eng, args["track_id"].toString().toStdString(),
+                args["preset_name"].toString().toStdString()), proj);
+        }});
+}
+
+template <typename Registry>
+void addEffectChainTools(Registry& registry) {
+    registry.push_back({"move_insert_effect",
+        "Move an insert effect to target_slot_index on a track, bus, or master chain. Processing order follows slot order. Undoable.",
+        true,
+        makeSchema({{"track_id", makeProp("string", "Track ID, bus ID, or 'master'.")},
+                    {"effect_id", makeProp("string", "Insert effect ID.")},
+                    {"target_slot_index", makeProp("integer", "0-based destination slot index.")}},
+                   {"track_id", "effect_id", "target_slot_index"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<MoveInsertEffectCommand>(
+                eng, args["track_id"].toString().toStdString(),
+                args["effect_id"].toString().toStdString(),
+                static_cast<int>(args["target_slot_index"])), proj);
+        }});
+    registry.push_back({"reset_insert_effect",
+        "Reset an insert effect's parameters to its documented defaults and clear its preset name. Undoable.",
+        true,
+        makeSchema({{"track_id", makeProp("string", "Track ID, bus ID, or 'master'.")},
+                    {"effect_id", makeProp("string", "Insert effect ID.")}},
+                   {"track_id", "effect_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<ResetInsertEffectCommand>(
+                eng, args["track_id"].toString().toStdString(),
+                args["effect_id"].toString().toStdString()), proj);
+        }});
+    registry.push_back({"get_insert_chain",
+        "Inspect the ordered insert chain on a track, bus, or 'master', including slot_index, id, type, bypass, preset_name, gain_reduction_db, and parameters. Read-only.",
+        false,
+        makeSchema({{"track_id", makeProp("string", "Track ID, bus ID, or 'master'.")}}, {"track_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            const std::string tid = args["track_id"].toString().toStdString();
+            const auto* chain = resolveInsertChain(proj, tid);
+            if (!chain) { stack.setLastErrorMsg(insertDestinationRefusal(proj, tid)); return false; }
+            stack.setLastResultMessage(serializeInsertChainJson(proj, eng, tid, *chain));
+            return true;
+        }});
+    addEffectPresetAndStripTools(registry);
+}
+
+/** F70: a rig stage by name ("delay") -> the insert the F69 commands move and switch. */
+inline std::string rigStageIdOrError(ProjectState& proj, const juce::var& args, UndoStack& stack) {
+    const std::string trackId = args["track_id"].toString().toStdString(), stage = args["stage"].toString().toStdString();
+    const Track* track = findTrack(proj, trackId);
+    const std::string id = track ? rigStageEffectId(*track, stage) : "";
+    if (id.empty()) stack.setLastErrorMsg(track ? "'" + track->name + "' has no rig stage '" + stage + "'. get_rig lists them." : "Track '" + trackId + "' does not exist.");
+    return id;
+}
+
+template <typename Registry>
+void addRigReadTools(Registry& registry) {
+    registry.push_back({"list_rigs",
+        "List guitar and bass rigs: Tocco's ten (guitar clean / edge of breakup / high gain, bass clean / warm / driven) "
+        "and the musician's own (key 'user:...'), plus 'none' = no rig, the clean DI sound. Read-only.",
+        false, makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            stack.setLastResultMessage(rigCatalogueToJson(rigCatalogue(proj)));
+            return true;
+        }});
+    registry.push_back({"get_rig",
+        "The rig on an audio track: its name, whether it was edited since it was chosen, rig on/off, each stage in "
+        "order (stage name, effect_id, on/off, amp and cabinet names, every setting), and the monitoring delay. Read-only.",
+        false, makeSchema({{"track_id", makeProp("string", "Audio track ID.")}}, {"track_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            const Track* track = findTrack(proj, args["track_id"].toString().toStdString());
+            if (track == nullptr) { stack.setLastErrorMsg("Track '" + args["track_id"].toString().toStdString() + "' does not exist."); return false; }
+            stack.setLastResultMessage(rigToJson(*track, rigCatalogue(proj), eng));
+            return true;
+        }});
+}
+
+/** F73 stage 2: the sound device's rate and block size, for the agent. The same
+    AudioDeviceManager the person's Options > Audio Settings changes; a SETTING, not a
+    song edit (no Undo, the song is not marked changed). See AudioDeviceSettings.h. */
+template <typename Registry>
+void addAudioDeviceTools(Registry& registry) {
+    registry.push_back({"get_audio_device",
+        "The sound device Tocco plays through: driver, device, sample rate, block size, the rates and block sizes it "
+        "offers, its reported input/output latency (driver figures, not a loopback measurement) and what its own dropout "
+        "count counts on this driver. Read-only.",
+        false, makeSchema({}),
+        [](const juce::var&, ProjectState&, AudioEngine& eng, UndoStack& stack, std::string&) {
+            const auto d = describeAudioDevice(eng.getDeviceManager());
+            stack.setLastResultMessage(juce::JSON::toString(audioDeviceDescriptionToVar(d), true).toStdString());
+            return true;
+        }});
+    registry.push_back({"set_audio_device",
+        "Choose the sound device's sample rate and/or block size (only values get_audio_device lists; anything else is "
+        "refused by name, never rounded). A computer setting, not a song edit: no Undo, the song is unchanged, it applies "
+        "at once and is kept for the next launch.",
+        false, makeSchema({{"sample_rate", makeProp("number", "e.g. 44100 or 48000; omit to keep.")},
+                           {"block_size", makeProp("integer", "Samples per block, e.g. 128, 256, 512; omit to keep.")}}, {}),
+        [](const juce::var& args, ProjectState&, AudioEngine& eng, UndoStack& stack, std::string&) {
+            const double rate = static_cast<double>(args.getProperty("sample_rate", 0.0));
+            const int block = static_cast<int>(args.getProperty("block_size", 0));
+            if (rate < 0.0 || block < 0) { stack.setLastErrorMsg("sample_rate and block_size must be positive."); return false; }
+            if (auto why = applyAudioDeviceSettings(eng.getDeviceManager(), rate, block); !why.empty()) {
+                stack.setLastErrorMsg(why);
+                return false;
+            }
+            const auto d = describeAudioDevice(eng.getDeviceManager());
+            stack.setLastResultMessage(juce::JSON::toString(audioDeviceDescriptionToVar(d), true).toStdString());
+            return true;
+        }});
+}
+
+template <typename Registry>
+void addRigEditTools(Registry& registry) {
+    registry.push_back({"apply_rig",
+        "Put a guitar/bass rig on an audio track (rig = list_rigs key or name; 'none' = clean DI). Replaces only the "
+        "previous rig's stages -- effects the musician added stay. One Undo.",
+        true, makeSchema({{"track_id", makeProp("string", "Audio track ID.")}, {"rig", makeProp("string", "Rig key or name, or 'none'.")}}, {"track_id", "rig"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<ApplyRigCommand>(eng, args["track_id"].toString().toStdString(), args["rig"].toString().toStdString()), proj);
+        }});
+    registry.push_back({"set_rig_on",
+        "Switch a track's whole rig on or off to compare with the clean DI sound. Each stage keeps its own on/off. One Undo.",
+        true, makeSchema({{"track_id", makeProp("string", "Audio track ID.")}, {"on", makeProp("boolean", "true = rig heard, false = clean DI.")}}, {"track_id", "on"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<SetRigBypassCommand>(eng, args["track_id"].toString().toStdString(), !static_cast<bool>(args["on"])), proj);
+        }});
+    registry.push_back({"set_rig_stage",
+        "Turn one rig stage (gate, drive, comp, amp, mod, delay, reverb) on or off. Same command as the effect's Bypass. One Undo.",
+        true, makeSchema({{"track_id", makeProp("string", "Audio track ID.")}, {"stage", makeProp("string", "Stage name.")}, {"enabled", makeProp("boolean", "On or off.")}}, {"track_id", "stage", "enabled"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            const auto id = rigStageIdOrError(proj, args, stack);
+            if (id.empty()) return false;
+            const float bypassed = static_cast<bool>(args["enabled"]) ? 0.0f : 1.0f;
+            return stack.executeCommand(std::make_unique<SetInsertEffectParameterCommand>(eng, args["track_id"].toString().toStdString(), id, "bypassed", bypassed), proj);
+        }});
+    registry.push_back({"move_rig_stage",
+        "Move a rig stage to another place in the track's chain (0 = first). Order changes the sound: drive before delay "
+        "distorts the notes, delay before drive distorts the echoes too. Same command as move_insert_effect. One Undo.",
+        true, makeSchema({{"track_id", makeProp("string", "Audio track ID.")}, {"stage", makeProp("string", "Stage name.")}, {"to_slot_index", makeProp("integer", "0-based place in the chain.")}}, {"track_id", "stage", "to_slot_index"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            const auto id = rigStageIdOrError(proj, args, stack);
+            if (id.empty()) return false;
+            return stack.executeCommand(std::make_unique<MoveInsertEffectCommand>(eng, args["track_id"].toString().toStdString(), id, static_cast<int>(args["to_slot_index"])), proj);
+        }});
+}
+
+template <typename Registry>
+void addRigSaveTool(Registry& registry) {
+    registry.push_back({"add_guitar_bass_track",
+        "Add an audio track for a plugged-in guitar or bass: input monitoring on, already wearing a rig (default "
+        "'guitar_clean_sparkle'; any list_rigs key, or 'none'). One Undo. Returns the new track id.",
+        true, makeSchema({{"name", makeProp("string", "Track name (default 'Guitar').")}, {"rig", makeProp("string", "Rig key or name.")}}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string& created) {
+            const std::string rigKey = args.getProperty("rig", "guitar_clean_sparkle").toString().toStdString();
+            return stack.executeCommand(std::make_unique<AddGuitarBassTrackCommand>(eng, args.getProperty("name", "").toString().toStdString(), rigKey), proj, &created);
+        }});
+    registry.push_back({"save_rig",
+        "Save the track's rig, as it is now, as the musician's own rig (key 'user:<name>'), usable on every song. Writes a "
+        "file (not undoable); then the track's rig is called by that name (one Undo). overwrite=true replaces your rig of that name.",
+        true, makeSchema({{"track_id", makeProp("string", "Audio track ID.")}, {"name", makeProp("string", "Rig name.")}, {"overwrite", makeProp("boolean", "Replace your existing rig of this name.")}}, {"track_id", "name"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            const Track* track = findTrack(proj, args["track_id"].toString().toStdString());
+            if (track == nullptr) { stack.setLastErrorMsg("Track '" + args["track_id"].toString().toStdString() + "' does not exist."); return false; }
+            const auto saved = saveTrackRig(*track, proj, args["name"].toString().toStdString(), static_cast<bool>(args.getProperty("overwrite", false)));
+            if (!saved.ok) { stack.setLastErrorMsg(saved.error); return false; }
+            if (!stack.executeCommand(std::make_unique<RenameRigCommand>(eng, track->id, args["name"].toString().toStdString()), proj)) return false;
+            stack.setLastResultMessage(saved.message + " Key: " + saved.key);
+            return true;
+        }});
+}
+
+template <typename Registry>
+void addArpeggiatorTools(Registry& registry) {
+    registry.push_back({"set_arpeggiator",
+        "Turn a MIDI track's arpeggiator on/off or change it. The written notes never change: each region's held chords "
+        "play as a pattern on the song's grid. mode up|down|up_down|order (order = the order keys went down), rate "
+        "1/4|1/8|1/16|1/32|1/8T|1/16T, octaves 1-4, gate 0.05-1 (share of a step each note sounds), latch (keep the last "
+        "chord going). Armed, the track also arpeggiates keys played live. One Undo.",
+        true,
+        makeSchema({{"track_id", makeProp("string", "MIDI track ID.")}, {"enabled", makeProp("boolean", "On or off.")},
+                    {"mode", makeProp("string", "up, down, up_down or order.")}, {"rate", makeProp("string", "1/4, 1/8, 1/16, 1/32, 1/8T or 1/16T.")},
+                    {"octaves", makeProp("number", "1 to 4.")}, {"gate", makeProp("number", "0.05 to 1.0.")},
+                    {"latch", makeProp("boolean", "Keep playing the last chord after the keys are let go.")}},
+                   {"track_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            ArpeggiatorChange change;
+            std::string error;
+            if (!sound_control_tools::readArpChange(args, change, error)) { stack.setLastErrorMsg(error); return false; }
+            return stack.executeCommand(std::make_unique<SetArpeggiatorCommand>(&eng, args["track_id"].toString().toStdString(), change), proj);
+        }});
+    registry.push_back({"capture_arpeggio",
+        "Capture as MIDI: the arpeggio a region plays becomes a new take of ordinary notes you can edit, and is what plays. "
+        "The written chords stay as the take before it (select_take brings them back, and they arpeggiate again). One Undo. "
+        "Returns the new take id.",
+        true,
+        makeSchema({{"region_id", makeProp("string", "MIDI region on a track whose arpeggiator is on.")}}, {"region_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string& created) {
+            return stack.executeCommand(std::make_unique<CaptureArpeggioCommand>(&eng, args["region_id"].toString().toStdString()), proj, &created);
         }});
 }
 
@@ -1049,6 +1506,79 @@ std::string sectionEditPreviewJson(const ProjectState& proj, const std::string& 
     return juce::JSON::toString(juce::var(o.get()), true).toStdString();
 }
 } // namespace
+
+/**
+ * F68 s3 (review 1, finding 3): compare_freeze renders two stretches of a track, which
+ * took 0.15-0.21 s on the simplest track -- too long for the message thread -- so it is
+ * a bounded job. Refusals that need no render (no such track, not frozen, bad range)
+ * are answered at once. The reply is {"job_id", "status"}; the job's result_ref is the
+ * comparison as JSON; a requested audition starts when the job finishes.
+ */
+namespace {
+
+/** The sentence refusing a comparison that needs no render to refuse, or "" when it may run. */
+std::string freezeComparisonRefusal(ProjectState& proj, const Track* track, const std::string& trackId,
+                                    double start, double beats) {
+    if (track == nullptr) return missingTargetSentence(proj, trackId);
+    if (!track->isFrozen) return "Only a frozen track can be compared with itself live.";
+    if (!std::isfinite(start) || start < 0.0 || !(beats > 0.0) || beats > 64.0)
+        return "Compare a stretch of 1 to 64 beats from beat 0 or later.";
+    return {};
+}
+
+/** The finished comparison as the JSON `get_job` hands back. */
+std::string freezeComparisonJson(const FreezeComparison& result, const std::string& name) {
+    juce::DynamicObject::Ptr o(new juce::DynamicObject());
+    o->setProperty("ok", true);
+    o->setProperty("summary", juce::String(freezeComparisonSentence(result, name)));
+    o->setProperty("largest_difference_db", result.largestDifferenceDb);
+    o->setProperty("peak_db", result.peakDb);
+    return juce::JSON::toString(juce::var(o.get()), true).toStdString();
+}
+
+/** The immediate reply: which job to ask about. */
+std::string queuedJobReply(const std::string& jobId) {
+    juce::DynamicObject::Ptr reply(new juce::DynamicObject());
+    reply->setProperty("job_id", juce::String(jobId));
+    reply->setProperty("status", "queued");
+    return juce::JSON::toString(juce::var(reply.get()), true).toStdString();
+}
+
+} // namespace
+
+bool McpServer::queueFreezeComparison(const juce::var& args, ProjectState& proj, AudioEngine& eng, std::string& outResult) {
+    const auto trackId = args.getProperty("track_id", "").toString().toStdString();
+    const auto play = args.getProperty("play", "none").toString().toStdString();
+    const double start = static_cast<double>(args.getProperty("start_beat", 0.0));
+    const double beats = static_cast<double>(args.getProperty("beats", 32.0));
+    const auto* track = findTrack(proj, trackId);
+    outResult = freezeComparisonRefusal(proj, track, trackId, start, beats);
+    if (!outResult.empty()) return false;
+    const ProjectState song = proj;   // the job renders a copy; the song may change meanwhile
+    const std::string name = track->name;
+    auto result = std::make_shared<FreezeComparison>();
+    std::weak_ptr<std::atomic<bool>> alive = mAliveToken;
+    AudioEngine* engine = &eng;
+    const auto jobId = JobQueue::getSharedJobQueue().enqueue("freeze_compare", "Compare live and frozen", 5,
+        [song, trackId, start, beats, name, result](std::function<bool()>, std::function<void(float)>,
+                                                    std::string& error, std::string& resultRef) {
+            *result = compareFreeze(song, trackId, start, beats);
+            if (!result->ok) { error = result->error; return false; }
+            resultRef = freezeComparisonJson(*result, name);
+            return true;
+        },
+        [alive, engine, result, play](const Job& job) {
+            auto token = alive.lock();   // the server may have closed while the job ran
+            if (!token || !token->load() || job.status != JobStatus::Done || !result->ok) return;
+            if (play != "live" && play != "frozen") return;
+            std::string why;
+            engine->previews().claim(PreviewKind::Comparison, "Freeze compare: " + play,
+                std::make_shared<SharedBufferSource>(play == "live" ? result->live : result->frozen), {}, &why);
+        });
+    if (jobId.empty()) { outResult = "The comparison could not be queued."; return false; }
+    outResult = queuedJobReply(jobId);
+    return true;
+}
 
 void McpServer::initializeRegistry() {
     // Helper schema creation functions have been moved to the anonymous namespace.
@@ -1868,27 +2398,67 @@ void McpServer::initializeRegistry() {
         }
     });
     registerTimingQuantizeTools();
+    mRegistry.push_back({"create_loop", "Create an owned user loop from one region. Audio bakes the current sound; MIDI preserves notes for the selected voice. Async, 60 seconds/256 beats, new folder only; song Undo unchanged.", false,
+        makeSchema({{"region_id", makeProp("string", "Selected region ID.")}, {"destination", makePathProp("New absolute loop folder.", PathPolicy::kOpaque)},
+                    {"author", makeProp("string", "Author name.")}, {"midi", makeProp("boolean", "Keep MIDI rather than render audio; default false.")}}, {"region_id", "destination", "author"}),
+        [](const juce::var& args, ProjectState& song, AudioEngine&, UndoStack& stack, std::string& created) {
+            if (!juce::File::isAbsolutePath(args["destination"].toString())) {
+                stack.setLastErrorMsg("Choose an absolute destination folder for the loop."); return false;
+            }
+            CreateLoopCommand command(args["region_id"].toString().toStdString(), juce::File(args["destination"].toString()),
+                                      args["author"].toString(), bool(args.getProperty("midi", false)));
+            return runVersionStoreCommand(command, song, stack, created);
+        }});
+    mRegistry.push_back({"library_folder", "Register or unregister a user loop folder in the shared browser library. Async; unregister never deletes source files or project media. Song Undo is unchanged.", false,
+        makeSchema({{"action", makeProp("string", "register or unregister.")},
+                    {"path", makePathProp("Absolute user-folder path.", PathPolicy::kOpaque)}}, {"action", "path"}),
+        [](const juce::var& args, ProjectState& song, AudioEngine&, UndoStack& stack, std::string& created) {
+            LibraryFolderCommand command(args["action"].toString().toStdString(), args["path"].toString().toStdString());
+            return runVersionStoreCommand(command, song, stack, created);
+        }});
     addVersionTools(mRegistry, mAliveToken);
+    addPatchControlTools(mRegistry);   // F67: list/set
+    addPatchControlMapTools(mRegistry);   // F67: map edits, recorded motion
+    addArpeggiatorTools(mRegistry);   // F67
+    addEffectChainTools(mRegistry);   // F69
+    addRigReadTools(mRegistry);       // F70
+    addRigEditTools(mRegistry);
+    addRigSaveTool(mRegistry);
+    addAudioDeviceTools(mRegistry);   // F73
     mRegistry.push_back({"list_library_packs", "Published optional loop packs with stable IDs and availability. Read-only, paged.", false,
         makeSchema({{"offset", makeProp("number", "Offset, default 0.")}, {"limit", makeProp("number", "Page size 1-100.")}}, {}),
         [](const juce::var& args, ProjectState&, AudioEngine&, UndoStack& stack, std::string&) {
             stack.setLastResultMessage(juce::JSON::toString(listLibraryPacks(int(args.getProperty("offset", 0)), int(args.getProperty("limit", 24))), true).toStdString()); return true;
         }});
     mRegistry.push_back({"library_pack", "Inspect/install a loop-pack folder, or remove an installed ID. Async shared validator; result_ref reports hashes/decoded contents. Install publishes all-or-nothing. Remove keeps a reinstallable owned copy and never touches source/project media. Song Undo is unchanged.", false,
-        makeSchema({{"action", makeProp("string", "inspect, install, or remove.")},
-                    {"target", makeProp("string", "Absolute pack-folder path for inspect/install; installed ID for remove.")}}, {"action", "target"}),
+        makeSchema({{"action", makeProp("string", "inspect, install, update, or remove. Updates require an explicit manifest version and atomically select a validated revision.")},
+                    {"target", makePathProp("Absolute pack-folder path for inspect/install; installed ID for remove.", PathPolicy::kOpaque)}}, {"action", "target"}),
         [](const juce::var& args, ProjectState& song, AudioEngine& engine, UndoStack& stack, std::string& created) {
             const auto action = args["action"].toString().toStdString();
             if (action == "remove") engine.previews().stopAll();
             LibraryPackCommand command(action, args["target"].toString().toStdString());
             return runVersionStoreCommand(command, song, stack, created);
         }});
-    mRegistry.push_back({"list_instrument_presets", "Installed instrument presets, stable IDs, sample availability and preview-level policy. Read-only.", false,
-        makeSchema({{"offset", makeProp("number", "Zero-based offset.")}, {"limit", makeProp("number", "Page size 1-100.")}}, {}),
+    mRegistry.push_back({"list_instrument_presets", "Installed instrument presets, stable IDs, family, tags, measured insertion trim, sample availability and preview-level policy. Search with query (every word must match name, group, family or a tag) and/or family. Read-only.", false,
+        makeSchema({{"offset", makeProp("number", "Zero-based offset.")}, {"limit", makeProp("number", "Page size 1-100.")},
+                    {"query", makeProp("string", "Words to find, e.g. \"soft piano\" or \"pizz\". Same search as the Find Instrument window.")},
+                    {"family", makeProp("string", "piano, electric_piano, organ, plucked_strings, electric_guitar, bass, bowed_strings, brass, winds, tuned_percussion, synth_lead, synth_pad, or other.")}}, {}),
         [](const juce::var& args, ProjectState&, AudioEngine&, UndoStack& stack, std::string&) {
-            const auto result = instrumentAuditionCatalog(int(args.getProperty("offset", 0)), int(args.getProperty("limit", 24)));
+            const auto result = instrumentAuditionCatalog(int(args.getProperty("offset", 0)), int(args.getProperty("limit", 24)),
+                                                          args.getProperty("query", "").toString(), args.getProperty("family", "").toString());
             if (result.hasProperty("error")) { stack.setLastErrorMsg(result["error"].toString().toStdString()); return false; }
             stack.setLastResultMessage(juce::JSON::toString(result, true).toStdString()); return true;
+        }});
+    // F64 stage 2: the same save the instrument menu's "Save this sound as my patch" runs.
+    mRegistry.push_back({"save_track_patch", "Save a MIDI track's sound -- its instrument, envelope, built-in effects in order and level trim -- as the musician's own patch in My Patches. Does not change the song. Returns the preset key (user:<name>) for set_track_instrument. Refuses, naming why: a shipped instrument's name, an existing patch unless overwrite, an external plugin effect, or missing sound files.", false,
+        makeSchema({{"track_id", makeProp("string", "Track ID.")}, {"name", makeProp("string", "Patch name, up to 60 letters.")},
+                    {"overwrite", makeProp("boolean", "Replace a saved patch with the same name. Default false.")}}, {"track_id", "name"}),
+        [](const juce::var& args, ProjectState& song, AudioEngine&, UndoStack& stack, std::string&) {
+            const auto* track = findTrack(song, args["track_id"].toString().toStdString());
+            if (track == nullptr) { stack.setLastErrorMsg("Track '" + args["track_id"].toString().toStdString() + "' does not exist."); return false; }
+            const auto saved = saveTrackAsPatch(*track, song, args["name"].toString().toStdString(), bool(args.getProperty("overwrite", false)));
+            if (!saved.ok) { stack.setLastErrorMsg(saved.error); return false; }
+            stack.setLastResultMessage(saved.message + " Preset key: " + saved.presetKey + "."); return true;
         }});
     mRegistry.push_back({"audition_loop", "Prepare a loop at a timeline beat using insertion's tempo/key resolver. Job result includes full-phrase levels. play=false measures only; Stop cancels late playback; bypass/reset changes preview only.", false,
         makeSchema({{"asset_id", makeProp("string", "Stable ID from list_loops.")},
@@ -2805,7 +3375,7 @@ void McpServer::initializeRegistry() {
         makeSchema({
             {"track_id", makeProp("string", "Track ID.")},
             {"effect_id", makeProp("string", "Effect ID.")},
-            {"effect_type", makeEnumProp("string", "Effect type.", {"EQ", "Compressor", "Reverb", "vst_plugin"})},
+            {"effect_type", makeEnumProp("string", "Effect type.", {"EQ", "Compressor", "Reverb", "Delay", "Chorus", "Limiter", "AmpSim", "Pedalboard", "Gate", "DeEsser", "Saturation", "StereoWidth", "PitchShift", "ModulationDelay", "vst_plugin"})},
             {"parameters", makeProp("object", "Optional initial parameters.")},
             {"plugin_path", makePathProp("Optional VST3 plugin path.", PathPolicy::kOpaque)},
             {"plugin_name", makeProp("string", "Optional VST3 plugin name.")},
@@ -2832,7 +3402,7 @@ void McpServer::initializeRegistry() {
         "The master chain runs built-in effects only; VST plugins go on a track.",
         true,
         makeSchema({
-            {"effect_type", makeEnumProp("string", "Effect type.", {"EQ", "Compressor", "Reverb", "Delay", "Chorus", "Limiter"})},
+            {"effect_type", makeEnumProp("string", "Effect type.", {"EQ", "Compressor", "Reverb", "Delay", "Chorus", "Limiter", "AmpSim", "Pedalboard", "Gate", "DeEsser", "Saturation", "StereoWidth", "PitchShift", "ModulationDelay"})},
             {"type", makeProp("string", "Alias for effect_type.")},
             {"plugin_name", makeProp("string", "Alias for effect_type, e.g. \"Limiter\".")},
             {"effect_id", makeProp("string", "Optional effect ID.")},
@@ -3120,7 +3690,7 @@ void McpServer::initializeRegistry() {
                 stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + path + "'.");
                 return false;
             }
-            bool success = stack.executeDirect(std::make_unique<SaveProjectCommand>(resolvedFile.getFullPathName().toStdString(), &stack), proj);
+            bool success = stack.executeDirect(std::make_unique<SaveProjectCommand>(resolvedFile.getFullPathName().toStdString(), &stack, nullptr, &eng), proj);
             if (success) {
                 eng.syncProjectGlobalState(proj);
             }
@@ -3210,29 +3780,46 @@ void McpServer::initializeRegistry() {
         true,
         makeSchema({
             {"destination_folder", makePathProp("Destination folder path for stem files.", PathPolicy::kDestination)},
-            {"format", makeProp("string", "Audio format ('wav', 'mp3', 'aac', 'm4a'). Defaults to 'wav'.")},
-            {"sample_rate", makeProp("number", "Sample rate (22050, 44100, 48000, 96000). Defaults to 44100.")},
-            {"bit_depth", makeProp("number", "Bit depth (16, 24, 32). Defaults to 16.")},
-            {"bitrate_kbps", makeProp("number", "Bitrate in kbps for compressed formats (128, 192, 256, 320). Defaults to 256.")},
+            {"format", makeProp("string", "Audio format: wav, aiff, mp3 or m4a (AAC). Defaults to 'wav'. list_export_formats gives every allowed rate/depth/bitrate.")},
+            {"sample_rate", makeProp("number", "Sample rate in Hz. Defaults to 44100.")},
+            {"bit_depth", makeProp("number", "Bit depth for wav/aiff. Defaults to 16.")},
+            {"bitrate_kbps", makeProp("number", "Bitrate in kbps for mp3/m4a. Defaults to 192.")},
             {"include_master_chain", makeProp("boolean", "Include master bus processing in stems. Defaults to false.")},
-            {"start_beat", makeProp("number", "Start beat of export range.")},
-            {"end_beat", makeProp("number", "End beat of export range.")}
+            {"start_beat", makeProp("number", "Start beat of export range (default 0).")},
+            {"end_beat", makeProp("number", "End beat of export range (default: the end of the song).")}
         }, {"destination_folder"}),
-        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
             auto* obj = args.getDynamicObject();
             if (!obj) return false;
             std::string destDir = obj->getProperty("destination_folder").toString().toStdString();
             std::string format = obj->hasProperty("format") ? obj->getProperty("format").toString().toStdString() : "wav";
             int sampleRate = obj->hasProperty("sample_rate") ? static_cast<int>(obj->getProperty("sample_rate")) : 44100;
             int bitDepth = obj->hasProperty("bit_depth") ? static_cast<int>(obj->getProperty("bit_depth")) : 16;
-            int bitrate = obj->hasProperty("bitrate_kbps") ? static_cast<int>(obj->getProperty("bitrate_kbps")) : 256;
+            int bitrate = obj->hasProperty("bitrate_kbps") ? static_cast<int>(obj->getProperty("bitrate_kbps")) : 192;
             bool masterChain = obj->hasProperty("include_master_chain") ? static_cast<bool>(obj->getProperty("include_master_chain")) : false;
             double startBeat = obj->hasProperty("start_beat") ? static_cast<double>(obj->getProperty("start_beat")) : 0.0;
-            double endBeat = obj->hasProperty("end_beat") ? static_cast<double>(obj->getProperty("end_beat")) : 4.0;
-            return stack.executeCommand(std::make_unique<ExportStemsCommand>(destDir, startBeat, endBeat, sampleRate, bitDepth, format, bitrate, masterChain), proj);
+            // F72: the default range is the whole song (it was 4 beats, so an agent asking for
+            // "the stems" got the first bar).
+            double endBeat = obj->hasProperty("end_beat") ? static_cast<double>(obj->getProperty("end_beat")) : getLastRegionEnd(proj);
+            auto cmd = std::make_shared<ExportStemsCommand>(destDir, startBeat, endBeat, sampleRate, bitDepth, format, bitrate, masterChain);
+            outCreatedId = enqueueExternalOutputJob("export_stems", "Export Stems", proj,
+                [cmd](ProjectState& song, auto cancelled, auto progress, std::string& error, std::string& resultRef) {
+                    const bool ok = cmd->execute(song, cancelled, progress);
+                    if (!ok) error = cmd->getErrorMessage();
+                    else resultRef = juce::JSON::toString(stringList(cmd->getExportedFiles()), true).toStdString();
+                    return ok;
+                });
+            if (outCreatedId.empty()) stack.setLastErrorMsg("The stem export could not be queued.");
+            return !outCreatedId.empty();
         }
     });
 
+    mRegistry.push_back({"search_help", "Search the same offline help shown by F1. Read-only; all query words must match.", false,
+        makeSchema({{"query", makeProp("string", "Search words, up to 256 characters; empty lists all help.")}}, {}),
+        [](const juce::var& args, ProjectState&, AudioEngine&, UndoStack& stack, std::string&) {
+            stack.setLastResultMessage(helpText(args.getProperty("query", "").toString()).toStdString());
+            return true;
+        }});
     mRegistry.push_back({"list_project_templates", "Installed project templates and their musical contents. Read-only, paged.", false,
         makeSchema({{"offset", makeProp("integer", "Offset, default 0.")}, {"limit", makeProp("integer", "Page size 1-100.")}}, {}),
         [](const juce::var& args, ProjectState&, AudioEngine&, UndoStack& stack, std::string&) {
@@ -3271,7 +3858,8 @@ void McpServer::initializeRegistry() {
         "Load project state from file.",
         true,
         makeSchema({
-            {"path", makePathProp("Project file path.", PathPolicy::kAnywhere)}
+            {"path", makePathProp("Project file path.", PathPolicy::kAnywhere)},
+            {"disable_plugins", makeProp("boolean", "Recover with plugin slots inactive, retaining their state for this session.")}
         }, {"path"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
             auto* obj = args.getDynamicObject();
@@ -3283,9 +3871,14 @@ void McpServer::initializeRegistry() {
                 return false;
             }
             const std::string leaving = proj.projectId;
-            bool success = stack.executeCommand(std::make_unique<LoadProjectCommand>(resolvedFile.getFullPathName().toStdString(), &eng), proj);
+            bool success = stack.executeCommand(std::make_unique<LoadProjectCommand>(resolvedFile.getFullPathName().toStdString(), &eng,
+                false, static_cast<bool>(obj->getProperty("disable_plugins"))), proj);
             if (success) {
                 retireSongBeingLeft(leaving, eng, "Pending result cancelled because the agent opened another song");
+                // The same Generated audio cleanup the person's File > Open runs; its sentence rides in the result.
+                const std::string tidied = tidyGeneratedAudioOfOpenedSong(proj, stack, JobQueue::getSharedJobQueue());
+                if (!tidied.empty())
+                    stack.setLastResultMessage(stack.getLastResultMessage().empty() ? tidied : stack.getLastResultMessage() + " " + tidied);
                 eng.syncProjectGlobalState(proj);
                 syncEngineTracks(proj, eng);
                 syncEngineMidiNotes(proj, eng);
@@ -3316,11 +3909,13 @@ void McpServer::initializeRegistry() {
         "comes at once with created_id = job id; the file exists when get_job says 'done' (Cancel is in the Jobs drawer).",
         true,
         makeSchema({
-            {"file_path", makePathProp("Output WAV file path.", PathPolicy::kInProject)},
+            {"file_path", makePathProp("Output audio file path; its ending must match the format.", PathPolicy::kInProject)},
             {"start_beat", makeProp("number", "Timeline start beat.")},
             {"end_beat", makeProp("number", "Timeline end beat.")},
             {"sample_rate", makeProp("integer", "Optional sample rate (default 44100).")},
-            {"bit_depth", makeProp("integer", "Optional bit depth (default 16).")}
+            {"bit_depth", makeProp("integer", "Optional bit depth for wav/aiff (default 16).")},
+            {"format", makeProp("string", "Optional: wav (default), aiff, mp3 or m4a. See list_export_formats.")},
+            {"bitrate_kbps", makeProp("integer", "Optional bitrate for mp3/m4a (default 192).")}
         }, {"file_path", "start_beat", "end_beat"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
             auto* obj = args.getDynamicObject();
@@ -3342,7 +3937,9 @@ void McpServer::initializeRegistry() {
             // song froze the window past the agent's 5 s limit). The song is COPIED into
             // the job, so edits made meanwhile do not change what is written; like the
             // GUI export it pushes no undo entry and marks nothing unsaved (defect D1).
-            auto cmd = std::make_shared<RenderToFileCommand>(resolvedFile.getFullPathName().toStdString(), startBeat, endBeat, sampleRate, bitDepth);
+            const std::string format = obj->hasProperty("format") ? obj->getProperty("format").toString().toStdString() : "wav";
+            const int bitrate = obj->hasProperty("bitrate_kbps") ? static_cast<int>(obj->getProperty("bitrate_kbps")) : 192;
+            auto cmd = std::make_shared<RenderToFileCommand>(resolvedFile.getFullPathName().toStdString(), startBeat, endBeat, sampleRate, bitDepth, format, bitrate);
             outCreatedId = JobQueue::getSharedJobQueue().enqueue("export_audio", "Export Audio", 5,
                 [cmd, song = proj](std::function<bool()> cancelled, std::function<void(float)> progress,
                                    std::string& error, std::string&) mutable {
@@ -3378,6 +3975,27 @@ void McpServer::initializeRegistry() {
         }
     });
 
+    // Read-only descriptors make plugin automation targets discoverable without guessing indices.
+    mRegistry.push_back({"list_plugin_parameters", "List hosted parameter names, values and automation IDs.", false,
+        makeSchema({{"track_id", makeProp("string", "Track ID or master.")},
+                    {"plugin_id", makeProp("string", "Insert ID.")}}, {"track_id", "plugin_id"}),
+        [](const juce::var& args, ProjectState&, AudioEngine& eng, UndoStack&, std::string& result) {
+            const auto id = args.getProperty("plugin_id", "").toString();
+            auto* instance = eng.getPluginInstance(args.getProperty("track_id", "").toString().toStdString(), id.toStdString());
+            if (!instance) { result = "Plugin is not loaded."; return false; }
+            juce::Array<juce::var> rows; int index = 0;
+            const auto keys = pluginParameterKeys(*instance);
+            for (auto* parameter : instance->getParameters()) {
+                juce::var row(new juce::DynamicObject());
+                auto* data = row.getDynamicObject();
+                data->setProperty("name", parameter->getName(64)); data->setProperty("value", parameter->getValue());
+                data->setProperty("parameter_id", juce::String(keys[static_cast<size_t>(index)]));
+                data->setProperty("automation_id", "plugin_" + id + "_" + juce::String(index++));
+                data->setProperty("automatable", parameter->isAutomatable()); rows.add(row);
+            }
+            result = juce::JSON::toString(juce::var(rows)).toStdString(); return true;
+        }});
+
     // 37. set_plugin_parameter
     mRegistry.push_back({
         "set_plugin_parameter",
@@ -3386,7 +4004,7 @@ void McpServer::initializeRegistry() {
         makeSchema({
             {"track_id", makeProp("string", "Target track ID.")},
             {"plugin_id", makeProp("string", "Target plugin ID.")},
-            {"parameter_name", makeProp("string", "Name of the parameter.")},
+            {"parameter_name", makeProp("string", "Parameter ID from list_plugin_parameters, or a unique parameter name.")},
             {"value", makeProp("number", "Normalized float value between 0.0 and 1.0.")}
         }, {"track_id", "plugin_id", "parameter_name", "value"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
@@ -3410,6 +4028,28 @@ void McpServer::initializeRegistry() {
             return stack.executeDirect(std::make_unique<ScanPluginsCommand>(eng), proj);
         }
     });
+
+    mRegistry.push_back({"cancel_plugin_scan", "Cancel the running isolated plugin scan without changing the song.",
+        false, makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return stack.executeDirect(std::make_unique<CancelPluginScanCommand>(eng), proj);
+        }});
+
+    mRegistry.push_back({"set_plugin_dependencies", "Declare up to 128 external plugin sample/resource files for comparison identity. Unknown dependencies remain non-reproducible.",
+        true, makeSchema({{"track_id", makeProp("string", "Track or master.")},
+            {"plugin_id", makeProp("string", "Stable insert ID.")},
+            {"files", makeDependencyFilesProp()}}, {"track_id", "plugin_id", "files"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            std::vector<std::string> paths; const auto files = args.getProperty("files", {});
+            if (!files.isArray()) return false;
+            for (const auto& path : *files.getArray()) {
+                if (!path.isString() || hasTraversalShape(path.toString().toStdString())) return false;
+                paths.push_back(path.toString().toStdString());
+            }
+            return stack.executeCommand(std::make_unique<SetPluginDependenciesCommand>(
+                args.getProperty("track_id", "").toString().toStdString(),
+                args.getProperty("plugin_id", "").toString().toStdString(), std::move(paths)), proj);
+        }});
 
     // 38b. clear_plugin_quarantine
     mRegistry.push_back({
@@ -3482,6 +4122,10 @@ void McpServer::initializeRegistry() {
                     << d.name.toStdString() << " (" << d.pluginFormatName.toStdString()
                     << ") -- " << id << "\n";
             }
+            const auto quarantined = eng.getQuarantinedPluginsList();
+            out << "QUARANTINED PATHS (" << quarantined.size() << ") -- retry with rescan_plugin:\n";
+            for (const auto& path : quarantined) out << "  " << path << "\n";
+            if (!eng.getEngineStatusMessage().empty()) out << "STATUS: " << eng.getEngineStatusMessage() << "\n";
             auto folders = eng.getPluginSearchFolders();
             out << "USER-ADDED SEARCH FOLDERS (" << folders.size() << "):\n";
             for (const auto& f : folders) out << "  " << f << "\n";
@@ -3573,7 +4217,7 @@ void McpServer::initializeRegistry() {
         "Add a new automation point to a track parameter lane.",
         true,
         makeSchema({
-            {"track_id", makeProp("string", "Target track ID.")},
+            {"track_id", makeProp("string", "Target track ID, or 'master' for the master's own lanes.")},
             {"parameter_id", makeProp("string", "Target parameter ID (e.g. 'volume', 'pan', or custom effect param).")},
             {"beat", makeProp("number", "Timeline position in beats.")},
             {"value", makeProp("number", "Parameter value at this beat.")},
@@ -3638,11 +4282,11 @@ void McpServer::initializeRegistry() {
     // 41b. set_automation_mode
     mRegistry.push_back({
         "set_automation_mode",
-        "Set the automation mode for a track (Read, Touch, Latch, Write).",
+        "Set the automation mode for a track (Read, Touch or Latch). All three play the lane.",
         true,
         makeSchema({
             {"track_id", makeProp("string", "Target track ID.")},
-            {"mode", makeEnumProp("string", "Automation mode: Read, Touch, Latch, Write.", {"Read", "Touch", "Latch", "Write"})}
+            {"mode", makeEnumProp("string", "Automation mode: Read plays the lane; Touch records while a control is held during playback; Latch records from the first move until Stop.", {"Read", "Touch", "Latch"})}
         }, {"track_id", "mode"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
             auto* obj = args.getDynamicObject();
@@ -3666,6 +4310,7 @@ void McpServer::initializeRegistry() {
             if (!obj) return false;
             std::string trackId = obj->getProperty("track_id").toString().toStdString();
             auto* track = findTrack(proj, trackId);
+            if (track == nullptr) { outResult = "Track with ID '" + trackId + "' does not exist."; return false; }
             outResult = trackAutomationModeToString(track->automationMode);
             return true;
         }
@@ -3739,10 +4384,10 @@ void McpServer::initializeRegistry() {
             if (!obj) return false;
             std::string trackId = obj->getProperty("track_id").toString().toStdString();
             std::string paramId = obj->hasProperty("parameter_id") ? obj->getProperty("parameter_id").toString().toStdString() : "";
-            auto* track = findTrack(proj, trackId);
-            if (!track) return false;
+            auto target = automationTargetFor(proj, trackId);   // F68: "master" too
+            if (!target.lanes) { outResult = missingTargetSentence(proj, trackId); return false; }
             juce::Array<juce::var> lanesList;
-            for (const auto& lane : track->automationLanes) {
+            for (const auto& lane : *target.lanes) {
                 if (!paramId.empty() && lane.parameterId != paramId) continue;
                 juce::DynamicObject::Ptr laneObj = new juce::DynamicObject();
                 laneObj->setProperty("parameter_id", juce::String(lane.parameterId));
@@ -3762,32 +4407,101 @@ void McpServer::initializeRegistry() {
         }
     });
 
-    // 42. set_drummer_params
+    // F68 s2: paste copied automation points (same command as Ctrl+V in Automation mode)
     mRegistry.push_back({
-        "set_drummer_params",
-        "Set Drummer track parameters: style, intensity, and complexity.",
+        "paste_automation_points",
+        "Paste automation points into a lane so the first lands on at_beat. The pasted span replaces what was there; "
+        "just before and after it the lane keeps its own values (one Undo). Same command as copy/paste in Automation mode.",
         true,
         makeSchema({
-            {"track_id", makeProp("string", "Target Drummer track ID.")},
-            {"style", makeEnumProp("string", "Drum style: Rock, Pop, Electronic, Jazz.", {"Rock", "Pop", "Electronic", "Jazz"})},
-            {"intensity", makeProp("number", "Drum intensity (0.0 to 1.0).")},
-            {"complexity", makeProp("number", "Drum complexity (0.0 to 1.0).")}
-        }, {"track_id", "style", "intensity", "complexity"}),
-        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            {"track_id", makeProp("string", "Target track ID, or 'master'.")},
+            {"parameter_id", makeProp("string", "Lane parameter ID ('volume', 'pan', 'fx_N:param', 'control:<id>').")},
+            {"points", makeProp("array", "Objects with 'beat' and 'value'; beats are relative (only their spacing matters).")},
+            {"at_beat", makeProp("number", "Where the first pasted point lands.")}
+        }, {"track_id", "parameter_id", "points", "at_beat"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
             auto* obj = args.getDynamicObject();
-            if (!obj) return false;
-            std::string trackId = obj->getProperty("track_id").toString().toStdString();
-            std::string style = obj->getProperty("style").toString().toStdString();
-            float intensity = static_cast<float>(obj->getProperty("intensity"));
-            float complexity = static_cast<float>(obj->getProperty("complexity"));
-            return stack.executeCommand(std::make_unique<SetDrummerTrackParamsCommand>(&eng, trackId, style, intensity, complexity), proj);
+            auto* arr = obj ? obj->getProperty("points").getArray() : nullptr;
+            if (!arr) return false;
+            std::vector<AutomationPoint> points;
+            for (const auto& item : *arr)
+                if (auto* p = item.getDynamicObject())
+                    points.push_back({"", static_cast<double>(p->getProperty("beat")), static_cast<float>(p->getProperty("value")), "linear"});
+            return stack.executeCommand(std::make_unique<PasteAutomationPointsCommand>(
+                obj->getProperty("track_id").toString().toStdString(), obj->getProperty("parameter_id").toString().toStdString(),
+                points, static_cast<double>(obj->getProperty("at_beat"))), proj);
         }
     });
 
-    // 43. generate_drum_pattern
+    // F68 s3: a frozen track against itself live -- measured, and optionally heard.
+    mRegistry.push_back({
+        "compare_freeze",
+        "Render the same bars of a frozen track twice -- frozen, and with its instrument and effects live -- "
+        "and report the largest difference in dB. Runs as a background job: the reply gives job_id; get_job "
+        "returns the comparison when it is done. play='live' or 'frozen' auditions that version when the "
+        "job finishes (one at a time, like any preview). The song is not changed.",
+        false,
+        makeSchema({
+            {"track_id", makeProp("string", "A frozen track.")},
+            {"start_beat", makeProp("number", "First beat (default 0).")},
+            {"beats", makeProp("number", "How many beats, 1 to 64 (default 32 = 8 bars of 4/4).")},
+            {"play", makeEnumProp("string", "Hear one version: none (default), live or frozen.", {"none", "live", "frozen"})}
+        }, {"track_id"}),
+        [this](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack&, std::string& outResult) {
+            return queueFreezeComparison(args, proj, eng, outResult);
+        }
+    });
+
+    // F68: what the mix does at a beat -- the same resolver and solo rule the engine plays.
+    mRegistry.push_back({
+        "get_mix_values",
+        "The mix at a beat: each track's fader volume and pan there (automation included, exactly what its strip shows), "
+        "its VCA group's level (vca_db, added on top), mute/solo, whether "
+        "it is heard under the current solo, where it goes, and what its meter measures; plus the master.",
+        false,
+        makeSchema({{"beat", makeProp("number", "Beat to read (default: 0).")}}, {}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack&, std::string& outResult) {
+            const double beat = args.getDynamicObject() && args.getDynamicObject()->hasProperty("beat")
+                ? static_cast<double>(args.getProperty("beat", 0.0)) : 0.0;
+            outResult = juce::JSON::toString(mixValuesAt(proj, beat)).toStdString();
+            return true;
+        }
+    });
+
+    // 42. set_drummer_params (F65: the full direction; regenerates ONE region at most)
+    mRegistry.push_back({
+        "set_drummer_params",
+        "Direct a Drummer track: style, Soft..Loud, Simple..Busy, swing, fills, which kit parts play, seed. Settings only change the notes of region_id if given -- a tweak refines that region's untouched drummer take; another_take=true (or a new seed) adds a new take to compare, keeping the old one. Hand-edited takes are never replaced. Same command as the drummer panel.",
+        true,
+        makeSchema({
+            {"track_id", makeProp("string", "Target Drummer track ID.")},
+            {"style", makeProp("string", "Drummer style id (list_drummer_styles): straight_acoustic, pop_rock, heavy_rock, swung_acoustic, sparse, hip_hop, electronic_dance, percussion. Older names (Rock, jack_rock...) resolve to the closest style.")},
+            {"intensity", makeProp("number", "Soft (0) to Loud (1).")},
+            {"complexity", makeProp("number", "Simple (0) to Busy (1). Simpler parts drop their least important hits first; the backbeat stays.")},
+            {"swing", makeProp("number", "0 straight .. 1 full 2:1 triplet swing, or the string \"style\" for the style's own feel.")},
+            {"fills", makeProp("number", "0 no fills .. 0.5 some (every 8 bars and the section end) .. 1 lots (every 4 bars, two beats long).")},
+            {"kit_parts", makeProp("object", "Families on/off, e.g. {\"hihat\": false}. Keys: kick, snare, hihat, cymbals, toms, percussion. A family off plays nothing.")},
+            {"seed", makeProp("number", "Same settings + same seed = the same part.")},
+            {"follow_track_id", makeProp("string", "Optional track whose rhythm the drummer follows ('' to stop).")},
+            {"region_id", makeProp("string", "Optional drummer region to play the new direction now.")},
+            {"another_take", makeProp("boolean", "Make a new take with the next seed, keeping the current one to compare.")}
+        }, {"track_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string& outCreatedId) {
+            const std::string trackId = args["track_id"].toString().toStdString();
+            const Track* track = findTrack(proj, trackId);
+            if (track == nullptr) { stack.setLastErrorMsg("Track '" + trackId + "' does not exist."); return false; }
+            DrummerDirectionChange change;
+            std::string error;
+            if (!drummer_tools::readDirection(args, *track, change, error)) { stack.setLastErrorMsg(error); return false; }
+            const std::string regionId = args.getProperty("region_id", "").toString().toStdString();
+            return stack.executeCommand(std::make_unique<SetDrummerDirectionCommand>(&eng, trackId, change, regionId), proj, &outCreatedId);
+        }
+    });
+
+    // 43. generate_drum_pattern (pre-F39 name; the same command as generate_drummer_pattern)
     mRegistry.push_back({
         "generate_drum_pattern",
-        "Generate or regenerate a drum pattern region.",
+        "Generate a new drummer take into a region (made if missing) with the track's current direction. Earlier takes are kept. Same as generate_drummer_pattern.",
         true,
         makeSchema({
             {"track_id", makeProp("string", "Target Drummer track ID.")},
@@ -3796,12 +4510,10 @@ void McpServer::initializeRegistry() {
             {"length_beats", makeProp("number", "Optional length in beats (default 16.0).")}
         }, {"track_id"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string& outCreatedId) {
-            auto* obj = args.getDynamicObject();
-            if (!obj) return false;
-            std::string trackId = obj->getProperty("track_id").toString().toStdString();
-            std::string regionId = obj->hasProperty("region_id") ? obj->getProperty("region_id").toString().toStdString() : "";
-            double startBeat = obj->hasProperty("start_beat") ? static_cast<double>(obj->getProperty("start_beat")) : 0.0;
-            double lengthBeats = obj->hasProperty("length_beats") ? static_cast<double>(obj->getProperty("length_beats")) : 16.0;
+            const std::string trackId = args["track_id"].toString().toStdString();
+            const std::string regionId = args.getProperty("region_id", "").toString().toStdString();
+            const double startBeat = static_cast<double>(args.getProperty("start_beat", 0.0));
+            const double lengthBeats = static_cast<double>(args.getProperty("length_beats", 16.0));
             return stack.executeCommand(std::make_unique<GenerateDrummerPatternCommand>(&eng, trackId, regionId, startBeat, lengthBeats), proj, &outCreatedId);
         }
     });
@@ -4021,9 +4733,10 @@ void McpServer::initializeRegistry() {
                 return false;
             }
 
+            // Same route as the GUI: the edit lock applies and it is one Undo step.
+            // executeDirect skipped both, so the next Ctrl+Z erased the lyrics for good.
             auto cmd = std::make_unique<DistributeLyricsCommand>(regionId, syllables, allowPartial);
-            bool ok = stack.executeDirect(std::move(cmd), proj);
-            return ok;
+            return stack.executeCommand(std::move(cmd), proj);
         }
     });
 
@@ -4510,56 +5223,62 @@ void McpServer::initializeRegistry() {
         }
     });
 
-    // 56f. set_drummer_character (F39 - Drummer Character)
+    // 56f. set_drummer_character (F39 name; F65 routes it through the full direction)
     mRegistry.push_back({
         "set_drummer_character",
-        "Set the Drummer character ID and optional follow track ID for a Drummer track.",
+        "Choose a Drummer track's style (and optionally a track to follow). Same command as set_drummer_params with only style/follow_track_id.",
         true,
         makeSchema({
             {"track_id", makeProp("string", "Target Drummer track ID.")},
-            {"character_id", makeProp("string", "Character ID (e.g. 'jack_rock', 'elvin_jazz', 'leo_pop').")},
+            {"character_id", makeProp("string", "Drummer style id (list_drummer_styles): straight_acoustic, pop_rock, heavy_rock, swung_acoustic, sparse, hip_hop, electronic_dance, percussion. Older names (Rock, jack_rock...) resolve to the closest style.")},
             {"follow_track_id", makeProp("string", "Optional track ID for drummer rhythm alignment.")}
         }, {"track_id", "character_id"}),
-        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
-            auto* obj = args.getDynamicObject();
-            if (!obj) return false;
-            std::string trackId = obj->getProperty("track_id").toString().toStdString();
-            std::string characterId = obj->getProperty("character_id").toString().toStdString();
-            std::string followTrackId = obj->hasProperty("follow_track_id") ? obj->getProperty("follow_track_id").toString().toStdString() : "";
-            return stack.executeCommand(std::make_unique<SetDrummerCharacterCommand>(trackId, characterId, followTrackId), proj);
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            DrummerDirectionChange change;
+            change.style = args["character_id"].toString().toStdString();
+            change.followTrackId = args.getProperty("follow_track_id", "").toString().toStdString();
+            return stack.executeCommand(std::make_unique<SetDrummerDirectionCommand>(&eng, args["track_id"].toString().toStdString(), change), proj);
         }
     });
-
-    // 56g. generate_drummer_pattern (F39 - Generate Drummer Pattern)
+    // 56g. generate_drummer_pattern (F39; F65: a new take, region and take reported back)
     mRegistry.push_back({
         "generate_drummer_pattern",
-        "Generate a character-driven drum pattern region on a target track.",
+        "Generate a new drummer take with the track's direction (or a style override) into region_id, or a new region at start_beat. Earlier takes stay to compare; keep_drummer_take keeps one. Returns the region id; the result message names anything the kit lacked.",
         true,
         makeSchema({
             {"track_id", makeProp("string", "Target Drummer track ID.")},
-            {"character_id", makeProp("string", "Optional character ID override.")},
+            {"character_id", makeProp("string", "Optional style override for this take only.")},
+            {"region_id", makeProp("string", "Optional existing drummer region to add the take to.")},
+            {"start_beat", makeProp("number", "Where a new region starts (default 0).")},
             {"length_beats", makeProp("number", "Optional length in beats (default 16.0).")},
             {"follow_track_id", makeProp("string", "Optional track ID for drummer rhythm alignment.")}
         }, {"track_id"}),
-        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
-            auto* obj = args.getDynamicObject();
-            if (!obj) return false;
-            std::string trackId = obj->getProperty("track_id").toString().toStdString();
-            std::string characterId = obj->hasProperty("character_id") ? obj->getProperty("character_id").toString().toStdString() : "";
-            double lengthBeats = obj->hasProperty("length_beats") ? static_cast<double>(obj->getProperty("length_beats")) : 16.0;
-            std::string followTrackId = obj->hasProperty("follow_track_id") ? obj->getProperty("follow_track_id").toString().toStdString() : "";
-            auto cmd = std::make_unique<GenerateDrummerPatternCommand>(trackId, characterId, lengthBeats, followTrackId);
-            bool ok = stack.executeCommand(std::move(cmd), proj);
-            if (ok && !trackId.empty()) {
-                auto* trk = findTrack(proj, trackId);
-                if (trk && !trk->regions.empty()) {
-                    outCreatedId = trk->regions.back().id;
-                }
-            }
-            return ok;
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string& outCreatedId) {
+            const std::string trackId = args["track_id"].toString().toStdString();
+            auto cmd = std::make_unique<GenerateDrummerPatternCommand>(&eng, trackId, args.getProperty("region_id", "").toString().toStdString(),
+                static_cast<double>(args.getProperty("start_beat", 0.0)), static_cast<double>(args.getProperty("length_beats", 16.0)));
+            cmd->setStyleAndFollow(args.getProperty("character_id", "").toString().toStdString(),
+                                   args.getProperty("follow_track_id", "").toString().toStdString());
+            return stack.executeCommand(std::move(cmd), proj, &outCreatedId);
         }
     });
-
+    // F65: keep one drummer take, and the styles an agent can choose from.
+    mRegistry.push_back({"keep_drummer_take", "Keep the drummer take being heard in a region and delete the other takes (one Undo restores them).", true,
+        makeSchema({{"region_id", makeProp("string", "Drummer region ID.")}}, {"region_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<KeepDrummerTakeCommand>(args["region_id"].toString().toStdString()), proj);
+        }});
+    mRegistry.push_back({"drummer_for_sections", "Lay a drummer region over every song section that has no drum part yet, each with its own loudness from the section's name (chorus louder than verse, intro softer; the last section ends on a fill), then check every join for doubled hits, a missing first beat and hanging notes. The result message lists any problem with its beat. Sections that already have drums are untouched.", true,
+        makeSchema({{"track_id", makeProp("string", "Drummer track ID.")}}, {"track_id"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<DrummerForSectionsCommand>(&eng, args["track_id"].toString().toStdString()), proj);
+        }});
+    mRegistry.push_back({"list_drummer_styles", "The drummer styles: id, name, what each actually plays, its kit (and whether that kit is synthesized in Tocco), its own swing; plus the kit_parts names. Read-only.", false,
+        makeSchema({}, {}),
+        [](const juce::var&, ProjectState&, AudioEngine&, UndoStack& stack, std::string&) {
+            stack.setLastResultMessage(juce::JSON::toString(drummer_tools::describeStyles(), true).toStdString());
+            return true;
+        }});
     // 56h. resume_job (F40 - Resume Unfinished Job)
     mRegistry.push_back({
         "resume_job",
@@ -4600,9 +5319,9 @@ void McpServer::initializeRegistry() {
         makeSchema({
             {"destination_id", makeProp("string", "Destination ID from destinations data registry (e.g. 'local_folder', 'ostinati_handoff').")},
             {"destination_folder", makePathProp("Target export directory path (optional).", PathPolicy::kDestination)},
-            {"format", makeProp("string", "Output audio format ('wav' or 'mp3'). AAC/M4A is accepted only when the installed decoder can verify it.")},
-            {"bit_depth", makeProp("number", "Bit depth (16, 24, 32).")},
-            {"bitrate_kbps", makeProp("number", "Bitrate in kbps for compressed formats (128, 256, 320).")},
+            {"format", makeProp("string", "Output audio format: wav, aiff, mp3 or m4a. Omit for the destination's format. See list_export_formats.")},
+            {"bit_depth", makeProp("number", "Bit depth for wav/aiff. Omit for the destination's default.")},
+            {"bitrate_kbps", makeProp("number", "Bitrate in kbps for mp3/m4a. Omit for the destination's default.")},
             {"sample_rate", makeProp("number", "Render sample rate (for example 44100 or 48000).")},
             {"start_beat", makeProp("number", "First beat to publish (defaults to 0).")},
             {"end_beat", makeProp("number", "Last beat to publish (defaults to the real end of the song).")},
@@ -4612,7 +5331,7 @@ void McpServer::initializeRegistry() {
             {"archive_project", makeProp("boolean", "Whether to create a self-contained project archive.")},
             {"export_stems", makeProp("boolean", "Whether to export individual stems.")}
         }, {}),
-        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
             PublishParams p;
             auto* obj = args.getDynamicObject();
             if (obj) {
@@ -4630,7 +5349,20 @@ void McpServer::initializeRegistry() {
                 if (obj->hasProperty("archive_project")) p.archiveProject = static_cast<bool>(obj->getProperty("archive_project"));
                 if (obj->hasProperty("export_stems")) p.exportStems = static_cast<bool>(obj->getProperty("export_stems"));
             }
-            return stack.executeCommand(std::make_unique<PublishSongCommand>(p), proj);
+            // F72: the same Finish Song job the window queues. It writes files outside the song, so
+            // it adds no Undo step and does not mark the song unsaved. get_job's result lists the files.
+            outCreatedId = enqueueExternalOutputJob("publish_song", "Finish Song", proj,
+                [p](ProjectState& song, auto cancelled, auto progress, std::string& error, std::string& resultRef) mutable {
+                    p.isCancelled = cancelled;
+                    p.onProgress = progress;
+                    PublishSongCommand command(p);
+                    const bool ok = command.execute(song);
+                    if (!ok) error = command.getErrorMessage();
+                    else resultRef = juce::JSON::toString(finishedSongVar(command.getLastResult()), true).toStdString();
+                    return ok;
+                });
+            if (outCreatedId.empty()) stack.setLastErrorMsg("Finish Song could not be queued.");
+            return !outCreatedId.empty();
         }
     });
 
@@ -4643,14 +5375,143 @@ void McpServer::initializeRegistry() {
             {"destination_folder", makePathProp("Target directory where the archive folder will be created.", PathPolicy::kDestination)},
             {"archive_name", makePathProp("Name of the archive directory and .mbx project file.", PathPolicy::kFileName)}
         }, {"destination_folder"}),
-        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
             auto* obj = args.getDynamicObject();
             if (!obj) return false;
             std::string destFolder = obj->getProperty("destination_folder").toString().toStdString();
             std::string archName = obj->hasProperty("archive_name") ? obj->getProperty("archive_name").toString().toStdString() : "MyProjectArchive";
-            return stack.executeCommand(std::make_unique<ArchiveProjectCommand>(destFolder, archName), proj);
+            // F72: the archive is file work of any size, so it is a job like the window's, and a
+            // copy made elsewhere is not an edit of this song (no Undo step, nothing unsaved).
+            outCreatedId = enqueueExternalOutputJob("archive_project", "Archive Project", proj,
+                [destFolder, archName](ProjectState& song, auto cancelled, auto, std::string& error, std::string& resultRef) {
+                    ArchiveProjectCommand command(destFolder, archName); // the window's command too
+                    command.execute(song, cancelled);
+                    const auto archived = command.getLastResult();
+                    if (!archived.success) error = archived.errorMessage;
+                    else resultRef = juce::JSON::toString(archiveVar(archived), true).toStdString();
+                    return archived.success;
+                });
+            if (outCreatedId.empty()) stack.setLastErrorMsg("The archive could not be queued.");
+            return !outCreatedId.empty();
         }
     });
+
+    // F72 stage 2: the one export-format table, as the agent sees it (engine/ExportFormats.h).
+    mRegistry.push_back({"list_export_formats",
+        "Every audio format Tocco writes, with the exact sample rates, bit depths and bitrates each allows. "
+        "Anything not listed is refused by every export, never changed into something else. Read-only.",
+        false, makeSchema({}),
+        [](const juce::var&, ProjectState&, AudioEngine&, UndoStack& stack, std::string&) {
+            juce::Array<juce::var> rows;
+            for (const auto& format : exportFormats()) {
+                juce::DynamicObject::Ptr row = new juce::DynamicObject();
+                row->setProperty("format", juce::String(format.id));
+                row->setProperty("extension", juce::String(format.extension));
+                row->setProperty("description", juce::String(format.description));
+                juce::Array<juce::var> rates, depths, bitrates;
+                for (int v : format.sampleRates) rates.add(v);
+                for (int v : format.bitDepths) depths.add(v);
+                for (int v : format.bitratesKbps) bitrates.add(v);
+                row->setProperty("sample_rates", rates);
+                row->setProperty("bit_depths", depths);
+                row->setProperty("bitrates_kbps", bitrates);
+                row->setProperty("encoder", juce::String(format.encoder));
+                // F72: asked of Windows on this computer, not assumed (MP3/AAC need Media Foundation).
+                const bool here = exportEncoderAvailable(format.id);
+                row->setProperty("available_here", here);
+                if (!here) row->setProperty("why_not", juce::String(missingEncoderSentence(format.id)));
+                rows.add(juce::var(row.get()));
+            }
+            stack.setLastResultMessage(juce::JSON::toString(juce::var(rows), true).toStdString());
+            return true;
+        }});
+
+    #include "PracticeTools.inc"
+    #include "RemoteTools.inc"
+    // F77: worker preparation and command commits are shared with the movie window.
+    mRegistry.push_back({"get_movie", "Reference movie metadata and offset in seconds. Read-only.", false, makeSchema({}),
+        [](const juce::var&, ProjectState& p, AudioEngine&, UndoStack& stack, std::string&) {
+            stack.setLastResultMessage(juce::JSON::toString(serializeMovie(p.movie)).toStdString()); return true;
+        }});
+    mRegistry.push_back({"set_movie_offset", "Set movie start in project seconds; one Undo restores it.", true,
+        makeSchema({{"seconds", makeProp("number", "Movie start on the audio clock, in seconds.")}}, {"seconds"}),
+        [](const juce::var& a, ProjectState& p, AudioEngine&, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<SetMovieOffsetCommand>(static_cast<double>(a["seconds"])), p);
+        }});
+    mRegistry.push_back({"remove_movie", "Remove the reference movie; one Undo restores it. Original media is retained.", true, makeSchema({}),
+        [](const juce::var&, ProjectState& p, AudioEngine&, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<ClearMovieCommand>(), p);
+        }});
+    mRegistry.push_back({"import_movie", "Import an owned MP4 H264/AAC reference movie as a bounded job. Optional audio becomes a separate track.", true,
+        makeSchema({{"path", makePathProp("MP4 movie file.", PathPolicy::kAnywhere)},
+                    {"reference_audio", makeProp("boolean", "Import reference audio too (default false).")}}, {"path"}),
+        [this](const juce::var& a, ProjectState& p, AudioEngine&, UndoStack& stack, std::string& created) {
+            if (p.projectId.empty()) p.projectId = juce::Uuid().toString().toStdString();
+            auto prepared = std::make_shared<MovieImportResult>(); auto source = p;
+            auto path = a["path"].toString().toStdString(); bool audio = static_cast<bool>(a["reference_audio"]);
+            std::weak_ptr<std::atomic<bool>> alive = mAliveToken; auto* target = &p; auto* history = &stack;
+            ProjectJobContext context{p.projectId, 0, stack.getVersion(), {"movie"}, juce::Uuid().toString().toStdString()};
+            created = JobQueue::getSharedJobQueue().enqueue("movie_import", "Import Movie", 10,
+                [source, path, audio, prepared](auto cancel, auto, std::string& error, std::string& ref) {
+                    auto result = prepareMovieImport(source, path, audio, *prepared, cancel);
+                    error = result.error; ref = prepared->movie.path; return result.success;
+                }, [alive, target, history, prepared, context](const Job& job) {
+                    auto token = alive.lock(); if (!token || !token->load() || job.status != JobStatus::Done) return;
+                    std::string reason;
+                    if (!JobQueue::getSharedJobQueue().claimProjectCompletion(job.jobId, target->projectId, 0,
+                            history->getVersion(), context.affectedIds, reason)) return;
+                    history->executeCommand(std::make_unique<ImportMovieCommand>(*prepared), *target);
+                }, "", nullptr, context);
+            stack.setLastResultMessage(created); return !created.empty();
+        }});
+    mRegistry.push_back({"export_movie_soundtrack", "Export an aligned WAV or MP4 movie copy. Duration is the movie duration; tails are cut. Source movie is never modified.", true,
+        makeSchema({{"destination", makePathProp("Output WAV or MP4 path.", PathPolicy::kDestination)},
+                    {"mix_original", makeProp("boolean", "Mix original movie audio; false replaces it.")},
+                    {"movie_output", makeProp("boolean", "True writes MP4; false writes WAV.")}}, {"destination", "mix_original", "movie_output"}),
+        [](const juce::var& a, ProjectState& p, AudioEngine&, UndoStack& stack, std::string& created) {
+            auto source = p; auto destination = a["destination"].toString().toStdString();
+            bool mix = static_cast<bool>(a["mix_original"]), movie = static_cast<bool>(a["movie_output"]);
+            ProjectJobContext context{p.projectId, 0, stack.getVersion(), {"movie"}, juce::Uuid().toString().toStdString()};
+            created = JobQueue::getSharedJobQueue().enqueue("movie_export", "Export Movie Soundtrack", 30,
+                [source, destination, mix, movie](auto cancel, auto, std::string& error, std::string& ref) {
+                    auto result = renderMovieDelivery(source, destination, mix, movie, cancel);
+                    error = result.error; if (result.success) ref = destination; return result.success;
+                }, nullptr, "", nullptr, context);
+            stack.setLastResultMessage(created); return !created.empty();
+        }});
+
+    // F72 stage 3: the musician's own song notes. Same command as the window's Song Notes box.
+    mRegistry.push_back({"get_song_notes", "The song's notes exactly as the musician wrote them (plain text). Read-only.",
+        false, makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            juce::DynamicObject::Ptr row = new juce::DynamicObject();
+            row->setProperty("song_notes", juce::String::fromUTF8(proj.songNotes.c_str()));
+            row->setProperty("bytes", static_cast<int>(proj.songNotes.size()));
+            stack.setLastResultMessage(juce::JSON::toString(juce::var(row.get()), true).toStdString());
+            return true;
+        }});
+    mRegistry.push_back({"set_song_notes",
+        "Replace the song's notes with this plain text (up to 64 KB). One Undo puts the old notes back. "
+        "Write only what the musician asked for; Tocco never fills notes in by itself.",
+        true, makeSchema({{"text", makeProp("string", "The whole new text of the notes; empty clears them.")}}, {"text"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<SetSongNotesCommand>(args["text"].toString().toStdString()), proj);
+        }});
+    mRegistry.push_back({"export_song_notes", "Write the song's notes to NOTES.txt (UTF-8) in a folder. Writes a file; changes nothing in the song.",
+        true, makeSchema({{"destination_folder", makePathProp("Folder to write NOTES.txt into.", PathPolicy::kDestination)}}, {"destination_folder"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            juce::File folder;
+            std::string error;
+            if (proj.songNotes.empty()) { stack.setLastErrorMsg("This song has no notes to export yet."); return false; }
+            if (!resolveExportDestination("destination_folder", args["destination_folder"].toString().toStdString(), proj, folder, error)
+                || (!folder.isDirectory() && !folder.createDirectory())
+                || !writeSongNotesFile(folder.getChildFile(kSongNotesFileName), proj.songNotes, error)) {
+                stack.setLastErrorMsg(error.empty() ? "Could not create the folder for the notes." : error);
+                return false;
+            }
+            stack.setLastResultMessage("Song notes written to " + folder.getChildFile(kSongNotesFileName).getFullPathName().toStdString());
+            return true;
+        }});
 
     // 56l. export_lyrics (F41 - LyricMapper JSON Handoff)
     mRegistry.push_back({
@@ -4667,7 +5528,8 @@ void McpServer::initializeRegistry() {
             ExportLyricsParams p;
             p.destinationFolder = obj->getProperty("destination_folder").toString().toStdString();
             if (obj->hasProperty("filename")) p.filename = obj->getProperty("filename").toString().toStdString();
-            return stack.executeCommand(std::make_unique<ExportLyricsCommand>(p), proj);
+            // F72: writing a file elsewhere is not an edit of the song: no Undo step, nothing unsaved.
+            return stack.executeDirect(std::make_unique<ExportLyricsCommand>(p), proj);
         }
     });
 
@@ -4688,7 +5550,7 @@ void McpServer::initializeRegistry() {
             p.destinationFolder = obj->getProperty("destination_folder").toString().toStdString();
             if (obj->hasProperty("format")) p.format = obj->getProperty("format").toString().toStdString();
             if (obj->hasProperty("bit_depth")) p.bitDepth = static_cast<int>(obj->getProperty("bit_depth"));
-            return stack.executeCommand(std::make_unique<ExportForOstinatiCommand>(p), proj);
+            return stack.executeDirect(std::make_unique<ExportForOstinatiCommand>(p), proj); // F72: no Undo step
         }
     });
 
@@ -6302,6 +7164,40 @@ void addStylePackTools(juce::Array<juce::var>& tools) {
 }
 
 /** F54: the four musical-option tools. Their schemas are the catalogue's common inputs. */
+/** F75: the question asked about heard options, the person's exact answer and later
+ * clarifications. Separate from Keep/Reject/Defer so an action never reads as an opinion. */
+void addMusicalComparisonTool(juce::Array<juce::var>& tools) {
+    juce::DynamicObject::Ptr tool = new juce::DynamicObject(); tool->setProperty("name", "record_musical_comparison");
+    tool->setProperty("description", "Record what a person was ASKED about heard options and what they ANSWERED, in their own words. "
+        "action ask: the exact question (+ optional use_case, intention_id, proposal_ids heard); Tocco attaches the exact rendered file identities. "
+        "action respond: choice original|option|neither|no_preference|not_now, the person's words, optional observations "
+        "{suitability, defects, taste, usefulness} only as they stated them. A later respond is a change of mind; earlier answers stay. "
+        "action clarify: append a clarification/correction; nothing is overwritten. Never invent an answer: no response means no label. "
+        "Does not Keep, Reject or Defer anything and invokes no model.");
+    tool->setProperty("inputSchema", makeSchema({
+        {"project_id", makeProp("string", "Exact current project ID.")},
+        {"source_revision", makeProp("string", "Current music revision; required for ask.")},
+        {"action", makeProp("string", "ask, respond or clarify")},
+        {"question", makeProp("string", "ask: the exact question put to the person, e.g. 'Which would you sing over today?'")},
+        {"question_source", makeProp("string", "ask: 'asked' (default) or 'reconstructed' when the wording is recovered from the person's later account.")},
+        {"use_case", makeProp("string", "ask: what the answer is for, in the person's terms (optional).")},
+        {"intention_id", makeProp("string", "ask: the concern this comparison serves (optional).")},
+        {"proposal_ids", makeProp("array", "ask: 1..8 option IDs offered beside the original.")},
+        {"asked_by", makeProp("string", "ask: who asked.")},
+        {"comparison_id", makeProp("string", "respond/clarify: the comparison.")},
+        {"choice", makeProp("string", "respond: original, option, neither, no_preference or not_now.")},
+        {"proposal_id", makeProp("string", "respond: the option chosen when choice is option.")},
+        {"words", makeProp("string", "respond/clarify: the person's exact words.")},
+        {"responder", makeProp("string", "respond: who answered.")},
+        {"observations", makeProp("object", "respond: optional {suitability, defects, taste, usefulness}, each only the person's own stated words.")},
+        {"author", makeProp("string", "clarify: who is clarifying.")},
+        {"kind", makeProp("string", "clarify: clarification or correction.")},
+        {"refers_to", makeProp("string", "clarify: question or response.")},
+        {"source", makeProp("string", "clarify: where these words came from, if transcribed.")}
+    }, {"project_id", "action"}));
+    tools.add(juce::var(tool.get()));
+}
+
 void addMusicalOptionTools(juce::Array<juce::var>& tools) {
     auto add = [&tools](const char* name, const char* description, juce::var schema) {
         juce::DynamicObject::Ptr tool = new juce::DynamicObject();
@@ -6309,13 +7205,14 @@ void addMusicalOptionTools(juce::Array<juce::var>& tools) {
         tool->setProperty("inputSchema", schema); tools.add(juce::var(tool.get()));
     };
     add("list_musical_operations", "Read Tocco's versioned catalogue of bounded musical operations "
-        "(voicings, rhythm variants, tuning maps): their inputs, hard constraints and result shape.",
+        "(every registered family: voicings, rhythm variants, tuning maps, style packs and any added since): "
+        "their names, inputs, hard constraints and result shape.",
         juce::var(new juce::DynamicObject()));
     add("request_musical_options", "Run one catalogue operation on the selected passage. Returns at most 8 KiB: "
         "options with concrete edits, what stays fixed and calculated checks. Never changes the song. "
         "Stale revisions, NaN, empty grids and unsupported requests refuse by name.",
         makeSchema({
-            {"operation", makeProp("string", "propose_voicings, propose_rhythm_variants, map_tuning_degrees or apply_style_pack.")},
+            {"operation", makeProp("string", musicalOperationNamesText() + ".")},   // F76: from the family registry
             {"source_revision", makeProp("string", "From get_selected_musical_context.")},
             {"selection_revision", makeProp("string", "From get_selected_musical_context.")},
             {"start_beat", makeProp("number", "Needed only when tracks, not regions, are selected.")},
@@ -6418,6 +7315,7 @@ void McpServer::handleToolsList(const juce::var& reqId) {
         tools.add(juce::var(tool.get()));
     }
     addMusicalOptionTools(tools);
+    addMusicalComparisonTool(tools);
     addStylePackTools(tools);
     for (const auto* name : {"write_musical_intention", "read_musical_history", "defer_musical_proposal"}) {
         juce::DynamicObject::Ptr tool = new juce::DynamicObject(); tool->setProperty("name", name);
@@ -6478,6 +7376,9 @@ void McpServer::handleToolsList(const juce::var& reqId) {
     
     // Individual command registry tools!
     for (const auto& cmd : mRegistry) {
+        // These have dedicated schemas below, matching their direct handlers.
+        if (cmd.name == "cancel_job" || cmd.name == "clear_loop_tempo" ||
+            cmd.name == "distribute_lyrics" || cmd.name == "generate_audio_stub") continue;
         juce::DynamicObject::Ptr tool = new juce::DynamicObject();
         tool->setProperty("name", juce::var(juce::String(cmd.name)));
         tool->setProperty("description", juce::var(juce::String(cmd.description)));
@@ -6659,6 +7560,7 @@ void McpServer::handleToolsList(const juce::var& reqId) {
     toolListLoops->setProperty("inputSchema", makeSchema({
         {"folder", makeProp("string", "Optional. Defaults to the folder the browser is showing.")},
         {"include_fixtures", makeProp("boolean", "Include diagnostic generated content. Default false.")},
+        {"query", makeProp("string", "Case-insensitive text in loop name, filename, collection or key; same substring search as the browser.")},
         {"view", makeProp("string", "all (default), favorites, or recent (successfully auditioned, newest first).")},
         {"offset", makeProp("number", "Zero-based result offset. Default 0.")},
         {"limit", makeProp("number", "Maximum compact rows, 1-100. Default 24.")}
@@ -6785,7 +7687,7 @@ void McpServer::handleToolsCall(const juce::var& reqId, const juce::var& params)
                || toolName == "render_musical_proposal"
                || toolName == "accept_musical_proposal" || toolName == "reject_musical_proposal"
                || toolName == "write_musical_intention" || toolName == "read_musical_history"
-               || toolName == "defer_musical_proposal") {
+               || toolName == "defer_musical_proposal" || toolName == "record_musical_comparison") {
         executeCollaborationTool(reqId, toolArgs, toolName);
     } else if (toolName == "list_musical_operations" || toolName == "request_musical_options"
                || toolName == "read_musical_option_detail" || toolName == "submit_musical_option") {
@@ -7029,6 +7931,7 @@ void McpServer::executeCollaborationTool(const juce::var& reqId, const juce::var
             result.error = "Defer request is stale or belongs to another song.";
         else result = workspace.defer(id, mProject, args.getProperty("reason", "").toString().toStdString(), getJobQueue());
     }
+    else if (action == "record_musical_comparison") result = recordComparison(mProject, mUndoStack, getJobQueue(), args);
     else if (action == "submit_musical_proposal") result = workspace.submit(mProject, args);
     else if (action == "get_musical_proposal") result = workspace.inspect(id, mProject);
     else if (action == "render_musical_proposal")
@@ -7264,6 +8167,7 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
             // including automated headless sessions; otherwise take selection races completion.
             if (messageManager->isThisTheMessageThread()) {
                 try {
+                    mUndoStack.setLastResultMessage({});   // see the message-thread path below
                     success = it->handler(cleanedArgs, mProject, mEngine, mUndoStack, createdId);
                     if (!success) {
                         errMsg = mUndoStack.getLastErrorMsg();
@@ -7300,6 +8204,10 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
                     std::string health;
                     juce::WaitableEvent finishedEvent { false };
                     std::atomic<bool> cancelled{false};
+                    // F73: queued -> started, or queued -> given up. Whichever side gets there
+                    // first decides, so a command is either never run or always answered.
+                    enum State { kQueued, kStarted, kGivenUp };
+                    std::atomic<int> state{kQueued};
                 };
                 auto context = std::make_shared<DispatchContext>();
                 context->server = this;
@@ -7307,14 +8215,26 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
                 context->args = cleanedArgs;
 
                 juce::MessageManager::getInstance()->callAsync([context]() {
-                    if (!*context->server->mAliveToken || context->cancelled.load()) {
+                    int queued = DispatchContext::kQueued;
+                    if (!*context->server->mAliveToken || context->cancelled.load()
+                        || !context->state.compare_exchange_strong(queued, DispatchContext::kStarted)) {
                         context->finishedEvent.signal();
                         return;
                     }
                     try {
-                        if (context->info.isUndoable && context->server->onBeforeAgentEdit)
+                        MusiqueBox::ScopedSlowSection slowAgent("agent command on the message thread (all of it)");   // F73 diagnostic
+                        if (context->info.isUndoable && context->server->onBeforeAgentEdit) {
+                            MusiqueBox::ScopedSlowSection slowBefore("agent: onBeforeAgentEdit");
                             context->server->onBeforeAgentEdit();
+                        }
+                        {
+                        MusiqueBox::ScopedSlowSection slowHandler("agent: the command itself");
+                        // 2026-11-01: the reply text is the stack's LAST result message. A tool that
+                        // writes none (list_plugins, list_tempo_map ...) used to answer with whatever an
+                        // EARLIER tool left there -- list_plugins replied with the rig catalogue.
+                        context->server->mUndoStack.setLastResultMessage({});
                         context->success = context->info.handler(context->args, context->server->mProject, context->server->mEngine, context->server->mUndoStack, context->createdId);
+                        }
                         if (context->cancelled.load()) {
                             context->finishedEvent.signal();
                             return;
@@ -7330,12 +8250,14 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
                                 context->server->mUndoStack.clearMidiNotesDirty();
                             }
                             if (context->server->mUndoStack.isTracksDirty()) {
+                                MusiqueBox::ScopedSlowSection slowSync("agent: engine sync");
                                 syncEngineTracks(context->server->mProject, context->server->mEngine);
                                 context->server->mUndoStack.clearTracksDirty();
                             }
                             // F53 s4: read the song HERE, on the thread that owns it. It was
                             // read on the server thread after this returned, while the window
                             // was free to change the song underneath it.
+                            MusiqueBox::ScopedSlowSection slowHealth("agent: health line");
                             context->health = projectHealthLine(context->server->mProject);
                         }
                         context->projectFilePath = context->server->mProject.projectFilePath;
@@ -7351,9 +8273,25 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
 
                 int timeoutMs = (cmdName == "scan_plugins") ? 300000 : 10000;
                 if (!waitForMessageThread(context->finishedEvent, timeoutMs, "executeDispatchCommand")) {
-                    context->cancelled.store(true);
-                    sendErrorResponse(reqId, -32000, "Timeout waiting for message thread in executeDispatchCommand: " + cmdName);
-                    return;
+                    // F73: the wait is for a window that never gets to the command (a dialog,
+                    // a stuck thread). A command that has STARTED will finish whatever this
+                    // thread decides -- the first save of a 255-track song copies ~3 GB of
+                    // recordings -- so answering "timeout" then would tell the agent its save
+                    // failed while the song was in fact being saved. Wait for its real answer.
+                    int queued = DispatchContext::kQueued;
+                    if (context->state.compare_exchange_strong(queued, DispatchContext::kGivenUp)) {
+                        context->cancelled.store(true);
+                        sendErrorResponse(reqId, -32000, "Timeout waiting for message thread in executeDispatchCommand: "
+                            + cmdName + " (the window did not get to it within " + std::to_string(timeoutMs / 1000)
+                            + " s; it was not run)");
+                        return;
+                    }
+                    constexpr int kStartedCommandWaitMs = 30 * 60 * 1000;   // a bound, not an expectation
+                    if (!waitForMessageThread(context->finishedEvent, kStartedCommandWaitMs, "executeDispatchCommand (started)")) {
+                        sendErrorResponse(reqId, -32000, "The window started " + cmdName
+                            + " but it has not finished after 30 minutes; its result is unknown.");
+                        return;
+                    }
                 }
                 
                 success = context->success;
@@ -7364,6 +8302,7 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
             }
         } else {
             try {
+                mUndoStack.setLastResultMessage({});   // see the message-thread path above
                 success = it->handler(cleanedArgs, mProject, mEngine, mUndoStack, createdId);
                 if (!success) {
                     errMsg = mUndoStack.getLastErrorMsg();
@@ -7392,7 +8331,11 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
         }
         errMsg = "Unknown command name '" + cmdName + "'. Valid commands: " + validNames;
     }
-    
+    // F68: a read tool that refuses says why in its own words (its out-string); the undo
+    // stack's last error belongs to some EARLIER edit and would answer the wrong question.
+    if (!success && it != mRegistry.end() && !it->isUndoable && !createdId.empty())
+        errMsg = createdId;
+
     juce::DynamicObject::Ptr root = new juce::DynamicObject();
     root->setProperty("jsonrpc", "2.0");
     root->setProperty("id", reqId);
@@ -7407,6 +8350,20 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
         std::string msg = mUndoStack.getLastResultMessage();
         if (msg.empty()) {
             msg = "Command executed successfully.";
+        }
+        // F68: a read tool's answer IS its result. It used to ride only in created_id
+        // while the text said "Command executed successfully." (or repeated the LAST
+        // edit's message), so an agent reading the text was told nothing.
+        if (it != mRegistry.end() && !it->isUndoable && !createdId.empty()
+            && (createdId.front() == '{' || createdId.front() == '[')) {
+            msg = createdId;
+        }
+        // 2026-11-01: a read tool whose answer is plain text (list_tempo_map, list_plugins,
+        // get_automation_mode) said only "Command executed successfully."; the answer rode in
+        // created_id, which an MCP client does not show the model.
+        else if (msg == "Command executed successfully." && it != mRegistry.end() && !it->isUndoable
+                 && !createdId.empty()) {
+            msg = createdId;
         }
         if (cmdName == "play" && !mEngine.isAudioCallbackActive()) {
             msg += " Warning: Transport play was triggered in headless mode with no realtime audio device running. The playhead will not automatically advance.";
@@ -7803,6 +8760,14 @@ void McpServer::executeGetResourceReport(const juce::var& reqId) {
     }
     juce::var report = resourceReportToVar(mEngine.buildResourceReport());
     juce::DynamicObject::Ptr result = report.getDynamicObject();
+    // F73: the Undo history is the one large memory holder the engine does not own
+    // (two copies of the song per step), so the report says what it holds itself.
+    juce::DynamicObject::Ptr undo = new juce::DynamicObject();
+    undo->setProperty("steps", static_cast<int>(mUndoStack.getUndoSize()));
+    undo->setProperty("redoSteps", static_cast<int>(mUndoStack.getRedoSize()));
+    undo->setProperty("approxBytes", static_cast<juce::int64>(mUndoStack.approxHistoryBytes()));
+    undo->setProperty("budgetBytes", static_cast<juce::int64>(mUndoStack.memoryBudgetBytes()));
+    result->setProperty("undo", juce::var(undo.get()));
     injectResponseMeta(result);
     juce::DynamicObject::Ptr root = new juce::DynamicObject();
     root->setProperty("jsonrpc", "2.0");
@@ -8698,6 +9663,8 @@ juce::var McpServer::buildLoopRow(const LoopAsset& e) const {
     row->setProperty("provenance", juce::String(provenanceCategoryLabel(e.provenance)));
     row->setProperty("provenance_source", juce::String(e.provenanceSource));
     row->setProperty("licence", juce::String(e.licence));
+    row->setProperty("author", juce::String(e.author));
+    row->setProperty("free_time", e.freeTime); row->setProperty("fixed_pitch", e.fixedPitch);
     // The difference between "we do not ship this pack" and "this loop does not
     // exist" (F47 s2.5). A row that is listed and marked is the only way to say
     // the first; a hidden row says neither.
@@ -8714,7 +9681,7 @@ juce::var McpServer::buildLoopRow(const LoopAsset& e) const {
     empty-success result: paging and fixtures_hidden always describe exactly what
     was filtered, and problem() carries the library's own honest reason. */
 juce::var McpServer::buildListLoopsResult(const LoopLibrary& lib, bool includeFixtures,
-                                          int offset, int limit, const juce::String& view) const {
+                                          int offset, int limit, const juce::String& view, const juce::String& query) const {
     juce::DynamicObject::Ptr result = new juce::DynamicObject();
     juce::Array<juce::var> rows;
     int fixturesHidden = 0;
@@ -8731,6 +9698,7 @@ juce::var McpServer::buildListLoopsResult(const LoopLibrary& lib, bool includeFi
             return choices.recent.indexOf(choiceKey(a)) < choices.recent.indexOf(choiceKey(b));
         });
     for (const auto& e : entries) {
+        if (!loopMatchesSearch(e, query)) continue;
         if (!includeFixtures && e.provenance == ProvenanceCategory::GeneratedFixture) {
             ++fixturesHidden;
             continue;
@@ -8774,7 +9742,7 @@ juce::var McpServer::buildListLoopsResult(const LoopLibrary& lib, bool includeFi
     an empty list would say "there are no loops", a different fact from
     "I could not find the folder to look in". */
 juce::var McpServer::listLoopsForExplicitFolder(const juce::File& folder, bool includeFixtures,
-                                                int offset, int limit, const juce::String& view) const {
+                                                int offset, int limit, const juce::String& view, const juce::String& query) const {
     if (!folder.isDirectory()) {
         juce::DynamicObject::Ptr result = new juce::DynamicObject();
         result->setProperty("folder", folder.getFullPathName());
@@ -8785,7 +9753,7 @@ juce::var McpServer::listLoopsForExplicitFolder(const juce::File& folder, bool i
         return juce::var(result.get());
     }
     const juce::var result = buildListLoopsResult(LoopLibrary::scanUserFolder(folder),
-                                                   includeFixtures, offset, limit, view);
+                                                   includeFixtures, offset, limit, view, query);
     result.getDynamicObject()->setProperty("folder_found", true);
     return result;
 }
@@ -8795,11 +9763,11 @@ juce::var McpServer::listLoopsForExplicitFolder(const juce::File& folder, bool i
     LoopLibrary::scanAggregate). Before F52 s2 this read `loop_folder.txt` --
     one folder -- independently of the browser's own resolution, which is
     exactly the drift Rule 21 forbids. */
-juce::var McpServer::listLoopsAggregate(bool includeFixtures, int offset, int limit, const juce::String& view) const {
+juce::var McpServer::listLoopsAggregate(bool includeFixtures, int offset, int limit, const juce::String& view, const juce::String& query) const {
     const auto starter = LoopFolderRegistry::starterFolder();
     const auto userFolders = LoopFolderRegistry::libraryFolders();
     const auto library = LoopLibrary::scanAggregate(starter, userFolders);
-    const juce::var result = buildListLoopsResult(library, includeFixtures, offset, limit, view);
+    const juce::var result = buildListLoopsResult(library, includeFixtures, offset, limit, view, query);
     const bool anyFolderFound = starter.isDirectory()
         || std::any_of(userFolders.begin(), userFolders.end(), [](const juce::File& folder) {
                return folder.isDirectory();
@@ -8850,8 +9818,8 @@ void McpServer::executeListLoops(const juce::var& reqId, const juce::var& args) 
     }
 
     const juce::var result = explicitFolder.isNotEmpty()
-        ? listLoopsForExplicitFolder(juce::File(explicitFolder), includeFixtures, offset, limit, view)
-        : listLoopsAggregate(includeFixtures, offset, limit, view);
+        ? listLoopsForExplicitFolder(juce::File(explicitFolder), includeFixtures, offset, limit, view, args["query"].toString())
+        : listLoopsAggregate(includeFixtures, offset, limit, view, args["query"].toString());
 
     injectResponseMeta(result.getDynamicObject());
     juce::DynamicObject::Ptr root = new juce::DynamicObject();

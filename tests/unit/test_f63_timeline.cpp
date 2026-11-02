@@ -13,6 +13,7 @@
 #include <agent/McpServer.h>
 #include <shadow/ShadowStateBuffer.h>
 #include "TestFixtures.h"
+#include "DeleteAtExit.h"
 #include <limits>
 #include <iostream>
 using namespace MusiqueBox;
@@ -84,8 +85,8 @@ double f63Frequency(const juce::AudioBuffer<float>& audio, int start, int end) {
 
 TEST_CASE("F63 prepared audio changes at beat eight and fixed pitch stays exact", "[f63]") {
     juce::ScopedJuceInitialiser_GUI gui;
-    const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory)
-        .getChildFile("tocco-f63-" + juce::Uuid().toString());
+    const auto root = TestTempDirs::deleteAtExit(juce::File::getSpecialLocation(juce::File::tempDirectory)
+        .getChildFile("tocco-f63-" + juce::Uuid().toString()));
     REQUIRE(root.createDirectory());
     juce::AudioBuffer<float> tone(1, 264600);
     for (int i = 0; i < tone.getNumSamples(); ++i)
@@ -322,8 +323,8 @@ static void captureF63Second(ProjectState& song, AudioEngine& engine) {
 TEST_CASE("F63 admitted tempo edges capture serialize and reopen through the same domain", "[f63]") {
     for (const double bpm : {10.0, 1000.0}) {
         INFO("Admitted tempo " << bpm);
-        const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory)
-            .getChildFile("tocco-f63-tempo-edge-" + juce::Uuid().toString());
+        const auto root = TestTempDirs::deleteAtExit(juce::File::getSpecialLocation(juce::File::tempDirectory)
+            .getChildFile("tocco-f63-tempo-edge-" + juce::Uuid().toString()));
         REQUIRE(root.createDirectory());
         ProjectState song; song.projectFilePath = root.getChildFile("song.tocco").getFullPathName().toStdString();
         Track track; track.id = "capture"; track.type = TrackType::Audio; track.isArmed = true; track.inputChannel = 0;
@@ -360,8 +361,8 @@ TEST_CASE("F63 persisted track opt-out rejects nonboolean values atomically", "[
 }
 
 TEST_CASE("F63 digital capture crosses tempo meter and pitch changes after count-in", "[f63]") {
-    const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory)
-        .getChildFile("tocco-f63-capture-" + juce::Uuid().toString());
+    const auto root = TestTempDirs::deleteAtExit(juce::File::getSpecialLocation(juce::File::tempDirectory)
+        .getChildFile("tocco-f63-capture-" + juce::Uuid().toString()));
     REQUIRE(root.createDirectory());
     ProjectState song; song.projectFilePath = root.getChildFile("song.tocco").getFullPathName().toStdString();
     Track track; track.id = "capture"; track.type = TrackType::Audio; track.isArmed = true; track.inputChannel = 0;

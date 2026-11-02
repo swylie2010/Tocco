@@ -29,7 +29,7 @@ TEST_CASE("F6 Open The Instrument - Window Lifetime & Focus & Presets", "[f6][pl
 
     SECTION("Loading plugin and opening editor window creates window and focuses on second call") {
         // Load mock synth instrument via command
-        SetTrackInstrumentCommand cmd(&engine, "trk_midi", "Mock Synth", "mock_synth_path");
+        SetTrackInstrumentCommand cmd(&engine, "trk_midi", "Mock Synth", "Mock Synth_mock_identifier");
         REQUIRE(cmd.execute(project));
 
         std::string pluginId = project.tracks[0].inserts[0].id;
@@ -54,7 +54,7 @@ TEST_CASE("F6 Open The Instrument - Window Lifetime & Focus & Presets", "[f6][pl
     }
 
     SECTION("Changing track instrument via UndoStack closes editor window via reconciliation") {
-        SetTrackInstrumentCommand cmd(&engine, "trk_midi", "Mock Synth", "mock_synth_path");
+        SetTrackInstrumentCommand cmd(&engine, "trk_midi", "Mock Synth", "Mock Synth_mock_identifier");
         REQUIRE(undoStack.executeCommand(std::make_unique<SetTrackInstrumentCommand>(cmd), project));
         std::string pluginId = project.tracks[0].inserts[0].id;
 
@@ -73,7 +73,7 @@ TEST_CASE("F6 Open The Instrument - Window Lifetime & Focus & Presets", "[f6][pl
         REQUIRE(mainComp.getPluginWindowForTest("trk_midi", pluginId) == nullptr);
 
         // Reopen window for a new mock synth plugin instance and verify close & reopen cycle
-        SetTrackInstrumentCommand loadSecond(&engine, "trk_midi", "Mock Synth", "mock_synth_path");
+        SetTrackInstrumentCommand loadSecond(&engine, "trk_midi", "Mock Synth", "Mock Synth_mock_identifier");
         REQUIRE(undoStack.executeCommand(std::make_unique<SetTrackInstrumentCommand>(loadSecond), project));
         std::string newPluginId = project.tracks[0].inserts[0].id;
 
@@ -92,7 +92,7 @@ TEST_CASE("F6 Open The Instrument - Window Lifetime & Focus & Presets", "[f6][pl
     SECTION("Rule 25 Requirement-Derived Test: Preset Save & Load State Chunk Integrity") {
         // Musician requirement: Saving plugin state to a preset file and reloading it into a new project
         // MUST round-trip identical parameter states and state chunks.
-        SetTrackInstrumentCommand cmd(&engine, "trk_midi", "Mock Synth", "mock_synth_path");
+        SetTrackInstrumentCommand cmd(&engine, "trk_midi", "Mock Synth", "Mock Synth_mock_identifier");
         REQUIRE(cmd.execute(project));
         std::string pluginId = project.tracks[0].inserts[0].id;
 
@@ -122,7 +122,7 @@ TEST_CASE("F6 Open The Instrument - Window Lifetime & Focus & Presets", "[f6][pl
         jsonObj->setProperty("sustain", 0.8f);
         jsonObj->setProperty("release", 0.3f);
         jsonObj->setProperty("plugin_name", "Mock Synth");
-        jsonObj->setProperty("plugin_path", "mock_synth_path");
+        jsonObj->setProperty("plugin_path", "Mock Synth_mock_identifier");
         jsonObj->setProperty("state_base64", juce::String(savedStateBase64));
 
         juce::DynamicObject::Ptr paramsObj = new juce::DynamicObject();

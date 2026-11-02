@@ -3,6 +3,7 @@
  * Initializes core DAW resources and dispatches either the headless MCP
  * stdio server loop or the native JUCE GUI window message loop.
  */
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -10,6 +11,7 @@
 #include <agent/McpServer.h>
 #include <agent/GuestServiceClient.h>
 #include <agent/ServiceRegistry.h>
+#include <remote/RemoteService.h>
 #include <state/UndoStack.h>
 #include <state/PathUtils.h>
 #include <engine/JobQueue.h>
@@ -31,7 +33,10 @@ static void sehTranslator(unsigned int u, EXCEPTION_POINTERS*) {
 
 #include <common/AppLogger.h>
 #include <common/AppPaths.h>
+#include <state/GeneratedAudioCleanup.h>
 #include <state/ProjectFilePolicy.h>
+#include <state/ProjectPersistence.h>
+#include <common/LoaderErrorMode.h>
 #include <common/RealTimeTripwireReporter.h>
 
 class MainWindow : public juce::DocumentWindow {
@@ -75,8 +80,18 @@ public:
 class ToccoApplication : public juce::JUCEApplication {
 public:
     ToccoApplication() {
+        // F72: a damaged plugin file fails to load instead of freezing Tocco behind an invisible box.
+        MusiqueBox::suppressLoaderErrorBoxes();
 #ifdef TOCCO_TESTING
         MusiqueBox::configureIsolatedTestDataRoot("ToccoE2E");
+        // The test copy opens songs in the checkout; it must never move a file to the Recycle Bin.
+        // Every move is refused, so a tidy still runs and reports what it WOULD have moved.
+        static MusiqueBox::ScopedRecycleBinForTests noRealRecycleBin([](const juce::File&) { return false; });
+        // F72: an E2E names one step of a save in TOCCO_TEST_SAVE_CRASH_AT and this copy dies
+        // there with no clean-up at all, as it would in a crash, to prove what reopens.
+        MusiqueBox::setSaveStepObserverForTests([](const char* step) {
+            if (juce::SystemStats::getEnvironmentVariable("TOCCO_TEST_SAVE_CRASH_AT", {}) == step) std::_Exit(97);
+        });
 #endif
 #if JUCE_WINDOWS
         OleInitialize(NULL);
@@ -249,7 +264,10 @@ public:
                     // F59 s1: an agent edit never lands on top of a half-finished drag.
                     juce::Component::SafePointer<MusiqueBox::MainComponent> safeMain(mainComp);
                     mMcpServer->onBeforeAgentEdit = [safeMain] {
-                        if (safeMain != nullptr) safeMain->cancelArrangeGesture();
+                        if (safeMain != nullptr) {
+                            safeMain->flushPluginEditorChanges();
+                            safeMain->cancelArrangeGesture();
+                        }
                     };
                 }
                 // F53 Q11: open the control channel only now. Every command is answered
@@ -277,6 +295,11 @@ public:
 
     void shutdown() override {
         logMessage("shutdown entered");
+        // The companion singleton outlives the song. Drain its HTTP worker and
+        // release held notes while the project, engine and Undo stack still exist.
+        auto& remote = MusiqueBox::RemoteService::instance();
+        remote.setEnabled(false, mProject.get(), mEngine.get());
+        remote.bindContext(nullptr, nullptr, nullptr);
         // Stopped before the engine goes away, so the last violations of the run
         // are folded and written rather than lost with the process.
         MusiqueBox::RealTimeTripwireReporter::stop();
@@ -287,13 +310,9 @@ public:
                     mainComp->saveSessionState();
                 }
             }
-            std::string projPath = mProject->projectFilePath;
-            std::string jobPath = MusiqueBox::getProjectJobQueueFile(projPath);
-            MusiqueBox::JobQueue::getSharedJobQueue().saveToFile(jobPath);
-
             if (mUndoStack) {
-                std::string undoPath = MusiqueBox::getProjectUndoHistoryFile(projPath);
-                mUndoStack->saveToFile(undoPath, *mProject);
+                logMessage(MusiqueBox::saveHistoryOnQuit(*mProject, *mUndoStack,
+                                                         MusiqueBox::JobQueue::getSharedJobQueue()));
             }
         }
 

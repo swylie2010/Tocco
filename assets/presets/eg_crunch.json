@@ -1,0 +1,74 @@
+{
+    "name": "Crunch Rhythm Guitar",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Electric Guitar",
+    "family": "electric_guitar",
+    "tags": [
+        "guitar",
+        "electric",
+        "crunch",
+        "rock"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz",
+    "inserts": [
+        {
+            "type": "AmpSim",
+            "parameters": {
+                "gain": 4.5,
+                "bass": 2.0,
+                "mid": 3.0,
+                "treble": 1.5,
+                "presence": 2.0,
+                "master": 1.0,
+                "cab_sim": 1.0
+            }
+        }
+    ],
+    "insertion_trim_db": -12.0,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "drive",
+            "label": "Drive",
+            "purpose": "Nearly clean, or crunchy and broken up",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 1,
+                    "max": 8,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "gain"
+                }
+            ],
+            "default": 0.5
+        },
+        {
+            "id": "tone",
+            "label": "Tone",
+            "purpose": "Dark and woody, or bright and biting",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": -6,
+                    "max": 9,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "treble"
+                },
+                {
+                    "min": -4,
+                    "max": 8,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "presence"
+                }
+            ],
+            "default": 0.5
+        }
+    ]
+}

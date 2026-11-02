@@ -1,5 +1,12 @@
 {
     "name": "Button Accordion",
     "type": "sfz",
-    "sfz_path": "assets/sounds/accordion/PRESET Button Accordion HN tuned.sfz"
+    "sfz_path": "assets/sounds/accordion/PRESET Button Accordion HN tuned.sfz",
+    "category": "Organ",
+    "family": "organ",
+    "tags": [
+        "accordion",
+        "free reed",
+        "folk"
+    ]
 }

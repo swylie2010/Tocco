@@ -44,6 +44,7 @@
 #include <juce_core/juce_core.h>
 
 #include "TestFixtures.h"
+#include "MessageDispatchProof.h"
 
 #include <cstdio>
 #include <string>
@@ -157,6 +158,14 @@ TEST_CASE("R27 s2: showing the loop browser returns inside the budget a person w
                 present.size(), elapsedMs, kBuildName, kVisibilityBudgetMs);
 
     CHECK(elapsedMs < kVisibilityBudgetMs);
+    // F74: opening returns before discovery; it must still publish actual rows.
+    const double discoveryDeadline = juce::Time::getMillisecondCounterHiRes() + 5000.0;
+    while (browser->getFilteredFiles().isEmpty()
+           && juce::Time::getMillisecondCounterHiRes() < discoveryDeadline)
+        pumpProofMessages(20);
+    REQUIRE_FALSE(browser->getFilteredFiles().isEmpty());
+    CHECK(browser->getLoopListBox().isVisible());
+    CHECK_FALSE(browser->getLoopListBox().getBounds().isEmpty());
 }
 
 TEST_CASE("R27 s2: the browser's cheap inspection reaches the same verdict as the full one",

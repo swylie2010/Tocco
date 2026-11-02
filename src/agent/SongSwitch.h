@@ -24,7 +24,9 @@ uint64_t currentSongSession();
 
 /**
  * Leaves the current song: cancels its pending jobs (the queue's and the guest's),
- * drops its in-memory proposals, stops any audition, and starts a new session.
+ * drops its in-memory proposals, stops recording/playback and auditions, resets
+ * the transport to zero, and starts a new session. A saved session position may
+ * be explicitly restored afterward.
  * Pass the id of the song being left (it may already have been replaced in
  * memory). Message thread (headless: the server's thread).
  */

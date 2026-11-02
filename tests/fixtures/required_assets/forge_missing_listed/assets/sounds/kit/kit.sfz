@@ -1,0 +1,2 @@
+// F76 fixture instrument. The sample name has a space, as real imported ones do.
+<region> sample=samples/Low C.flac lokey=0 hikey=127 pitch_keycenter=60

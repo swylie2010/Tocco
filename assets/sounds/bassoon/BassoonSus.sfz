@@ -5,6 +5,7 @@
 //   https://github.com/sgossner/VSCO-2-CE -- licence CC0 1.0 (Versilian Studios / Sam Gossner)
 // Changes: samples converted WAV -> FLAC losslessly; default_path folded into each
 //   sample= path so the instrument names only files inside assets/sounds/bassoon/.
+// Changes (F64 corpus check): soft layers' volume= rebalanced for Tocco's velocity curve by tools/f64_content/balance_velocity_layers.py
 
 <control>
 
@@ -44,7 +45,7 @@ hikey=35
 pitch_keycenter=34
 lovel=0
 hivel=62
-volume=6
+volume=0.9
 
 
 <region>
@@ -74,7 +75,7 @@ hikey=70
 pitch_keycenter=69
 lovel=0
 hivel=62
-volume=6
+volume=1.1
 
 
 <region>
@@ -94,7 +95,7 @@ hikey=51
 pitch_keycenter=48
 lovel=0
 hivel=62
-volume=6
+volume=-0.8
 
 
 <region>
@@ -124,7 +125,7 @@ hikey=65
 pitch_keycenter=63
 lovel=0
 hivel=62
-volume=6
+volume=14.4
 
 
 <region>
@@ -134,7 +135,7 @@ hikey=42
 pitch_keycenter=41
 lovel=0
 hivel=62
-volume=6
+volume=1.8
 
 
 <region>

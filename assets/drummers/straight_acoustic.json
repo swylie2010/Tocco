@@ -1,0 +1,29 @@
+{
+  "id": "straight_acoustic",
+  "version": 1,
+  "order": 1,
+  "displayName": "Straight 8ths",
+  "description": "Kick on 1 and 3, snare on 2 and 4, even eighth-note hi-hat. Recorded acoustic kit.",
+  "kit": "acoustic",
+  "replaces": [
+    "chloe_indie"
+  ],
+  "swing": 0.0,
+  "swingGrid": 8,
+  "pushPull": 0.0,
+  "velocityVar": 0.06,
+  "fill": "toms",
+  "groove": {
+    "kick": "9.....3.9.5.....",
+    "snare": "....9.......9...",
+    "ghost": ".......3......2.",
+    "closed_hat": "8.5.8.5.8.5.8.5."
+  },
+  "variation": {
+    "kick": "9.....3.9..5..4."
+  },
+  "intense": {
+    "ride": "8.5.8.5.8.5.8.5.",
+    "closed_hat": "................"
+  }
+}

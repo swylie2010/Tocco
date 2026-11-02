@@ -1,0 +1,7 @@
+# FORGERY (R25 sitting 3 rule 5). Expected verdict: REFUSED, as a malformed entry.
+#
+# An allowlist entry with no reason. It must not silence anything: an allowlist of
+# bare names is indistinguishable from deleting the check, and the tool says so by
+# name rather than quietly accepting the line.
+
+mixOneTrack | lock |

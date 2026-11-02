@@ -1,0 +1,43 @@
+{
+    "name": "Classical Guitar Room",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Plucked Strings",
+    "family": "plucked_strings",
+    "tags": [
+        "guitar",
+        "nylon",
+        "room",
+        "bright"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/acoustic_guitar/SpanishClassicalGuitar-20190618.sfz",
+    "inserts": [
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 150.0,
+                "peak_q": 0.7,
+                "peak_gain": -2.0
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 4500.0,
+                "peak_q": 0.5,
+                "peak_gain": 3.0
+            }
+        },
+        {
+            "type": "Reverb",
+            "parameters": {
+                "room_size": 0.4,
+                "damping": 0.5,
+                "wet_level": 0.22,
+                "dry_level": 0.78
+            }
+        }
+    ],
+    "insertion_trim_db": -2.5
+}

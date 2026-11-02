@@ -202,7 +202,7 @@ inline constexpr std::array<const char*, 250> honestLimits = {
     "- Delete a section: GUI src/ui/MainComponent.cpp:\"Delete Section\" -> DeleteSectionCommand -- Historical manifest does not declare a stable shadow-state control key.",
     "- Select several regions: GUI src/ui/MainComponent.cpp:\"Select All In Section\" -> SetSelectionCommand -- Historical manifest does not declare a stable shadow-state control key.",
     "- Move the selection together: GUI src/ui/MainComponent.cpp:\"Nudge Selection\" -> BatchMoveRegionsCommand -- Historical manifest does not declare a stable shadow-state control key.",
-    "- Shape an automation curve: GUI src/ui/MainComponent.cpp:\"Curve: Exponential\" -> SetAutomationCurveShapeCommand -- Historical manifest does not declare a stable shadow-state control key.",
+    "- Shape an automation curve: GUI src/ui/MainComponentAutomation.cpp:\"Curve: Exponential\" -> SetAutomationCurveShapeCommand -- Historical manifest does not declare a stable shadow-state control key.",
     "- Adopt detected sections: GUI src/ui/AppMenuBarModel.cpp:\"Use This Tempo & Key\" -> AdoptAnalysisCommand -- Menu item is addressed by command id and label, not component geometry.",
     "- Sections via agent: MCP src/agent/McpServer.cpp:\"add_section\" -> AddSectionCommand -- Agent-only surface; it has no on-screen geometry.",
     "- Move a section via agent: MCP src/agent/McpServer.cpp:\"move_section\" -> MoveSectionCommand -- Agent-only surface; it has no on-screen geometry.",

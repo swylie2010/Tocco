@@ -1,0 +1,192 @@
+{
+  "built_by": "tests/fixtures/build_loop_corpus.py",
+  "sample_rate": 44100,
+  "counts": {
+    "played": 10,
+    "synthesised": 10,
+    "total": 20
+  },
+  "note": "Labels were assigned from what each file IS, when it was put here. They are never taken from what the detector returns.",
+  "files": [
+    {
+      "file": "recorded_piano_A1.wav",
+      "label": "played",
+      "description": "acoustic player piano, note A1, recorded with a Zoom H1n",
+      "family": "piano",
+      "source": "FreePats Piano FB 20200401 -- a Francis Bacon player piano recorded in stereo with a Zoom H1n by Piotr Barcz; bank assembled by roberto@zenvoid.org",
+      "url": "http://freepats.zenvoid.org/Piano/honky-tonk-piano.html#PianoFB",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "recorded_piano_C3.wav",
+      "label": "played",
+      "description": "acoustic player piano, note C3, recorded with a Zoom H1n",
+      "family": "piano",
+      "source": "FreePats Piano FB 20200401 -- a Francis Bacon player piano recorded in stereo with a Zoom H1n by Piotr Barcz; bank assembled by roberto@zenvoid.org",
+      "url": "http://freepats.zenvoid.org/Piano/honky-tonk-piano.html#PianoFB",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "recorded_piano_F4.wav",
+      "label": "played",
+      "description": "acoustic player piano, note F4, recorded with a Zoom H1n",
+      "family": "piano",
+      "source": "FreePats Piano FB 20200401 -- a Francis Bacon player piano recorded in stereo with a Zoom H1n by Piotr Barcz; bank assembled by roberto@zenvoid.org",
+      "url": "http://freepats.zenvoid.org/Piano/honky-tonk-piano.html#PianoFB",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "recorded_piano_A5.wav",
+      "label": "played",
+      "description": "acoustic player piano, note A5, recorded with a Zoom H1n",
+      "family": "piano",
+      "source": "FreePats Piano FB 20200401 -- a Francis Bacon player piano recorded in stereo with a Zoom H1n by Piotr Barcz; bank assembled by roberto@zenvoid.org",
+      "url": "http://freepats.zenvoid.org/Piano/honky-tonk-piano.html#PianoFB",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "recorded_piano_C7.wav",
+      "label": "played",
+      "description": "acoustic player piano, note C7, recorded with a Zoom H1n",
+      "family": "piano",
+      "source": "FreePats Piano FB 20200401 -- a Francis Bacon player piano recorded in stereo with a Zoom H1n by Piotr Barcz; bank assembled by roberto@zenvoid.org",
+      "url": "http://freepats.zenvoid.org/Piano/honky-tonk-piano.html#PianoFB",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "recorded_bass_drum.wav",
+      "label": "played",
+      "description": "acoustic bass drum, on every half bar",
+      "family": "drum kit",
+      "source": "FreePats ColomboADK 20200530, from the Colombo Hydrogen Drumkit 1.0 -- a recorded acoustic drum kit; bank assembled by roberto@zenvoid.org",
+      "url": "http://freepats.zenvoid.org/Drums/acoustic-drums.html",
+      "licence": "GPL-2.0"
+    },
+    {
+      "file": "recorded_snare.wav",
+      "label": "played",
+      "description": "acoustic snare, backbeat",
+      "family": "drum kit",
+      "source": "FreePats ColomboADK 20200530, from the Colombo Hydrogen Drumkit 1.0 -- a recorded acoustic drum kit; bank assembled by roberto@zenvoid.org",
+      "url": "http://freepats.zenvoid.org/Drums/acoustic-drums.html",
+      "licence": "GPL-2.0"
+    },
+    {
+      "file": "recorded_closed_hihat.wav",
+      "label": "played",
+      "description": "acoustic closed hi-hat, eighths",
+      "family": "drum kit",
+      "source": "FreePats ColomboADK 20200530, from the Colombo Hydrogen Drumkit 1.0 -- a recorded acoustic drum kit; bank assembled by roberto@zenvoid.org",
+      "url": "http://freepats.zenvoid.org/Drums/acoustic-drums.html",
+      "licence": "GPL-2.0"
+    },
+    {
+      "file": "recorded_ride_cymbal.wav",
+      "label": "played",
+      "description": "acoustic ride cymbal, quarters",
+      "family": "drum kit",
+      "source": "FreePats ColomboADK 20200530, from the Colombo Hydrogen Drumkit 1.0 -- a recorded acoustic drum kit; bank assembled by roberto@zenvoid.org",
+      "url": "http://freepats.zenvoid.org/Drums/acoustic-drums.html",
+      "licence": "GPL-2.0"
+    },
+    {
+      "file": "recorded_low_tom.wav",
+      "label": "played",
+      "description": "acoustic low tom, on every half bar",
+      "family": "drum kit",
+      "source": "FreePats ColomboADK 20200530, from the Colombo Hydrogen Drumkit 1.0 -- a recorded acoustic drum kit; bank assembled by roberto@zenvoid.org",
+      "url": "http://freepats.zenvoid.org/Drums/acoustic-drums.html",
+      "licence": "GPL-2.0"
+    },
+    {
+      "file": "synth_sine_0080hz.wav",
+      "label": "synthesised",
+      "description": "pure sine at 80 Hz, written by this script",
+      "family": "generated",
+      "source": "tests/fixtures/build_loop_corpus.py",
+      "url": "",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "synth_sine_0110hz.wav",
+      "label": "synthesised",
+      "description": "pure sine at 110 Hz, written by this script",
+      "family": "generated",
+      "source": "tests/fixtures/build_loop_corpus.py",
+      "url": "",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "synth_sine_0220hz.wav",
+      "label": "synthesised",
+      "description": "pure sine at 220 Hz, written by this script",
+      "family": "generated",
+      "source": "tests/fixtures/build_loop_corpus.py",
+      "url": "",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "synth_sine_0440hz.wav",
+      "label": "synthesised",
+      "description": "pure sine at 440 Hz, written by this script",
+      "family": "generated",
+      "source": "tests/fixtures/build_loop_corpus.py",
+      "url": "",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "synth_sine_0880hz.wav",
+      "label": "synthesised",
+      "description": "pure sine at 880 Hz, written by this script",
+      "family": "generated",
+      "source": "tests/fixtures/build_loop_corpus.py",
+      "url": "",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "synth_stack_0082hz.wav",
+      "label": "synthesised",
+      "description": "additive stack on 82.4 Hz -- exact octaves and fifths, no overtone series, no attack transient, no noise floor",
+      "family": "generated",
+      "source": "tests/fixtures/build_loop_corpus.py",
+      "url": "",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "synth_stack_0110hz.wav",
+      "label": "synthesised",
+      "description": "additive stack on 110 Hz -- exact octaves and fifths, no overtone series, no attack transient, no noise floor",
+      "family": "generated",
+      "source": "tests/fixtures/build_loop_corpus.py",
+      "url": "",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "synth_stack_0165hz.wav",
+      "label": "synthesised",
+      "description": "additive stack on 164.8 Hz -- exact octaves and fifths, no overtone series, no attack transient, no noise floor",
+      "family": "generated",
+      "source": "tests/fixtures/build_loop_corpus.py",
+      "url": "",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "synth_stack_0220hz.wav",
+      "label": "synthesised",
+      "description": "additive stack on 220 Hz -- exact octaves and fifths, no overtone series, no attack transient, no noise floor",
+      "family": "generated",
+      "source": "tests/fixtures/build_loop_corpus.py",
+      "url": "",
+      "licence": "CC0 1.0 Universal"
+    },
+    {
+      "file": "synth_stack_0330hz.wav",
+      "label": "synthesised",
+      "description": "additive stack on 329.6 Hz -- exact octaves and fifths, no overtone series, no attack transient, no noise floor",
+      "family": "generated",
+      "source": "tests/fixtures/build_loop_corpus.py",
+      "url": "",
+      "licence": "CC0 1.0 Universal"
+    }
+  ]
+}

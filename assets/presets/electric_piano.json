@@ -1,5 +1,14 @@
 {
     "name": "Electric Piano",
     "type": "sfz",
-    "sfz_path": "assets/sounds/electric_piano/FM-Piano2 20161112.sfz"
+    "sfz_path": "assets/sounds/electric_piano/FM-Piano2 20161112.sfz",
+    "category": "Electric Piano",
+    "family": "electric_piano",
+    "tags": [
+        "electric",
+        "keys",
+        "fm",
+        "80s"
+    ],
+    "insertion_trim_db": -0.5
 }

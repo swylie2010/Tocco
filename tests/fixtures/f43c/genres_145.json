@@ -1,0 +1,10 @@
+{
+  "provenance": {"sample_size": 12, "source": "F43c Rule 25 fixture"},
+  "genres": {
+    "Fixture Electronic": {
+      "sample_size": 12,
+      "tempo": {"mean": 145.0, "std": 3.0},
+      "drummer_characters": {"synthia_electronic": 10, "leo_pop": 2}
+    }
+  }
+}

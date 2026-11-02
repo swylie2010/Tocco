@@ -1,0 +1,267 @@
+//+ Name: Tocco Hand Percussion
+//+ Generator: F65 (2026-10-14) drum synthesizer v1
+
+<global>
+ ampeg_release=0.08
+ loop_mode=one_shot
+
+// Tambourine
+<group>
+ key=54
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/054_Tambourine_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/054_Tambourine_v1_rr2.wav
+<group>
+ key=54
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/054_Tambourine_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/054_Tambourine_v2_rr2.wav
+<group>
+ key=54
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/054_Tambourine_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/054_Tambourine_v3_rr2.wav
+
+// Cowbell
+<group>
+ key=56
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/056_Cowbell_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/056_Cowbell_v1_rr2.wav
+<group>
+ key=56
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/056_Cowbell_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/056_Cowbell_v2_rr2.wav
+<group>
+ key=56
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/056_Cowbell_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/056_Cowbell_v3_rr2.wav
+
+// High Bongo
+<group>
+ key=60
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/060_HighBongo_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/060_HighBongo_v1_rr2.wav
+<group>
+ key=60
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/060_HighBongo_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/060_HighBongo_v2_rr2.wav
+<group>
+ key=60
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/060_HighBongo_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/060_HighBongo_v3_rr2.wav
+
+// Low Bongo
+<group>
+ key=61
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/061_LowBongo_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/061_LowBongo_v1_rr2.wav
+<group>
+ key=61
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/061_LowBongo_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/061_LowBongo_v2_rr2.wav
+<group>
+ key=61
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/061_LowBongo_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/061_LowBongo_v3_rr2.wav
+
+// Muted High Conga
+<group>
+ key=62
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/062_MutedHighConga_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/062_MutedHighConga_v1_rr2.wav
+<group>
+ key=62
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/062_MutedHighConga_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/062_MutedHighConga_v2_rr2.wav
+<group>
+ key=62
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/062_MutedHighConga_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/062_MutedHighConga_v3_rr2.wav
+
+// Open High Conga
+<group>
+ key=63
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/063_OpenHighConga_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/063_OpenHighConga_v1_rr2.wav
+<group>
+ key=63
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/063_OpenHighConga_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/063_OpenHighConga_v2_rr2.wav
+<group>
+ key=63
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/063_OpenHighConga_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/063_OpenHighConga_v3_rr2.wav
+
+// Low Conga
+<group>
+ key=64
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/064_LowConga_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/064_LowConga_v1_rr2.wav
+<group>
+ key=64
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/064_LowConga_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/064_LowConga_v2_rr2.wav
+<group>
+ key=64
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/064_LowConga_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/064_LowConga_v3_rr2.wav
+
+// Shaker
+<group>
+ key=70
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/070_Shaker_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/070_Shaker_v1_rr2.wav
+<group>
+ key=70
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/070_Shaker_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/070_Shaker_v2_rr2.wav
+<group>
+ key=70
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/070_Shaker_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/070_Shaker_v3_rr2.wav
+
+// Clave
+<group>
+ key=75
+ lovel=0 hivel=55
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/075_Clave_v1_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/075_Clave_v1_rr2.wav
+<group>
+ key=75
+ lovel=56 hivel=89
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/075_Clave_v2_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/075_Clave_v2_rr2.wav
+<group>
+ key=75
+ lovel=90 hivel=127
+<region>
+ lorand=0.0 hirand=0.5
+ sample=samples/075_Clave_v3_rr1.wav
+<region>
+ lorand=0.5 hirand=1.0
+ sample=samples/075_Clave_v3_rr2.wav

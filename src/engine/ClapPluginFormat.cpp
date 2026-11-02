@@ -1,5 +1,6 @@
 #include <engine/ClapPluginFormat.h>
 #include <engine/MockPluginSupport.h>
+#include <engine/ClapHost.h>
 
 namespace MusiqueBox {
 
@@ -14,12 +15,12 @@ juce::String ClapPluginFormat::getNameOfPluginFromIdentifier(const juce::String&
     return f.getFileNameWithoutExtension();
 }
 
-bool ClapPluginFormat::pluginNeedsRescanning(const juce::PluginDescription&) {
-    return false;
+bool ClapPluginFormat::pluginNeedsRescanning(const juce::PluginDescription& d) {
+    return juce::File(d.fileOrIdentifier).getLastModificationTime() != d.lastFileModTime;
 }
 
 bool ClapPluginFormat::doesPluginStillExist(const juce::PluginDescription& description) {
-    if (description.fileOrIdentifier.endsWith("_mock_identifier") || description.fileOrIdentifier.endsWith(".clap"))
+    if (MockPlugins::enabled() && description.fileOrIdentifier.startsWith("Mock CLAP"))
         return true;
     return juce::File(description.fileOrIdentifier).existsAsFile();
 }
@@ -59,23 +60,7 @@ void ClapPluginFormat::findAllTypesForFile(juce::OwnedArray<juce::PluginDescript
     if (!fileMightContainThisPluginType(fileOrIdentifier))
         return;
 
-    juce::File file(fileOrIdentifier);
-
-    auto* desc = new juce::PluginDescription();
-    desc->name = getNameOfPluginFromIdentifier(fileOrIdentifier);
-    desc->descriptiveName = desc->name;
-    desc->pluginFormatName = "CLAP";
-    desc->category = desc->name.containsIgnoreCase("synth") || desc->name.containsIgnoreCase("instrument") ? "Synth" : "Effect";
-    desc->manufacturerName = "CLAP Vendor";
-    desc->version = "1.0.0";
-    desc->fileOrIdentifier = fileOrIdentifier;
-    desc->lastFileModTime = file.getLastModificationTime();
-    desc->numInputChannels = 2;
-    desc->numOutputChannels = 2;
-    desc->isInstrument = desc->name.containsIgnoreCase("synth") || desc->name.containsIgnoreCase("instrument");
-    desc->uniqueId = static_cast<int>(fileOrIdentifier.hash());
-
-    results.add(desc);
+    discoverClap(fileOrIdentifier, results);
 }
 
 void ClapPluginFormat::createPluginInstance(const juce::PluginDescription& description,
@@ -88,7 +73,14 @@ void ClapPluginFormat::createPluginInstance(const juce::PluginDescription& descr
             return;
         }
     }
-    callback(nullptr, "CLAP binary loader: file '" + description.fileOrIdentifier + "' does not export CLAP entrypoint");
+    std::unique_ptr<juce::AudioPluginInstance> instance;
+    juce::String error;
+    try {
+        instance = loadClap(description);
+        instance->setRateAndBufferSizeDetails(initialSampleRate, initialBufferSize);
+    } catch (const std::exception& e) { error = e.what(); }
+      catch (...) { error = "CLAP initialization failed with an unknown exception."; }
+    callback(std::move(instance), error);
 }
 
 } // namespace MusiqueBox

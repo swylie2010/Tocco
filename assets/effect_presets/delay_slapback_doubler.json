@@ -1,0 +1,11 @@
+{
+  "name": "Slapback Doubler",
+  "effect_type": "Delay",
+  "parameters": {
+    "delay_ms": 95.0,
+    "feedback": 0.15,
+    "mix": 0.28,
+    "sync": 0.0,
+    "sync_beats": 0.5
+  }
+}

@@ -1,5 +1,13 @@
 {
     "name": "Synth Brass",
     "type": "sfz",
-    "sfz_path": "assets/sounds/brass/SynthBrass2 20240610.sfz"
+    "sfz_path": "assets/sounds/brass/SynthBrass2 20240610.sfz",
+    "category": "Brass",
+    "family": "brass",
+    "tags": [
+        "brass",
+        "synth",
+        "80s"
+    ],
+    "insertion_trim_db": -3.5
 }

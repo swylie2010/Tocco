@@ -1,0 +1,53 @@
+{
+    "name": "Musette Accordion",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Organ",
+    "family": "organ",
+    "tags": [
+        "accordion",
+        "musette",
+        "french",
+        "folk"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/accordion/PRESET Button Accordion HN tuned.sfz",
+    "inserts": [
+        {
+            "type": "Chorus",
+            "parameters": {
+                "rate": 5.5,
+                "depth": 3.0,
+                "mix": 0.5
+            }
+        }
+    ],
+    "insertion_trim_db": 3.0,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "musette",
+            "label": "Musette",
+            "purpose": "One plain reed, or two reeds beating against each other",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 0,
+                    "max": 4,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "depth"
+                },
+                {
+                    "min": 0,
+                    "max": 0.6666666666666666,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "mix"
+                }
+            ],
+            "default": 0.75
+        }
+    ]
+}

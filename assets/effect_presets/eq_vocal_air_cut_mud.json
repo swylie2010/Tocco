@@ -1,0 +1,17 @@
+{
+  "name": "Vocal Air & Mud Cut",
+  "effect_type": "EQ",
+  "parameters": {
+    "hp_freq": 95.0,
+    "hp_q": 0.707,
+    "low_freq": 220.0,
+    "low_gain": -2.5,
+    "peak_freq": 2800.0,
+    "peak_q": 1.2,
+    "peak_gain": 2.0,
+    "high_freq": 9500.0,
+    "high_gain": 3.5,
+    "lp_freq": 19500.0,
+    "lp_q": 0.707
+  }
+}

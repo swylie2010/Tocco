@@ -8,6 +8,7 @@
 #include <agent/FocusedMusicalContext.h>
 #include <agent/MusicalOptions.h>
 #include <packs/StylePackStore.h>
+#include <theory/OperationFamily.h>
 #include <ui/MetalLookAndFeel.h>
 #include <algorithm>
 #include <cmath>
@@ -44,10 +45,11 @@ const std::vector<ChoiceRow>& tuningRows() {
                               {"A above middle C (440 Hz)", 440.0}}}};
     return rows;
 }
-const char* kPurpose[] = {
-    "Same chords, stacked differently: darker, brighter, tighter or wider. Try it when chords sound muddy, thin or plain.",
-    "Same notes, different timing. Try it when a part feels too busy, too empty, or stiff.",
-    "Plays the selected notes in another tuning system, one step per note. For sound experiments."};
+/** F76: the family behind a menu id (ids are 1-based positions in the registry). */
+const MusicalOperationFamily& familyAt(int id) {
+    const auto& all = musicalOperationFamilies();
+    return all[static_cast<size_t>(juce::jlimit(1, static_cast<int>(all.size()), id) - 1)];
+}
 
 const std::vector<ChoiceRow>& rowsFor(int family) {
     return family == 2 ? rhythmRows() : family == 3 ? tuningRows() : voicingRows();
@@ -104,6 +106,13 @@ juce::String plainChecks(const juce::var& c) {
     if (has("max_notes_per_onset")) line("Most notes played at once: " + c.getProperty("max_notes_per_onset", 0).toString());
     if (auto* checks = c.getProperty("declared_checks", {}).getArray())
         for (const auto& d : *checks) line("Pack check - " + d.getProperty("detail", "").toString() + ": " + yesNo(d.getProperty("passed", false)));
+    // F76: a registered family says how its own checks read (OperationFamily.h checkWords).
+    for (const auto& family : musicalOperationFamilies())
+        for (const auto& words : family.checkWords) {
+            if (!has(words.key.c_str())) continue;
+            const auto value = c.getProperty(words.key.c_str(), {});
+            line(juce::String(words.sentence) + ": " + (value.isBool() ? yesNo(value) : value.toString()));
+        }
     return t;
 }
 
@@ -122,8 +131,8 @@ ExploreOptionsPanel::ExploreOptionsPanel(ProjectState& project, std::function<vo
                                static_cast<juce::Component*>(&mStatus)})
         addAndMakeVisible(c);
     for (size_t i = 0; i < mChoices.size(); ++i) { addAndMakeVisible(mChoiceLabels[i]); addAndMakeVisible(mChoices[i]); }
-    mFamily.addItem("Voicings (how chords are stacked)", 1); mFamily.addItem("Rhythm (when notes play)", 2);
-    mFamily.addItem("Tuning (pitch experiments)", 3); mFamily.addItem("Style pack (try a musical style)", kStylePackFamily);
+    int menuId = 1;   // F76: one menu entry per registered family, in registry order
+    for (const auto& family : musicalOperationFamilies()) mFamily.addItem(juce::String(family.menuLabel), menuId++);
     mChoices[0].onChange = [this] { if (mFamily.getSelectedId() == kStylePackFamily) packChanged(); };
     mFamily.setTitle("Kind of musical option"); mOptions.setTitle("Calculated options");
     mIntention.setTitle("What you want, in words"); mSteps.setTitle("Tuning steps, one per note");
@@ -220,8 +229,32 @@ void ExploreOptionsPanel::packChanged() {
     resized();
 }
 
+/** F76: a registered family that declares its questions gets exactly those rows; nothing else to wire. */
+void ExploreOptionsPanel::showDeclaredQuestions(const MusicalOperationFamily& family) {
+    mRowsUsed = 0;
+    for (size_t i = 0; i < mChoices.size(); ++i) { mChoiceLabels[i].setVisible(false); mChoices[i].setVisible(false); }
+    for (size_t i = 0; i < family.questions.size() && i < mChoices.size(); ++i) {
+        juce::StringArray words;
+        for (const auto& c : family.questions[i].choices) words.add(juce::String(c.words));
+        showRow(i, juce::String(family.questions[i].question), words, 0);
+    }
+    mSteps.setVisible(false);
+    mPurpose.setText(juce::String(family.purpose), juce::dontSendNotification);
+    resized();
+}
+
+void ExploreOptionsPanel::addDeclaredChoices(const MusicalOperationFamily& family, juce::var& c) const {
+    for (size_t i = 0; i < family.questions.size() && i < mChoices.size(); ++i) {
+        const auto& q = family.questions[i];
+        if (q.choices.empty()) continue;
+        const int index = juce::jlimit(0, static_cast<int>(q.choices.size()) - 1, mChoices[i].getSelectedId() - 1);
+        const auto& value = q.choices[static_cast<size_t>(index)].value;
+        if (!value.isVoid()) put(c, q.field.c_str(), value);   // void = "not declared": the operation's default
+    }
+}
+
 void ExploreOptionsPanel::familyChanged() {
-    const int family = juce::jlimit(1, kStylePackFamily, mFamily.getSelectedId());
+    const int family = juce::jlimit(1, familyCount(), mFamily.getSelectedId());
     mOptions.clear(juce::dontSendNotification); mResults.clear(); mResultId.clear();
     if (family == kStylePackFamily) {
         mSteps.setVisible(false);
@@ -232,6 +265,7 @@ void ExploreOptionsPanel::familyChanged() {
         packChanged();
         return;
     }
+    if (family > kStylePackFamily) { showDeclaredQuestions(familyAt(family)); return; }
     mRowsUsed = 0;
     const auto& rows = rowsFor(family);
     for (size_t i = 0; i < mChoices.size(); ++i) {
@@ -246,7 +280,7 @@ void ExploreOptionsPanel::familyChanged() {
         mRowsUsed = static_cast<int>(i) + 1;
     }
     mSteps.setVisible(family == 3);
-    mPurpose.setText(kPurpose[family - 1], juce::dontSendNotification);
+    mPurpose.setText(juce::String(familyAt(family).purpose), juce::dontSendNotification);
     resized();
 }
 
@@ -315,17 +349,17 @@ bool ExploreOptionsPanel::addTuningChoices(juce::var& c, std::string& error) con
 }
 
 juce::var ExploreOptionsPanel::buildRequest(std::string& error) const {
-    static const char* operations[] = {"propose_voicings", "propose_rhythm_variants", "map_tuning_degrees", "apply_style_pack"};
-    const int family = juce::jlimit(1, kStylePackFamily, mFamily.getSelectedId());
+    const int family = juce::jlimit(1, familyCount(), mFamily.getSelectedId());
     auto request = object();
-    put(request, "operation", operations[family - 1]);
+    put(request, "operation", juce::String(familyAt(family).name));
     put(request, "source_revision", juce::String(focusedSongRevision(mProject)));
     put(request, "selection_revision", juce::String(focusedSelectionRevision(mProject)));
     put(request, "intention", mIntention.getText().trim().isEmpty() ? juce::String("Explore musical options") : mIntention.getText().trim());
     put(request, "max_results", 3);
     put(request, "seed", 0);
     auto constraints = object();
-    if (family == 1) addVoicingChoices(constraints);
+    if (family > kStylePackFamily) addDeclaredChoices(familyAt(family), constraints);
+    else if (family == 1) addVoicingChoices(constraints);
     else if (family == 2) addRhythmChoices(constraints);
     else if (family == kStylePackFamily) { if (!addPackChoices(request, constraints, error)) return {}; }
     else if (!addTuningChoices(constraints, error)) return {};
@@ -385,6 +419,8 @@ void ExploreOptionsPanel::sendToReview() {
     showStatus("Option " + label.upToFirstOccurrenceOf(":", false, false) + " is in Review Musical Options. Hear it, then Keep or Reject.");
     if (mOnSent) mOnSent(sent.data.getProperty("proposal_id", "").toString().toStdString());
 }
+
+int ExploreOptionsPanel::familyCount() { return static_cast<int>(musicalOperationFamilies().size()); }
 
 void ExploreOptionsPanel::showStatus(const juce::String& sentence) {
     mStatus.setText(sentence, juce::dontSendNotification);

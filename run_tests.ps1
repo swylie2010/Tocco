@@ -19,7 +19,8 @@ if (Test-Path $preflight) {
 
 $CMakePath = Get-Command cmake -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
 if (-not $CMakePath) {
-    $CMakePath = "C:\Users\user\.platformio\packages\tool-cmake\bin\cmake.exe"
+    $CMakePath = Join-Path $env:USERPROFILE ".platformio\packages\tool-cmake\bin\cmake.exe"
+    if (-not (Test-Path $CMakePath)) { Write-Error "[run_tests] CMake 3.20 or newer was not found on PATH. See developer/BUILDING.md."; exit 1 }
 }
 
 Write-Host "Using CMake at: $CMakePath"

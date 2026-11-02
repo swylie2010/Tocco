@@ -10,6 +10,7 @@
 #include <common/SfzDependencies.h>
 #include <juce_cryptography/juce_cryptography.h>
 #include <engine/PreviewSources.h>
+#include <state/UserPatches.h>
 #include <set>
 #include <cmath>
 
@@ -35,7 +36,8 @@ void decoratePreset(juce::DynamicObject& object, const juce::String& type) {
     data->setProperty("available", available);
     data->setProperty("unavailable_reason", juce::String(reason));
     data->setProperty("audition_reference", "Fixed -9 dB audition fader; three registers/velocities; correction targets -20 dBFS RMS / -6 dBFS peak; at most +6 dB boost");
-    data->setProperty("insertion_trim_db", 0.0);
+    // F64: the patch's own measured trim, applied on Use on track (0 when it has none).
+    data->setProperty("insertion_trim_db", double(data->getProperty("insertion_trim_db")));
     data->setProperty("preview_ready", available && type != "vst");
     if (type == "vst") {
         data->setProperty("available", juce::var());
@@ -87,6 +89,20 @@ void appendSoundBanks(juce::Array<juce::var>& rows) {
         for (const auto& row : rows) if (row["sfz_path"].toString() == relative) present = true;
         if (present) continue;
         rows.add(soundBankRow(file, relative));
+    }
+}
+
+/** F64: the musician's saved patches, keyed "user:<stem>" so they can never be
+ *  mistaken for (or shadow) a shipped preset file of the same stem. */
+void appendUserPatches(juce::Array<juce::var>& rows) {
+    for (const auto& file : userPatchFiles()) {
+        auto row = catalogRow(file);
+        auto* data = row.getDynamicObject();
+        if (data == nullptr) continue;
+        const auto key = juce::String(kUserPatchPrefix) + file.getFileNameWithoutExtension();
+        data->setProperty("preset", key); data->setProperty("asset_id", key);
+        data->setProperty("category", "My Patches");
+        rows.add(row);
     }
 }
 
@@ -167,7 +183,7 @@ void applyTrim(InstrumentAuditionResult& result, bool bypass) {
     data->setProperty("bypassed", bypass); data->setProperty("insertion_trim_db", 0.0);
     data->setProperty("reference_fader_db", -9.0);
     data->setProperty("source_to_preview_db", -9.0 + applied);
-    data->setProperty("reference", "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Insertion uses its original mix level.");
+    data->setProperty("reference", "Fixed -9 dB audition fader; correction targets -20 dBFS full-phrase RMS / -6 dBFS peak; at most +6 dB boost. Bypass disables correction. Use on track plays at the patch's own measured trim (insertion_trim_db), not this preview correction.");
     data->setProperty("listening_verdict", "pending");
     result.audio->applyGain(float(std::pow(10.0, applied / 20.0)));
 }
@@ -209,7 +225,44 @@ static void appendMeasuredLevels(juce::Array<juce::var>& rows) {
     }
 }
 
-juce::var instrumentAuditionCatalog(int offset, int limit) {
+const juce::StringArray& shelfFamilies() {
+    static const juce::StringArray families{"piano", "electric_piano", "organ", "plucked_strings",
+        "electric_guitar", "bass", "bowed_strings", "brass", "winds", "tuned_percussion",
+        "synth_lead", "synth_pad"};
+    return families;
+}
+
+juce::String familyLabel(const juce::String& family) {
+    if (family.isEmpty() || family == "other") return "Other sounds";
+    const auto words = family.replaceCharacter('_', ' ');
+    return words.substring(0, 1).toUpperCase() + words.substring(1);
+}
+
+/** Everything a search may match in one row, lower case, words separated by spaces. */
+static juce::String searchableText(const juce::var& row) {
+    juce::StringArray parts{row["name"].toString(), row["category"].toString(), familyLabel(row["family"].toString())};
+    if (const auto* tags = row["tags"].getArray()) for (const auto& tag : *tags) parts.add(tag.toString());
+    return parts.joinIntoString(" ").toLowerCase();
+}
+
+juce::Array<juce::var> searchInstrumentRows(const juce::Array<juce::var>& rows, const juce::String& query,
+                                            const juce::String& family) {
+    juce::StringArray words;
+    words.addTokens(query.toLowerCase().trim(), " \t,", "\"");
+    words.removeEmptyStrings();
+    juce::Array<juce::var> out;
+    for (const auto& row : rows) {
+        const auto rowFamily = row["family"].toString();
+        if (family.isNotEmpty() && (family == "other" ? rowFamily.isNotEmpty() : rowFamily != family)) continue;
+        const auto text = searchableText(row);
+        bool all = true;
+        for (const auto& w : words) all = all && text.contains(w);
+        if (all) out.add(row);
+    }
+    return out;
+}
+
+juce::var instrumentAuditionCatalog(int offset, int limit, const juce::String& query, const juce::String& family) {
     juce::DynamicObject::Ptr result = new juce::DynamicObject();
     juce::Array<juce::var> rows;
     try {
@@ -220,13 +273,50 @@ juce::var instrumentAuditionCatalog(int offset, int limit) {
             if (file.getFileName().startsWithIgnoreCase("mock_")) continue;
             auto row = catalogRow(file); if (!row.isVoid()) rows.add(row);
         }
-        appendSoundBanks(rows); appendMeasuredLevels(rows);
+        appendUserPatches(rows);
+        appendSoundBanks(rows);
+        if (query.isNotEmpty() || family.isNotEmpty()) rows = searchInstrumentRows(rows, query, family);
+        appendMeasuredLevels(rows);
         juce::Array<juce::var> page;
         for (int i = std::max(0, offset); i < std::min(rows.size(), offset + juce::jlimit(1, 100, limit)); ++i) page.add(rows[i]);
         result->setProperty("total", rows.size()); result->setProperty("items", page);
-        if (rows.isEmpty()) result->setProperty("error", "No installed instrument presets are available.");
+        // A search that matches nothing is an answer, not a failure.
+        if (rows.isEmpty() && query.isEmpty() && family.isEmpty())
+            result->setProperty("error", "No installed instrument presets are available.");
+        else if (rows.isEmpty())
+            result->setProperty("message", "No instrument matches. Try fewer words, or no family.");
     } catch (const std::exception& e) { result->setProperty("error", juce::String(e.what())); }
     return juce::var(result.get());
+}
+
+bool patchEffectsMatch(const std::string& presetName, bool presetBringsEffects, const Track& track) {
+    std::string onTrack;   // whose effects are on the track; "" when no patch brought any
+    for (const auto& fx : track.inserts)
+        if (!fx.ownerPatch.empty()) { onTrack = fx.ownerPatch; break; }
+    return onTrack.empty() ? !presetBringsEffects : onTrack == presetName;
+}
+
+std::string auditionRefusal(const Track& track) {
+    // Only an external plugin needs its own interface to play. Tocco's built-in
+    // effects -- which a patch such as Bright Grand brings (F64) -- render offline
+    // like any song, so the preview plays the patch as it will sound on the track.
+    for (const auto& fx : track.inserts)
+        if (fx.type == EffectType::VstPlugin) return "External plugin previews require their own instrument interface.";
+    return {};
+}
+
+juce::Array<juce::var> collectAllCatalogRows(const std::function<juce::var(int, int)>& pager) {
+    juce::Array<juce::var> rows;
+    // Page until the catalogue's own total is reached. An empty page also stops the
+    // loop, so a catalogue that shrinks between pages cannot spin forever.
+    for (int total = 1; rows.size() < total;) {
+        const auto page = pager(rows.size(), 100);
+        const auto* items = page["items"].getArray();
+        if (items == nullptr || items->isEmpty()) break;
+        rows.addArray(*items);
+        total = static_cast<int>(page["total"]);
+    }
+    return rows;
 }
 
 /** The fixed -9 dB monitor fader avoids the master protection's knee. */
@@ -239,7 +329,7 @@ static ProjectState referenceSong(const std::string& preset, std::vector<int>& n
     track.volumeDb = -9.0f; song.tracks.push_back(track);
     SetTrackInstrumentCommand select(nullptr, track.id, preset);
     if (!select.execute(song)) throw std::runtime_error(select.getErrorMessage());
-    if (!song.tracks[0].inserts.empty()) throw std::runtime_error("External plugin previews require their own instrument interface.");
+    if (const auto why = auditionRefusal(song.tracks[0]); !why.empty()) throw std::runtime_error(why);
     notes = referenceNotes(song.tracks[0], song, error);
     if (notes.empty()) throw std::runtime_error(error);
     addReferencePhrase(song.tracks[0], notes);
@@ -257,10 +347,16 @@ InstrumentAuditionResult renderInstrumentAudition(const std::string& preset, int
         OfflineRenderParams params; params.endBeat = 30.0; params.sampleRate = rate; params.isCancelled = cancelled;
         auto rendered = OfflineRenderService::renderToBuffer(song, params);
         if (!rendered.success) throw std::runtime_error(rendered.errorMessage);
+        // F64: files can all be present and the player still refuse the instrument (the
+        // 600 MB budget, 2026-10-12). The track is then silent; a preview of silence
+        // under the patch's name would be a failed preview passed off as a quiet one.
+        if (!rendered.instrumentWarnings.empty()) throw std::runtime_error(rendered.instrumentWarnings.front());
         result.audio = std::make_shared<juce::AudioBuffer<float>>(std::move(rendered.buffer));
         result.metadata = measureReference(*result.audio, rate, notes);
         result.metadata.getDynamicObject()->setProperty("preset", juce::String(preset));
-        applyTrim(result, bypass); result.ok = true;
+        applyTrim(result, bypass);
+        result.metadata.getDynamicObject()->setProperty("insertion_trim_db", song.tracks[0].patchTrimDb);   // F64
+        result.ok = true;
     } catch (const std::exception& e) { result.error = e.what(); }
     return result;
 }

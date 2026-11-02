@@ -29,15 +29,19 @@
 #include "MediaStream.h"
 #include "DiskRender.h"
 #include "RecordFileWriter.h"
+#include "LiveArpeggiator.h"
+#include "GuitarAmp.h"
 #include <optional>
 #include <vector>
 #include <array>
+#include <limits>
 #include <algorithm>
 #include <cmath>
 #include <map>
 #include <string>
 #include <string_view>
 #include <common/LockFreeSnapshotHandler.h>
+#include <engine/CallbackTiming.h>
 
 namespace MusiqueBox {
 
@@ -100,6 +104,14 @@ inline constexpr float kSynthVoiceLevel = 0.25f;
  *  F64 stage 1: everything after `buffer` comes from the .sfz settings the
  *  player now honours (see engine/SfzRegionSettings.h). The audio thread
  *  only reads these; they are fixed once the instrument is published. */
+/** F64: a recording whose buffer is already allocated (and counted against the
+ *  600 MB budget) but not yet filled. AudioEngine.cpp's decodeSfzSamples fills a
+ *  list of them several at once; each has its own reader, so they share nothing. */
+struct PendingSfzDecode {
+    std::unique_ptr<juce::AudioFormatReader> reader;
+    std::shared_ptr<juce::AudioBuffer<float>> buffer;
+};
+
 struct SampledInstrumentSound {
     int rootNote{60};
     int loNote{0};
@@ -214,6 +226,21 @@ struct SynthVoice {
 
     SynthVoice() = default;
     ~SynthVoice() {
+        if (instrumentSnapshot != nullptr) {
+            instrumentSnapshot->refCount.fetch_sub(1, std::memory_order_release);
+            instrumentSnapshot = nullptr;
+        }
+    }
+
+    /** F73: silent at once, and lets go of its instrument -- exactly what falling silent
+        at the end of a release does, without the release. For a voice whose track is no
+        longer in the song: nothing renders it any more, so it would never get there.
+        Real-time safe (one atomic decrement). */
+    void silenceNow() {
+        amplitude = 0.0f;
+        envelopeState = 0;
+        pitch = -1;
+        sustainHeld = false;
         if (instrumentSnapshot != nullptr) {
             instrumentSnapshot->refCount.fetch_sub(1, std::memory_order_release);
             instrumentSnapshot = nullptr;
@@ -390,20 +417,6 @@ struct SynthVoice {
             float sawVal = 2.0f * t - 1.0f;
             sawVal -= poly_blep(t, dt);
             return sawVal;
-        }
-        if (waveShape >= 5 && waveShape <= 12) {
-            // Eight deterministic synthesized drum-kit timbres. The kit is
-            // selected on the message thread and published in the track
-            // snapshot; the audio thread only evaluates this fixed harmonic
-            // recipe. Different kits therefore differ in tone, not merely in
-            // which MIDI pitches their patterns happen to contain.
-            static constexpr float second[8] = {.15f, .65f, .30f, .85f, .45f, .05f, .55f, .75f};
-            static constexpr float third[8]  = {.05f, .10f, .70f, .25f, .80f, .45f, .20f, .60f};
-            const int kit = waveShape - 5;
-            const float raw = std::sin(phase)
-                            + second[kit] * std::sin(2.0f * phase)
-                            + third[kit] * std::sin(3.0f * phase);
-            return std::tanh(raw) / std::tanh(1.0f + second[kit] + third[kit]);
         }
         return 0.0f;
     }
@@ -601,12 +614,12 @@ public:
         mSampleRate = sampleRate;
         int maxSamples = static_cast<int>(sampleRate * (maxDelayMs / 1000.0) + 100);
         mBuffer.setSize(2, maxSamples);
-        mBuffer.clear();
-        mWritePos = 0;
+        reset();
     }
     void reset() {
         mBuffer.clear();
         mWritePos = 0;
+        mSmoothedDelaySamples = -1.0f;
     }
     void process(const juce::dsp::ProcessContextReplacing<float>& context, float delayMs, float feedback, float mix) {
         auto& block = context.getOutputBlock();
@@ -614,24 +627,22 @@ public:
         int numSamples = static_cast<int>(block.getNumSamples());
         int bufLen = mBuffer.getNumSamples();
         if (bufLen == 0 || mSampleRate <= 0.0 || numChannels == 0 || numSamples == 0) return;
-
-        float delaySamples = static_cast<float>(delayMs * 0.001 * mSampleRate);
+        float targetDelay = std::clamp(static_cast<float>(delayMs * 0.001 * mSampleRate), 1.0f, static_cast<float>(bufLen - 2));
+        if (mSmoothedDelaySamples < 0.0f) mSmoothedDelaySamples = targetDelay;
+        float smoothCoeff = std::exp(-1.0f / static_cast<float>(0.015 * mSampleRate));
         feedback = std::clamp(feedback, 0.0f, 0.95f);
         mix = std::clamp(mix, 0.0f, 1.0f);
-
         for (int i = 0; i < numSamples; ++i) {
-            float readPos = wrapReadPosition(static_cast<float>(mWritePos) - delaySamples, bufLen);
-            int idx0 = static_cast<int>(readPos) % bufLen;
-            int idx1 = (idx0 + 1) % bufLen;
+            mSmoothedDelaySamples = smoothCoeff * mSmoothedDelaySamples + (1.0f - smoothCoeff) * targetDelay;
+            float readPos = wrapReadPosition(static_cast<float>(mWritePos) - mSmoothedDelaySamples, bufLen);
+            int idx0 = static_cast<int>(readPos) % bufLen, idx1 = (idx0 + 1) % bufLen;
             float frac = readPos - std::floor(readPos);
-
             for (int ch = 0; ch < std::min(numChannels, 2); ++ch) {
                 float* bufPtr = mBuffer.getWritePointer(ch);
                 float delayedSample = bufPtr[idx0] + frac * (bufPtr[idx1] - bufPtr[idx0]);
                 float inSample = block.getSample(ch, i);
-                float outSample = inSample * (1.0f - mix) + delayedSample * mix;
                 bufPtr[mWritePos] = inSample + delayedSample * feedback;
-                block.setSample(ch, i, outSample);
+                block.setSample(ch, i, inSample * (1.0f - mix) + delayedSample * mix);
             }
             mWritePos = (mWritePos + 1) % bufLen;
         }
@@ -640,6 +651,7 @@ private:
     double mSampleRate{44100.0};
     juce::AudioBuffer<float> mBuffer;
     int mWritePos{0};
+    float mSmoothedDelaySamples{-1.0f};
 };
 
 class SimpleChorus {
@@ -705,47 +717,36 @@ class SimpleLimiter {
 public:
     void prepare(double sampleRate) {
         mSampleRate = sampleRate;
-        mGain = 1.0f;
+        reset();
     }
     void reset() {
         mGain = 1.0f;
+        mLastGainReductionDb = 0.0f;
     }
     void process(const juce::dsp::ProcessContextReplacing<float>& context, float ceilingDb, float releaseMs) {
         auto& block = context.getOutputBlock();
         int numChannels = static_cast<int>(block.getNumChannels());
         int numSamples = static_cast<int>(block.getNumSamples());
         if (numSamples == 0 || mSampleRate <= 0.0 || numChannels == 0) return;
-
         float ceilingLinear = std::pow(10.0f, ceilingDb / 20.0f);
-        float releaseCoeff = std::exp(-1.0f / static_cast<float>(releaseMs * 0.001 * mSampleRate));
-
+        float releaseCoeff = std::exp(-1.0f / static_cast<float>(std::max(1.0f, releaseMs) * 0.001 * mSampleRate));
+        float minGain = 1.0f;
         for (int i = 0; i < numSamples; ++i) {
             float maxAbs = 0.0f;
-            for (int ch = 0; ch < numChannels; ++ch) {
-                maxAbs = std::max(maxAbs, std::abs(block.getSample(ch, i)));
-            }
-
-            float targetGain = 1.0f;
-            if (maxAbs * mGain > ceilingLinear && maxAbs > 0.0f) {
-                targetGain = ceilingLinear / maxAbs;
-            }
-
-            if (targetGain < mGain) {
-                mGain = targetGain;
-            } else {
-                mGain = releaseCoeff * mGain + (1.0f - releaseCoeff) * targetGain;
-            }
-
-            for (int ch = 0; ch < numChannels; ++ch) {
-                float sample = block.getSample(ch, i) * mGain;
-                sample = std::clamp(sample, -ceilingLinear, ceilingLinear);
-                block.setSample(ch, i, sample);
-            }
+            for (int ch = 0; ch < numChannels; ++ch) maxAbs = std::max(maxAbs, std::abs(block.getSample(ch, i)));
+            float targetGain = (maxAbs * mGain > ceilingLinear && maxAbs > 0.0f) ? (ceilingLinear / maxAbs) : 1.0f;
+            mGain = (targetGain < mGain) ? targetGain : (releaseCoeff * mGain + (1.0f - releaseCoeff) * targetGain);
+            minGain = std::min(minGain, mGain);
+            for (int ch = 0; ch < numChannels; ++ch)
+                block.setSample(ch, i, std::clamp(block.getSample(ch, i) * mGain, -ceilingLinear, ceilingLinear));
         }
+        mLastGainReductionDb = (minGain < 0.999f) ? -juce::Decibels::gainToDecibels(std::max(1e-5f, minGain)) : 0.0f;
     }
+    float lastGainReductionDb() const noexcept { return mLastGainReductionDb; }
 private:
     double mSampleRate{44100.0};
     float mGain{1.0f};
+    float mLastGainReductionDb{0.0f};
 };
 
 class SimpleNoiseGate {
@@ -754,38 +755,39 @@ public:
         mSampleRate = sampleRate;
         reset();
     }
-    void reset() { mEnvelope = 0.0f; }
+    void reset() { mEnvelope = 0.0f; mHoldCounter = 0; mLastGainReductionDb = 0.0f; }
 
-    void process(juce::dsp::ProcessContextReplacing<float>& context, float thresholdDb, float releaseMs) {
+    void process(juce::dsp::ProcessContextReplacing<float>& context, float thresholdDb, float releaseMs,
+                 float attackMs = 1.0f, float holdMs = 0.0f, float rangeDb = -80.0f) {
         auto& block = context.getOutputBlock();
         int numChannels = static_cast<int>(block.getNumChannels());
         int numSamples = static_cast<int>(block.getNumSamples());
         if (numSamples == 0 || mSampleRate <= 0.0 || numChannels == 0) return;
-
         float threshLinear = juce::Decibels::decibelsToGain(thresholdDb);
+        float floorGain = (rangeDb <= -79.9f) ? 0.0f : juce::Decibels::decibelsToGain(std::clamp(rangeDb, -80.0f, 0.0f));
+        float attackCoeff = (attackMs <= 1.05f) ? 0.0f : std::exp(-1.0f / static_cast<float>(attackMs * 0.001 * mSampleRate));
         float releaseCoeff = std::exp(-1.0f / static_cast<float>(std::max(1.0f, releaseMs) * 0.001 * mSampleRate));
-
+        int holdSamples = static_cast<int>(std::max(0.0f, holdMs) * 0.001 * mSampleRate);
+        float minGain = 1.0f;
         for (int i = 0; i < numSamples; ++i) {
             float maxAbs = 0.0f;
-            for (int ch = 0; ch < numChannels; ++ch) {
-                maxAbs = std::max(maxAbs, std::abs(block.getSample(ch, i)));
-            }
-
-            if (maxAbs >= threshLinear) {
-                mEnvelope = 1.0f;
-            } else {
-                mEnvelope *= releaseCoeff;
-            }
-
-            float gain = (mEnvelope < 0.01f) ? 0.0f : mEnvelope;
-            for (int ch = 0; ch < numChannels; ++ch) {
-                block.setSample(ch, i, block.getSample(ch, i) * gain);
-            }
+            for (int ch = 0; ch < numChannels; ++ch) maxAbs = std::max(maxAbs, std::abs(block.getSample(ch, i)));
+            if (maxAbs >= threshLinear) { mHoldCounter = holdSamples; mEnvelope = attackCoeff * mEnvelope + (1.0f - attackCoeff); }
+            else if (mHoldCounter > 0) { --mHoldCounter; mEnvelope = attackCoeff * mEnvelope + (1.0f - attackCoeff); }
+            else { mEnvelope *= releaseCoeff; }
+            float env = (mEnvelope < 0.01f && floorGain == 0.0f) ? 0.0f : mEnvelope;
+            float gain = floorGain + (1.0f - floorGain) * env;
+            minGain = std::min(minGain, gain);
+            for (int ch = 0; ch < numChannels; ++ch) block.setSample(ch, i, block.getSample(ch, i) * gain);
         }
+        mLastGainReductionDb = (minGain < 0.999f) ? -juce::Decibels::gainToDecibels(std::max(1e-4f, minGain)) : 0.0f;
     }
+    float lastGainReductionDb() const noexcept { return mLastGainReductionDb; }
 private:
     double mSampleRate{44100.0};
     float mEnvelope{1.0f};
+    int mHoldCounter{0};
+    float mLastGainReductionDb{0.0f};
 };
 
 class SimpleDeEsser {
@@ -797,6 +799,7 @@ public:
     void reset() {
         mEnvelope = 0.0f;
         v0[0] = v0[1] = v1[0] = v1[1] = 0.0f;
+        mLastGainReductionDb = 0.0f;
     }
 
     void process(juce::dsp::ProcessContextReplacing<float>& context, float freq, float thresholdDb, float amount) {
@@ -804,52 +807,34 @@ public:
         int numChannels = static_cast<int>(block.getNumChannels());
         int numSamples = static_cast<int>(block.getNumSamples());
         if (numSamples == 0 || mSampleRate <= 0.0 || numChannels == 0) return;
-
         float threshLinear = juce::Decibels::decibelsToGain(thresholdDb);
-        float attCoeff = std::exp(-1.0f / (0.001f * mSampleRate));
-        float relCoeff = std::exp(-1.0f / (0.05f * mSampleRate));
+        float attCoeff = std::exp(-1.0f / (0.001f * static_cast<float>(mSampleRate)));
+        float relCoeff = std::exp(-1.0f / (0.05f * static_cast<float>(mSampleRate)));
         float maxAtten = 1.0f - (std::clamp(amount, 0.0f, 100.0f) / 100.0f) * 0.85f;
-
-        // Bandpass filter centered at freq
-        float w0 = static_cast<float>(2.0 * juce::MathConstants<double>::pi * freq / mSampleRate);
-        float alpha = std::sin(w0) / 2.0f; // Q=1
-        float a0 = 1.0f + alpha;
-        float b0 = alpha / a0;
-        float b2 = -alpha / a0;
-        float a1 = (-2.0f * std::cos(w0)) / a0;
-        float a2 = (1.0f - alpha) / a0;
-
+        float w0 = static_cast<float>(2.0 * juce::MathConstants<double>::pi * std::clamp(freq, 2000.0f, static_cast<float>(mSampleRate * 0.45)) / mSampleRate);
+        float alpha = std::sin(w0) / 2.0f, a0 = 1.0f + alpha;
+        float b0 = alpha / a0, b2 = -alpha / a0, a1 = (-2.0f * std::cos(w0)) / a0, a2 = (1.0f - alpha) / a0;
+        float minGain = 1.0f;
         for (int i = 0; i < numSamples; ++i) {
             float sHp = 0.0f;
             for (int ch = 0; ch < std::min(numChannels, 2); ++ch) {
-                float in = block.getSample(ch, i);
-                float y = b0 * in + v0[ch];
-                v0[ch] = -a1 * y + v1[ch];
-                v1[ch] = b2 * in - a2 * y;
+                float in = block.getSample(ch, i), y = b0 * in + v0[ch];
+                v0[ch] = -a1 * y + v1[ch]; v1[ch] = b2 * in - a2 * y;
                 sHp = std::max(sHp, std::abs(y));
             }
-
-            if (sHp > mEnvelope) {
-                mEnvelope = attCoeff * mEnvelope + (1.0f - attCoeff) * sHp;
-            } else {
-                mEnvelope = relCoeff * mEnvelope + (1.0f - relCoeff) * sHp;
-            }
-
-            float gain = 1.0f;
-            if (mEnvelope > threshLinear) {
-                float ratio = threshLinear / mEnvelope;
-                gain = maxAtten + (1.0f - maxAtten) * ratio;
-            }
-
-            for (int ch = 0; ch < numChannels; ++ch) {
-                block.setSample(ch, i, block.getSample(ch, i) * gain);
-            }
+            mEnvelope = (sHp > mEnvelope) ? (attCoeff * mEnvelope + (1.0f - attCoeff) * sHp) : (relCoeff * mEnvelope + (1.0f - relCoeff) * sHp);
+            float gain = (mEnvelope > threshLinear) ? (maxAtten + (1.0f - maxAtten) * (threshLinear / mEnvelope)) : 1.0f;
+            minGain = std::min(minGain, gain);
+            for (int ch = 0; ch < numChannels; ++ch) block.setSample(ch, i, block.getSample(ch, i) * gain);
         }
+        mLastGainReductionDb = (minGain < 0.999f) ? -juce::Decibels::gainToDecibels(std::max(1e-4f, minGain)) : 0.0f;
     }
+    float lastGainReductionDb() const noexcept { return mLastGainReductionDb; }
 private:
     double mSampleRate{44100.0};
     float mEnvelope{0.0f};
     float v0[2]{0}, v1[2]{0};
+    float mLastGainReductionDb{0.0f};
 };
 
 class SimpleSaturation {
@@ -1030,8 +1015,9 @@ class SimpleModulationDelay {
 public:
     void prepare(double sampleRate) {
         mSampleRate = sampleRate;
-        mBufferLeft.resize(131072, 0.0f);
-        mBufferRight.resize(131072, 0.0f);
+        int maxSamples = std::max(65536, static_cast<int>(sampleRate * 0.6) + 256);
+        mBufferLeft.assign(static_cast<size_t>(maxSamples), 0.0f);
+        mBufferRight.assign(static_cast<size_t>(maxSamples), 0.0f);
         reset();
     }
     void reset() {
@@ -1045,43 +1031,30 @@ public:
         auto& block = context.getOutputBlock();
         int numChannels = static_cast<int>(block.getNumChannels());
         int numSamples = static_cast<int>(block.getNumSamples());
-        // R20 s2: an unprepared modulation delay has no delay line at all. It
-        // must fall through as silence, not index an empty vector. mSampleRate
-        // alone never caught this -- it is 44100 before prepare() is ever
-        // called, so the guard below it could not fire.
         if (numSamples == 0 || numChannels == 0 || mSampleRate <= 0.0) return;
         if (mBufferLeft.empty() || mBufferRight.empty()) return;
-
         int bufSize = static_cast<int>(mBufferLeft.size());
         float baseDelaySamples = delayMs * 0.001f * static_cast<float>(mSampleRate);
         float depthSamples = depthMs * 0.001f * static_cast<float>(mSampleRate);
         float lfoInc = static_cast<float>(2.0 * juce::MathConstants<double>::pi * rateHz / mSampleRate);
         feedback = std::clamp(feedback, 0.0f, 0.95f);
         mix = std::clamp(mix, 0.0f, 1.0f);
-
         for (int i = 0; i < numSamples; ++i) {
             float mod = std::sin(mLfoPhase) * depthSamples;
             mLfoPhase += lfoInc;
             if (mLfoPhase >= 2.0f * juce::MathConstants<float>::pi) mLfoPhase -= 2.0f * juce::MathConstants<float>::pi;
-
-            float readPos = wrapReadPosition(static_cast<float>(mWriteIdx) - (baseDelaySamples + mod), bufSize);
-            int rIdx = static_cast<int>(readPos) % bufSize;
-
-            float inL = block.getSample(0, i);
-            float inR = (numChannels > 1) ? block.getSample(1, i) : inL;
-
-            float dL = mBufferLeft[rIdx];
-            float dR = mBufferRight[rIdx];
-
+            float delayTotal = std::clamp(baseDelaySamples + mod, 1.0f, static_cast<float>(bufSize - 2));
+            float readPos = wrapReadPosition(static_cast<float>(mWriteIdx) - delayTotal, bufSize);
+            int idx0 = static_cast<int>(readPos) % bufSize, idx1 = (idx0 + 1) % bufSize;
+            float frac = readPos - std::floor(readPos);
+            float inL = block.getSample(0, i), inR = (numChannels > 1) ? block.getSample(1, i) : inL;
+            float dL = mBufferLeft[idx0] + frac * (mBufferLeft[idx1] - mBufferLeft[idx0]);
+            float dR = mBufferRight[idx0] + frac * (mBufferRight[idx1] - mBufferRight[idx0]);
             mBufferLeft[mWriteIdx] = inL + dL * feedback;
             mBufferRight[mWriteIdx] = inR + dR * feedback;
-
             mWriteIdx = (mWriteIdx + 1) % bufSize;
-
             block.setSample(0, i, (1.0f - mix) * inL + mix * dL);
-            if (numChannels > 1) {
-                block.setSample(1, i, (1.0f - mix) * inR + mix * dR);
-            }
+            if (numChannels > 1) block.setSample(1, i, (1.0f - mix) * inR + mix * dR);
         }
     }
 private:
@@ -1130,10 +1103,20 @@ class AmpSimulator {
 public:
     void prepare(double sampleRate) {
         mSampleRate = sampleRate;
+        if (mVoice) mVoice->prepare(sampleRate);
         reset();
     }
 
+    /** F70: makes the guitar/bass voice (once, on the message thread, with the slot's other
+        buffers). It lives on the heap so 264 effect slots do not each carry it inside the
+        engine object -- the engine's size is a budgeted stack cost (R27). */
+    void prepareVoice(double sampleRate) {
+        if (!mVoice) mVoice = std::make_unique<rig::GuitarAmpVoice>();
+        mVoice->prepare(sampleRate);
+    }
+
     void reset() {
+        if (mVoice) mVoice->reset();
         for (int ch = 0; ch < 2; ++ch) {
             vBass[ch][0] = vBass[ch][1] = 0.0f;
             vMid[ch][0] = vMid[ch][1] = 0.0f;
@@ -1144,9 +1127,8 @@ public:
         }
     }
 
-    struct Biquad {
-        float b0{1.0f}, b1{0.0f}, b2{0.0f}, a1{0.0f}, a2{0.0f};
-    };
+    // The filter recipes live in BiquadMath.h (F70); these names stay so older callers read the same.
+    using Biquad = biquad::Coeffs;
 
     static inline float processBiquad(float x, const Biquad& c, float v[2]) {
         float y = c.b0 * x + v[0];
@@ -1212,86 +1194,115 @@ public:
         }
     }
 
+    /** F70: one of the guitar/bass voices (amp_model 1..6) with its cabinet; see GuitarAmp.h.
+        The Classic amp above is untouched, so a song saved before F70 sounds as it did. */
+    void processVoice(const juce::dsp::ProcessContextReplacing<float>& context, const rig::AmpSettings& settings) {
+        auto& block = context.getOutputBlock();
+        float* channels[2] = {nullptr, nullptr};
+        const int numChannels = std::min(static_cast<int>(block.getNumChannels()), 2);
+        for (int ch = 0; ch < numChannels; ++ch) channels[ch] = block.getChannelPointer(static_cast<size_t>(ch));
+        // No voice yet = the slot's buffers were never prepared; leave the sound untouched.
+        if (mVoice && numChannels > 0 && mSampleRate > 0.0)
+            mVoice->process(channels, numChannels, static_cast<int>(block.getNumSamples()), settings);
+    }
+
 private:
     double mSampleRate{44100.0};
+    std::unique_ptr<rig::GuitarAmpVoice> mVoice;
     Biquad bBass, bMid, bTreble, bPresence, bCabLp, bCabHp;
     float vBass[2][2]{{0}}, vMid[2][2]{{0}}, vTreble[2][2]{{0}}, vPresence[2][2]{{0}};
     float vCabLp[2][2]{{0}}, vCabHp[2][2]{{0}};
 
-    static Biquad makeLowPass(double sr, float freq, float Q) {
-        float w0 = static_cast<float>(2.0 * juce::MathConstants<double>::pi * freq / sr);
-        float cosw0 = std::cos(w0);
-        float alpha = std::sin(w0) / (2.0f * Q);
-        float a0 = 1.0f + alpha;
-        return {
-            ((1.0f - cosw0) / 2.0f) / a0,
-            (1.0f - cosw0) / a0,
-            ((1.0f - cosw0) / 2.0f) / a0,
-            (-2.0f * cosw0) / a0,
-            (1.0f - alpha) / a0
-        };
+public:
+    static Biquad makeLowPass(double sr, float freq, float Q) { return biquad::lowPass(sr, freq, Q); }
+    static Biquad makeHighPass(double sr, float freq, float Q) { return biquad::highPass(sr, freq, Q); }
+    static Biquad makePeaking(double sr, float freq, float Q, float gainDb) { return biquad::peaking(sr, freq, Q, gainDb); }
+    static Biquad makeLowShelf(double sr, float freq, float gainDb) { return biquad::lowShelf(sr, freq, gainDb); }
+    static Biquad makeHighShelf(double sr, float freq, float gainDb) { return biquad::highShelf(sr, freq, gainDb); }
+};
+
+/**
+ * F69: 5-band parametric EQ (High-Pass, Low Shelf, Peaking, High Shelf, Low-Pass).
+ * Uses zero-allocation RBJ biquad sections per channel so each of the 8 insert
+ * slots on every track, bus, and Master bus can run its own independent EQ.
+ */
+class FiveBandEq {
+public:
+    void prepare(double sampleRate) {
+        mSampleRate = (sampleRate > 0.0) ? sampleRate : 44100.0;
+        reset();
     }
 
-    static Biquad makeHighPass(double sr, float freq, float Q) {
-        float w0 = static_cast<float>(2.0 * juce::MathConstants<double>::pi * freq / sr);
-        float cosw0 = std::cos(w0);
-        float alpha = std::sin(w0) / (2.0f * Q);
-        float a0 = 1.0f + alpha;
-        return {
-            ((1.0f + cosw0) / 2.0f) / a0,
-            (-(1.0f + cosw0)) / a0,
-            ((1.0f + cosw0) / 2.0f) / a0,
-            (-2.0f * cosw0) / a0,
-            (1.0f - alpha) / a0
-        };
+    void reset() {
+        for (int b = 0; b < 5; ++b)
+            for (int ch = 0; ch < 2; ++ch)
+                mState[b][ch][0] = mState[b][ch][1] = 0.0f;
+        mDirty = true;
     }
 
-    static Biquad makePeaking(double sr, float freq, float Q, float gainDb) {
-        float A = std::pow(10.0f, gainDb / 40.0f);
-        float w0 = static_cast<float>(2.0 * juce::MathConstants<double>::pi * freq / sr);
-        float cosw0 = std::cos(w0);
-        float alpha = std::sin(w0) / (2.0f * Q);
-        float a0 = 1.0f + alpha / A;
-        return {
-            (1.0f + alpha * A) / a0,
-            (-2.0f * cosw0) / a0,
-            (1.0f - alpha * A) / a0,
-            (-2.0f * cosw0) / a0,
-            (1.0f - alpha / A) / a0
-        };
+    void setParams(float hpFreq, float hpQ, float lowFreq, float lowGainDb,
+                   float peakFreq, float peakQ, float peakGainDb,
+                   float highFreq, float highGainDb, float lpFreq, float lpQ, double sr) {
+        if (sr <= 0.0) sr = mSampleRate;
+        const float nyq = static_cast<float>(sr * 0.49);
+        hpFreq = std::clamp(hpFreq, 20.0f, std::min(1000.0f, nyq));
+        hpQ = std::clamp(hpQ, 0.1f, 10.0f);
+        lowFreq = std::clamp(lowFreq, 20.0f, std::min(1000.0f, nyq));
+        lowGainDb = std::clamp(lowGainDb, -24.0f, 24.0f);
+        peakFreq = std::clamp(peakFreq, 20.0f, std::min(20000.0f, nyq));
+        peakQ = std::clamp(peakQ, 0.1f, 10.0f);
+        peakGainDb = std::clamp(peakGainDb, -24.0f, 24.0f);
+        highFreq = std::clamp(highFreq, 1000.0f, std::min(20000.0f, nyq));
+        highGainDb = std::clamp(highGainDb, -24.0f, 24.0f);
+        lpFreq = std::clamp(lpFreq, 1000.0f, std::min(20000.0f, nyq));
+        lpQ = std::clamp(lpQ, 0.1f, 10.0f);
+        if (!mDirty && sr == mSampleRate && hpFreq == mHpFreq && hpQ == mHpQ &&
+            lowFreq == mLowFreq && lowGainDb == mLowGain && peakFreq == mPeakFreq &&
+            peakQ == mPeakQ && peakGainDb == mPeakGain && highFreq == mHighFreq &&
+            highGainDb == mHighGain && lpFreq == mLpFreq && lpQ == mLpQ) return;
+        mSampleRate = sr; mHpFreq = hpFreq; mHpQ = hpQ; mLowFreq = lowFreq; mLowGain = lowGainDb;
+        mPeakFreq = peakFreq; mPeakQ = peakQ; mPeakGain = peakGainDb;
+        mHighFreq = highFreq; mHighGain = highGainDb; mLpFreq = lpFreq; mLpQ = lpQ;
+        mDirty = false;
+        rebuildCoefficients();
     }
 
-    static Biquad makeLowShelf(double sr, float freq, float gainDb) {
-        float A = std::pow(10.0f, gainDb / 40.0f);
-        float w0 = static_cast<float>(2.0 * juce::MathConstants<double>::pi * freq / sr);
-        float cosw0 = std::cos(w0);
-        float alpha = std::sin(w0) / 2.0f * std::sqrt(2.0f);
-        float beta = 2.0f * std::sqrt(A) * alpha;
-        float a0 = (A + 1.0f) + (A - 1.0f) * cosw0 + beta;
-        return {
-            (A * ((A + 1.0f) - (A - 1.0f) * cosw0 + beta)) / a0,
-            (2.0f * A * ((A - 1.0f) - (A + 1.0f) * cosw0)) / a0,
-            (A * ((A + 1.0f) - (A - 1.0f) * cosw0 - beta)) / a0,
-            (-2.0f * ((A - 1.0f) + (A + 1.0f) * cosw0)) / a0,
-            ((A + 1.0f) + (A - 1.0f) * cosw0 - beta) / a0
-        };
+    void process(juce::dsp::ProcessContextReplacing<float>& context) {
+        auto& block = context.getOutputBlock();
+        const int numCh = std::min(static_cast<int>(block.getNumChannels()), 2);
+        const int numSamples = static_cast<int>(block.getNumSamples());
+        for (int ch = 0; ch < numCh; ++ch) {
+            float* ptr = block.getChannelPointer(static_cast<size_t>(ch));
+            for (int i = 0; i < numSamples; ++i) {
+                float s = AmpSimulator::processBiquad(ptr[i], mBands[0], mState[0][ch]);
+                if (mUseLowShelf) s = AmpSimulator::processBiquad(s, mBands[1], mState[1][ch]);
+                s = AmpSimulator::processBiquad(s, mBands[2], mState[2][ch]);
+                if (mUseHighShelf) s = AmpSimulator::processBiquad(s, mBands[3], mState[3][ch]);
+                if (mUseLp) s = AmpSimulator::processBiquad(s, mBands[4], mState[4][ch]);
+                ptr[i] = s;
+            }
+        }
     }
 
-    static Biquad makeHighShelf(double sr, float freq, float gainDb) {
-        float A = std::pow(10.0f, gainDb / 40.0f);
-        float w0 = static_cast<float>(2.0 * juce::MathConstants<double>::pi * freq / sr);
-        float cosw0 = std::cos(w0);
-        float alpha = std::sin(w0) / 2.0f * std::sqrt(2.0f);
-        float beta = 2.0f * std::sqrt(A) * alpha;
-        float a0 = (A + 1.0f) - (A - 1.0f) * cosw0 + beta;
-        return {
-            (A * ((A + 1.0f) + (A - 1.0f) * cosw0 + beta)) / a0,
-            (-2.0f * A * ((A - 1.0f) + (A + 1.0f) * cosw0)) / a0,
-            (A * ((A + 1.0f) - (A - 1.0f) * cosw0 - beta)) / a0,
-            (2.0f * ((A - 1.0f) - (A + 1.0f) * cosw0)) / a0,
-            ((A + 1.0f) - (A - 1.0f) * cosw0 - beta) / a0
-        };
+private:
+    void rebuildCoefficients() {
+        mBands[0] = AmpSimulator::makeHighPass(mSampleRate, mHpFreq, mHpQ);
+        mUseLowShelf = std::abs(mLowGain) > 1e-3f;
+        mBands[1] = mUseLowShelf ? AmpSimulator::makeLowShelf(mSampleRate, mLowFreq, mLowGain) : AmpSimulator::Biquad{};
+        mBands[2] = AmpSimulator::makePeaking(mSampleRate, mPeakFreq, mPeakQ, mPeakGain);
+        mUseHighShelf = std::abs(mHighGain) > 1e-3f;
+        mBands[3] = mUseHighShelf ? AmpSimulator::makeHighShelf(mSampleRate, mHighFreq, mHighGain) : AmpSimulator::Biquad{};
+        mUseLp = (mLpFreq < 19999.0f) || (std::abs(mLpQ - 0.707f) > 1e-2f);
+        mBands[4] = mUseLp ? AmpSimulator::makeLowPass(mSampleRate, mLpFreq, mLpQ) : AmpSimulator::Biquad{};
     }
+
+    double mSampleRate{44100.0};
+    AmpSimulator::Biquad mBands[5]{};
+    float mState[5][2][2]{{{0.0f}}};
+    float mHpFreq{20.0f}, mHpQ{0.707f}, mLowFreq{100.0f}, mLowGain{0.0f};
+    float mPeakFreq{1000.0f}, mPeakQ{0.707f}, mPeakGain{0.0f};
+    float mHighFreq{6000.0f}, mHighGain{0.0f}, mLpFreq{20000.0f}, mLpQ{0.707f};
+    bool mUseLowShelf{false}, mUseHighShelf{false}, mUseLp{false}, mDirty{true};
 };
 
 class Pedalboard {
@@ -1316,6 +1327,9 @@ public:
                 mPhaserState[ch][stage] = 0.0f;
             }
             mAutoWahState[ch][0] = mAutoWahState[ch][1] = 0.0f;
+            mOdToneState[ch].reset();
+            mFuzzToneState[ch].reset();
+            mPhaserLast[ch] = 0.0f;
         }
     }
 
@@ -1326,6 +1340,11 @@ public:
         if (numSamples == 0 || mSampleRate <= 0.0 || numChannels == 0) return;
 
         float pi = static_cast<float>(juce::MathConstants<double>::pi);
+        // F70: the two tone knobs were saved, shown and automated but read by nothing. Each is
+        // now a tilt: a high shelf at 1.2 kHz (overdrive) / 1 kHz (fuzz), -12..+12 dB.
+        const auto odTone = biquad::highShelf(mSampleRate, 1200.0f, std::clamp(p.overdriveTone, -12.0f, 12.0f));
+        const auto fuzzTone = biquad::highShelf(mSampleRate, 1000.0f, std::clamp(p.fuzzTone, -12.0f, 12.0f));
+        const float phaserFb = std::clamp(p.phaserFeedback, 0.0f, 0.95f);
 
         for (int i = 0; i < numSamples; ++i) {
             float maxSampleAbs = 0.0f;
@@ -1383,13 +1402,13 @@ public:
 
                 if (p.overdriveEnable > 0.5f) {
                     float drive = 1.0f + std::clamp(p.overdriveDrive, 0.0f, 10.0f) * 2.0f;
-                    s = std::tanh(s * drive) * p.overdriveLevel;
+                    s = biquad::filterSample(std::tanh(s * drive), odTone, mOdToneState[ch]) * p.overdriveLevel;
                 }
 
                 if (p.fuzzEnable > 0.5f) {
                     float fuzzGain = 1.0f + std::clamp(p.fuzzFuzz, 0.0f, 10.0f) * 4.0f;
                     float clip = 0.6f;
-                    s = std::clamp(s * fuzzGain, -clip, clip) / clip * p.fuzzLevel;
+                    s = biquad::filterSample(std::clamp(s * fuzzGain, -clip, clip) / clip, fuzzTone, mFuzzToneState[ch]) * p.fuzzLevel;
                 }
 
                 if (p.autowahEnable > 0.5f) {
@@ -1408,12 +1427,19 @@ public:
                     float freq = minFreq + (maxFreq - minFreq) * (phaserLfo * p.phaserDepth);
                     float w0 = static_cast<float>(pi * freq / mSampleRate);
                     float a = (1.0f - std::tan(w0)) / (1.0f + std::tan(w0));
+                    // F70: a phaser's notches come from adding the shifted copy to the dry sound. Before
+                    // F70 only the all-pass copy came out, which a listener barely hears. Feedback
+                    // (also unread before) sends the last stage back in -- deeper notches.
+                    const float phaserDry = s;
+                    s += phaserFb * mPhaserLast[ch];
                     for (int stage = 0; stage < 4; ++stage) {
                         float inStage = s;
                         float outStage = a * inStage + mPhaserState[ch][stage];
                         mPhaserState[ch][stage] = inStage - a * outStage;
                         s = outStage;
                     }
+                    mPhaserLast[ch] = s;
+                    s = 0.5f * (phaserDry + s);
                 }
 
                 if (p.flangerEnable > 0.5f && flangerBufLen > 0) {
@@ -1453,10 +1479,14 @@ private:
     float mAutoWahEnvelope{0.0f};
     float mPhaserState[2][4]{{0}};
     float mAutoWahState[2][2]{{0}};
+    biquad::State mOdToneState[2]{};
+    biquad::State mFuzzToneState[2]{};
+    float mPhaserLast[2]{0.0f, 0.0f};
 };
 
 struct ProcessedInsert {
     std::string id;
+    uint64_t idHash{0};
     EffectType type;
     std::map<std::string, float> parameters;
     juce::dsp::IIR::Coefficients<float>::Ptr hpCoefficients;
@@ -1464,14 +1494,21 @@ struct ProcessedInsert {
 
     float eqHpFreq{20.0f};
     float eqHpQ{0.707f};
+    float eqLowFreq{100.0f};
+    float eqLowGain{0.0f};
     float eqPeakFreq{1000.0f};
     float eqPeakQ{0.707f};
     float eqPeakGain{0.0f};
+    float eqHighFreq{6000.0f};
+    float eqHighGain{0.0f};
+    float eqLpFreq{20000.0f};
+    float eqLpQ{0.707f};
     
     float compThreshold{0.0f};
     float compRatio{2.0f};
     float compAttack{20.0f};
     float compRelease{250.0f};
+    float compMakeupGain{0.0f};
     
     float reverbRoomSize{0.5f};
     float reverbDamping{0.5f};
@@ -1482,6 +1519,8 @@ struct ProcessedInsert {
     float delayMs{200.0f};
     float delayFeedback{0.3f};
     float delayMix{0.33f};
+    float delaySync{0.0f};
+    float delaySyncBeats{1.0f};
     
     float chorusRate{1.5f};
     float chorusDepth{5.0f};
@@ -1497,11 +1536,19 @@ struct ProcessedInsert {
     float ampPresence{0.0f};
     float ampMaster{1.0f};
     float ampCabSim{1.0f};
+    // F70: 0 = Classic (every song saved before F70 -- no key means the old amp, exactly).
+    float ampModel{0.0f};
+    float ampCabModel{-1.0f};     // -1 = the voice's own cabinet
+    float ampMic{0.0f};
+    float ampInputGain{0.0f};
 
     PedalboardParams pedalParams;
 
     float gateThreshold{-45.0f};
+    float gateAttack{1.0f};
+    float gateHold{20.0f};
     float gateRelease{100.0f};
+    float gateRange{-80.0f};
 
     float deesserFreq{6500.0f};
     float deesserThreshold{-20.0f};
@@ -1533,53 +1580,38 @@ struct ProcessedInsert {
 
 struct SidechainCompressor {
     float envelope{0.0f};
+    float lastGainReductionDb{0.0f};
 
-    void reset() { envelope = 0.0f; }
+    void reset() { envelope = 0.0f; lastGainReductionDb = 0.0f; }
 
     /** Takes its sample rate per call, so there is nothing to store -- but it
         still has a prepare(), so TrackDsp::prepare can list every member it
         owns without an exception a reader has to remember. */
     void prepare(double /*sampleRate*/) { reset(); }
 
-    void process(juce::dsp::AudioBlock<float>& targetBlock, const juce::AudioBuffer<float>* sidechainBuffer, int numSamples, double sampleRate, float thresholdDb, float ratio, float attackMs, float releaseMs) {
+    void process(juce::dsp::AudioBlock<float>& targetBlock, const juce::AudioBuffer<float>* sidechainBuffer, int numSamples, double sampleRate, float thresholdDb, float ratio, float attackMs, float releaseMs, float makeupGainDb = 0.0f) {
         if (numSamples <= 0 || targetBlock.getNumChannels() == 0) return;
-
         float attackCoeff = std::exp(-1.0f / static_cast<float>(sampleRate * (std::max(0.1f, attackMs) * 0.001)));
         float releaseCoeff = std::exp(-1.0f / static_cast<float>(sampleRate * (std::max(0.1f, releaseMs) * 0.001)));
         float slope = 1.0f - (1.0f / std::max(1.0f, ratio));
-
+        float makeupLinear = juce::Decibels::decibelsToGain(std::clamp(makeupGainDb, -12.0f, 24.0f));
         bool useSidechain = (sidechainBuffer != nullptr && sidechainBuffer->getNumChannels() > 0 && sidechainBuffer->getNumSamples() >= numSamples);
-
+        float maxReductionDb = 0.0f;
         for (int i = 0; i < numSamples; ++i) {
             float detSample = 0.0f;
             if (useSidechain) {
-                for (int ch = 0; ch < sidechainBuffer->getNumChannels(); ++ch) {
-                    detSample = std::max(detSample, std::abs(sidechainBuffer->getSample(ch, i)));
-                }
+                for (int ch = 0; ch < sidechainBuffer->getNumChannels(); ++ch) detSample = std::max(detSample, std::abs(sidechainBuffer->getSample(ch, i)));
             } else {
-                for (size_t ch = 0; ch < targetBlock.getNumChannels(); ++ch) {
-                    detSample = std::max(detSample, std::abs(targetBlock.getSample(ch, i)));
-                }
+                for (size_t ch = 0; ch < targetBlock.getNumChannels(); ++ch) detSample = std::max(detSample, std::abs(targetBlock.getSample(ch, i)));
             }
-
-            if (detSample > envelope) {
-                envelope = attackCoeff * envelope + (1.0f - attackCoeff) * detSample;
-            } else {
-                envelope = releaseCoeff * envelope + (1.0f - releaseCoeff) * detSample;
-            }
-
+            envelope = (detSample > envelope) ? (attackCoeff * envelope + (1.0f - attackCoeff) * detSample) : (releaseCoeff * envelope + (1.0f - releaseCoeff) * detSample);
             float envDb = juce::Decibels::gainToDecibels(std::max(1e-5f, envelope));
-            float gainDb = 0.0f;
-            if (envDb > thresholdDb) {
-                gainDb = (thresholdDb - envDb) * slope;
-            }
-            float gainLinear = juce::Decibels::decibelsToGain(gainDb);
-
-            for (size_t ch = 0; ch < targetBlock.getNumChannels(); ++ch) {
-                float s = targetBlock.getSample(ch, i);
-                targetBlock.setSample(ch, i, s * gainLinear);
-            }
+            float gainDb = (envDb > thresholdDb) ? ((thresholdDb - envDb) * slope) : 0.0f;
+            maxReductionDb = std::max(maxReductionDb, -gainDb);
+            float gainLinear = juce::Decibels::decibelsToGain(gainDb) * makeupLinear;
+            for (size_t ch = 0; ch < targetBlock.getNumChannels(); ++ch) targetBlock.setSample(ch, i, targetBlock.getSample(ch, i) * gainLinear);
         }
+        lastGainReductionDb = maxReductionDb;
     }
 };
 
@@ -1593,6 +1625,7 @@ struct ProcessedAutomationLane {
     
     bool isInsert{false};
     int insertIndex{-1};
+    std::string insertId;
     std::string insertParamName;
     
     bool isPlugin{false};
@@ -1628,6 +1661,7 @@ inline ProcessedAutomationLane parseAutomationLane(const AutomationLane& lane) {
         if (colonPos != std::string::npos) {
             pl.isInsert = true;
             std::string fxId = lane.parameterId.substr(0, colonPos);
+            pl.insertId = fxId;
             pl.insertParamName = lane.parameterId.substr(colonPos + 1);
             std::string numPart = fxId;
             if (numPart.rfind("fx_", 0) == 0) numPart = numPart.substr(3);
@@ -1680,7 +1714,6 @@ struct ProcessedTrackInfo {
     float synthSustain{0.65f};
     float synthRelease{0.15f};
     int synthWaveShape{0};
-    int drummerKitWaveShape{-1};
     std::vector<ProcessedAutomationLane> automationLanes;
     int inputChannel{-1};
 
@@ -1691,6 +1724,10 @@ struct ProcessedTrackInfo {
     int inputChannelCount{1};   // F57 s1: 2 = stereo pair from inputChannel
     bool monitorInput{true};    // F57 s1: armed input heard through the output
     int midiChannel{0};         // F57 s1: 0 any, 1-16 only that MIDI channel
+    float patchTrimGain{1.0f};  // F64: the patch's measured level, before the effects
+    bool ownsSampledInstrument{false};   // F64: plays its own .sfz -> never a stand-in synth
+    bool ownsHostedInstrument{false};   // F71: a missing/failed plugin must not fall back to a synth
+    ArpeggiatorSettings arpeggiator;     // F67: live keys on an armed track are arpeggiated
 };
 
 struct ProcessedVcaGroup {
@@ -1722,6 +1759,10 @@ struct ProcessedTrackListState {
 struct ProcessedMasterInsertState {
     std::vector<ProcessedInsert> inserts;
     std::vector<ProcessedAutomationLane> automationLanes;
+    // F68: the same chain and lanes dressed as a track, built on the message thread.
+    // processMasterInserts used to build this per block, copying both vectors -- a heap
+    // allocation on the audio thread every block the master had an effect.
+    ProcessedTrackInfo asTrack;
 };
 
 /**
@@ -1858,13 +1899,16 @@ struct BuiltInDspCache {
     }
 };
 
-struct TrackDsp {
-    juce::dsp::ProcessorChain<
-        juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>, juce::dsp::IIR::Coefficients<float>>, // HP EQ
-        juce::dsp::ProcessorDuplicator<juce::dsp::IIR::Filter<float>, juce::dsp::IIR::Coefficients<float>>, // Peak EQ
-        juce::dsp::Compressor<float>, // Compressor
-        juce::dsp::Reverb             // Reverb
-    > chain;
+/**
+ * F69: Per-slot DSP state so all 8 insert slots on a track, bus, or Master bus
+ * process in true slot order (0..7) and multiple instances of the same effect
+ * type never collide or drop earlier slots.
+ */
+struct SlotDsp {
+    FiveBandEq eq;
+    juce::dsp::Compressor<float> compressor;
+    SidechainCompressor sidechainComp;
+    juce::dsp::Reverb reverb;
     SimpleDelay delay;
     SimpleChorus chorus;
     SimpleLimiter limiter;
@@ -1876,67 +1920,102 @@ struct TrackDsp {
     SimpleStereoWidth stereoWidth;
     SimplePitchShift pitchShift;
     SimpleModulationDelay modDelay;
-    SidechainCompressor sidechainComp;
+    BuiltInDspCache dspCache;
+    double preparedSampleRate{0.0};
+    int preparedBlockSize{0};
+    bool buffersPrepared{false};
+    uint64_t boundIdHash{0};
+    EffectType boundType{EffectType::EQ};
+
+    void prepareZeroHeap(double sampleRate, int maxBlockSize) {
+        juce::dsp::ProcessSpec spec{sampleRate, static_cast<juce::uint32>(maxBlockSize), 2};
+        eq.prepare(sampleRate);
+        compressor.prepare(spec);
+        sidechainComp.prepare(sampleRate);
+        limiter.prepare(sampleRate);
+        ampSim.prepare(sampleRate);
+        gate.prepare(sampleRate);
+        deEsser.prepare(sampleRate);
+        saturation.prepare(sampleRate);
+        stereoWidth.prepare(sampleRate);
+        dspCache.reset();
+        preparedSampleRate = sampleRate;
+        preparedBlockSize = maxBlockSize;
+    }
+
+    void prepareBuffers(double sampleRate, int maxBlockSize) {
+        juce::dsp::ProcessSpec spec{sampleRate, static_cast<juce::uint32>(maxBlockSize), 2};
+        reverb.prepare(spec);
+        delay.prepare(sampleRate);
+        chorus.prepare(sampleRate);
+        pedalboard.prepare(sampleRate);
+        ampSim.prepareVoice(sampleRate);   // F70
+        pitchShift.prepare(sampleRate);
+        modDelay.prepare(sampleRate);
+        buffersPrepared = true;
+    }
+
+    void resetState() {
+        eq.reset();
+        compressor.reset();
+        sidechainComp.reset();
+        reverb.reset();
+        delay.reset();
+        chorus.reset();
+        limiter.reset();
+        ampSim.reset();
+        pedalboard.reset();
+        gate.reset();
+        deEsser.reset();
+        saturation.reset();
+        stereoWidth.reset();
+        pitchShift.reset();
+        modDelay.reset();
+        dspCache.reset();
+    }
+
+    void bindSlotIfChanged(uint64_t idHash, EffectType type) {
+        if (boundIdHash != idHash || boundType != type) {
+            resetState();
+            boundIdHash = idHash;
+            boundType = type;
+        }
+    }
+};
+
+struct TrackDsp {
+    static constexpr int kMaxPluginsPerTrack = 8;
+    SlotDsp slots[kMaxPluginsPerTrack];
+    std::array<std::atomic<float>, kMaxPluginsPerTrack> slotGainReductionDb{};
     std::string trackId;
     bool isActive{false};
     
-    static constexpr int kMaxPluginsPerTrack = 8;
     HostedPlugin hostedPlugins[kMaxPluginsPerTrack];
     int numHostedPlugins{0};
     
     juce::AudioBuffer<float> pluginScratchBuffer;
-    BuiltInDspCache dspCache;
 
-    /** Prepare every DSP object this strip owns.
+    void ensureSlotPrepared(int slotIdx, double sampleRate, int maxBlockSize) {
+        if (slotIdx < 0 || slotIdx >= kMaxPluginsPerTrack) return;
+        auto& slot = slots[slotIdx];
+        if (slot.preparedSampleRate != sampleRate || slot.preparedBlockSize < maxBlockSize)
+            slot.prepareZeroHeap(sampleRate, maxBlockSize);
+        if (!slot.buffersPrepared)
+            slot.prepareBuffers(sampleRate, maxBlockSize);
+    }
 
-        R20 s2: before this existed, prepareToPlay prepared four of the thirteen
-        members, in two hand-written copies (one for tracks, one for the master)
-        that could and did drift. Nine objects therefore ran with whatever state
-        a default constructor left them -- an amp sim and a de-esser stuck at
-        44.1 kHz whatever the device was set to, a pitch shifter that was a
-        silent pass-through for every user forever, a pedalboard whose flanger
-        was skipped because its delay line was never sized, and a modulation
-        delay that hung the audio thread.
-
-        The list below is the whole of TrackDsp. Adding a member to the struct
-        and not to this function is a one-screen review, and it is the same
-        function for the master bus, so the two cannot diverge again.
-
-        Called from prepareToPlay, which the host also calls on any sample-rate
-        or block-size change, so a device change re-prepares all thirteen.
-        Hosted plugins are prepared by the caller: they need the exception
-        handling and logging that does not belong in a header. */
-    void prepare(double sampleRate, int maxBlockSize) {
-        juce::dsp::ProcessSpec spec;
-        spec.sampleRate = sampleRate;
-        spec.maximumBlockSize = static_cast<juce::uint32>(maxBlockSize);
-        spec.numChannels = 2;
-
-        // Seed both EQ filters with owned, correctly-sized coefficient objects
-        // now, off the audio thread, so updateEqCompDsp can always update them
-        // in place and never has to allocate (or null-check-and-allocate) on
-        // the audio thread (defect R2).
-        chain.get<0>().state =
-            juce::dsp::IIR::Coefficients<float>::makeHighPass(sampleRate, 20.0f, 0.707f);
-        chain.get<1>().state =
-            juce::dsp::IIR::Coefficients<float>::makePeakFilter(sampleRate, 1000.0f, 0.707f, 1.0f);
-
-        chain.prepare(spec);          // 1: EQ + compressor + reverb
-        delay.prepare(sampleRate);    // 2
-        chorus.prepare(sampleRate);   // 3
-        limiter.prepare(sampleRate);  // 4
-        ampSim.prepare(sampleRate);   // 5
-        pedalboard.prepare(sampleRate); // 6
-        gate.prepare(sampleRate);     // 7
-        deEsser.prepare(sampleRate);  // 8
-        saturation.prepare(sampleRate); // 9
-        stereoWidth.prepare(sampleRate); // 10
-        pitchShift.prepare(sampleRate);  // 11
-        modDelay.prepare(sampleRate);    // 12
-        sidechainComp.prepare(sampleRate); // 13
-
+    /** `eagerFirstSlot`: also make slot 0's buffered effects now. The master strip
+        asks for it (as every strip did before F73); a track strip does not, because
+        updateTracks makes each insert slot's buffers before any track uses it, and 256
+        strips' worth of two-second delay lines would be ~200 MB held for nothing. */
+    void prepare(double sampleRate, int maxBlockSize, bool eagerFirstSlot = true) {
+        for (int s = 0; s < kMaxPluginsPerTrack; ++s) {
+            slots[s].prepareZeroHeap(sampleRate, maxBlockSize);
+            if ((s == 0 && eagerFirstSlot) || slots[s].buffersPrepared)
+                slots[s].prepareBuffers(sampleRate, maxBlockSize);
+            slotGainReductionDb[static_cast<size_t>(s)].store(0.0f, std::memory_order_relaxed);
+        }
         pluginScratchBuffer.setSize(32, maxBlockSize);
-        dspCache.reset();
     }
 };
 
@@ -1948,7 +2027,12 @@ struct TrackPlayCursor {
 
 class AudioEngine {
 public:
-    static constexpr int kMaxTracks = 32;
+    /** F73: the song file's own limit (ShadowState kMaxTracks), so the engine can never
+        again play fewer tracks than a song may hold. Until F73 this was 32 and the 33rd
+        add_track was refused. Every per-track array below that is bigger than a few
+        bytes per strip lives on the heap, and a strip's buffers are made only when a
+        track first uses it (ensureStripPrepared), so 256 costs memory per USED track. */
+    static constexpr int kMaxTracks = 256;
     // Upper bound on output channels we preallocate the mix buffer for, so the
     // audio callback never grows mTrackBuffer for a surround/multi-out device
     // (defect R3). 8 covers 7.1; realistic desktop devices are 2.
@@ -1958,6 +2042,10 @@ public:
 
     // --- Life cycle ---
     bool mIsOffline{false};
+    // F68 s3: false only for a freeze render. A track can be louder than full scale
+    // BEFORE its fader turns it down; the frozen file is 32-bit float and must keep
+    // those peaks, or the frozen track plays a clipped copy. Set before rendering.
+    bool mClampFinalOutput{true};
     static juce::File getAppDataDirectory();
     static int sweepOrphanPassFiles(const juce::File& directory, std::vector<std::string>* outRemovedPaths = nullptr);
     static int getMockPluginLastProcessChannels(std::string_view name);
@@ -2019,6 +2107,7 @@ public:
 
 
     void setPlayheadBeats(double beats);
+    double getTransportSeconds() const { return mTransportSeconds.load(std::memory_order_relaxed); }
     double getPlayheadBeats() const { return mPlayheadBeats.load(std::memory_order_relaxed); }
 
     void setCycleRegion(double startBeat, double endBeat) {
@@ -2165,6 +2254,15 @@ public:
         int inputChannelCount{1};
         bool monitorInput{true};
         int midiChannel{0};
+        float patchTrimDb{0.0f};   // F64: the patch's measured level trim
+        // F65: the .sfz the song names when it could not be found (sfzPath is then
+        // empty). The track is silent and named -- an empty sfzPath alone means
+        // "no sampled instrument" and plays the synth, a stand-in for the missing kit.
+        std::string unfoundSfzRef;
+        ArpeggiatorSettings arpeggiator;   // F67: the track's arpeggiator (live keys)
+        // F68 s3: the frozen render this track names is not on disk. The track then plays
+        // LIVE from its instrument and effects (kept while frozen) and this names why.
+        std::string missingFrozenRef;
     };
     struct EngineVcaGroup {
         int id{0};
@@ -2201,6 +2299,8 @@ public:
     int getPluginCrashReportCount() const {
         return mPluginCrashReportCount.load(std::memory_order_relaxed);
     }
+    /** Audio-thread failure latch, also checked before an offline render can succeed. */
+    bool hasPluginProcessingFailure() const { return mPluginProcessingFailure.load(std::memory_order_relaxed); }
     void setRecordPassIndexForTest(int passIdx) { mCurrentRecordPassIndex.store(passIdx, std::memory_order_relaxed); }
     /**
      * Publish the track list to the audio engine.
@@ -2214,7 +2314,35 @@ public:
      * and the return value is reserved for the engine genuinely not being updated.
      */
     bool updateTracks(const std::vector<EngineTrackInfo>& tracks, const std::vector<EngineVcaGroup>& vcaGroups = {}, std::string* outInstrumentWarnings = nullptr);
+    /** F64: the instrument-load warnings of the last updateTracks, one per line ("" = none).
+     *  Message thread only. An offline render reads it right after its own sync. */
+    const std::string& getLastInstrumentWarnings() const { return mLastInstrumentWarnings; }
     int getOrCreateMeterIndex(const std::string& trackId);
+    /** F73: makes strip `meterIndex`'s buffers (DSP slots' fixed state, bus, sidechain,
+        delay-compensation line, plugin scratch) if no track has used it yet. Message
+        thread only, BEFORE any snapshot naming the strip is published -- so the audio
+        thread never meets an unmade strip and nothing it is using is ever remade.
+        Returns false for an index outside 0..kMaxTracks-1. */
+    bool ensureStripPrepared(int meterIndex);
+    /** F73: how many strips have had their buffers made (for the resource report). */
+    int getPreparedStripCount() const;
+    /** F73: how many strips hold a loaded sampled instrument right now (resource report). */
+    int getLoadedInstrumentCount() const;
+    /** F73: bytes of the sampled instruments' recordings this engine's strips hold, each
+        recording counted once however many strips share it. Message thread. */
+    uint64_t heldInstrumentBytes() const;
+    /** F73, tests: instruments let go of but not yet freed (a voice still holds them). */
+    size_t getRetiredInstrumentCount() const {
+        const juce::ScopedLock sl(mRetiredInstrumentsLock);
+        return mRetiredInstruments.size();
+    }
+    /** F73, tests: the first recording a strip's instrument plays (null = none), so a test
+        can see two strips sharing one decoded copy. Message thread. */
+    const juce::AudioBuffer<float>* firstInstrumentBufferForTest(int meterIndex) const {
+        if (meterIndex < 0 || meterIndex >= kMaxTracks) return nullptr;
+        const auto* s = mTrackInstrumentSnapshots[meterIndex].load(std::memory_order_acquire);
+        return s != nullptr && !s->sounds.empty() ? s->sounds.front().buffer.get() : nullptr;
+    }
     float getTrackInputPeak(int meterIndex) const;
     /** F57 s1: how loud input channel `channel` (0-based) has been lately,
         0..1+, read straight from the sound card before monitoring, effects or
@@ -2296,6 +2424,7 @@ public:
         TimingMap timingMap;
         bool reversed{false};
         bool timingShortWindow{false};
+        bool fixedPitch{false};
         bool projectTransposeApplied{false};
         std::vector<std::pair<double, double>> pitchChanges; // output seconds, offset from initial pitch
         std::string songLoopOwner;
@@ -2369,6 +2498,10 @@ public:
         through read-ahead windows instead (default 64 MiB, about 2 min 55 s of
         48 kHz stereo). 0 streams every file that can be streamed. */
     void setStreamingThresholdBytes(uint64_t bytes);
+    /** F73: whole decodes stop here -- a file that would take the song's decoded audio
+        past this many bytes streams instead (when it can). Default: the budget,
+        ResourceBudget::decodedMediaBytes (768 MiB). Tests set a small one. */
+    void setDecodedBudgetBytes(uint64_t bytes) { mDecodedBudgetBytes = bytes; }
     /** Seconds of audio each window holds (default 4). Takes effect for windows
         opened after the call. */
     void setStreamWindowSeconds(double seconds);
@@ -2405,6 +2538,13 @@ public:
     /** Whoever owns the audio device says how to count its dropouts (JUCE's
         getXRunCount). Returns -1 when the device does not report them. */
     void setUnderrunProbe(std::function<int()> probe);
+    /** F73: the window's device manager, so the agent's device tools and the report
+        can read the device. Message thread only; null in headless/test engines. */
+    void setDeviceManager(juce::AudioDeviceManager* manager) { mDeviceManager = manager; }
+    juce::AudioDeviceManager* getDeviceManager() const { return mDeviceManager; }
+    /** F73: how long the device callback took and how regularly it came (CallbackTiming.h). */
+    CallbackTimingSnapshot getCallbackTiming() const { return mCallbackTiming.snapshot(); }
+    void resetCallbackTiming() { mCallbackTiming.reset(); }
 
     // --- F48 s1: timing edits -------------------------------------------------
     /** Where a region's timing edit stands: None (no edits), Pending (being
@@ -2595,6 +2735,10 @@ public:
     bool isMasterMuted() const { return mMasterMuted.load(std::memory_order_relaxed); }
     void setMasterDimmed(bool dimmed) { mMasterDimmed.store(dimmed, std::memory_order_relaxed); }
     bool isMasterDimmed() const { return mMasterDimmed.load(std::memory_order_relaxed); }
+    /** F68 s2: while the musician holds a fader or pan control, its live value plays
+        instead of the lane (message thread sets, audio thread reads; NaN = not held). */
+    void setLiveFaderOverride(const std::string& trackId, const std::string& parameterId, float value);
+    void clearLiveFaderOverrides();
     void setMasterMono(bool mono) { mMasterMono.store(mono, std::memory_order_relaxed); }
     bool isMasterMono() const { return mMasterMono.load(std::memory_order_relaxed); }
     void resetMasterClip() { mMasterClipped.store(false, std::memory_order_relaxed); }
@@ -2686,6 +2830,10 @@ public:
     // --- VST3 Plugin Hosting & PDC ---
     std::unique_ptr<juce::AudioPluginInstance> createPluginInstance(const juce::PluginDescription& desc, juce::String& errorMsg);
     juce::AudioPluginInstance* getPluginInstance(const std::string& trackId, const std::string& pluginId) const;
+    /** Message/owned-offline thread: capture vendor state and controls; missing slots retain saved data. */
+    bool capturePluginState(const std::string& trackId, InsertEffect& effect, std::string& error);
+    /** Capture into a caller-owned project copy before an atomic save. */
+    bool capturePluginStates(ProjectState& project, std::string& error);
     int getTrackInsertLatencySamples(const std::string& trackId) const;
     int getMasterInsertLatencySamples() const;
 
@@ -2720,6 +2868,10 @@ public:
     int getGraphMaxLatencySamples() const;
     int getTrackPdcDelaySamples(const std::string& trackId) const;
     void startPluginScan();
+    /** Cancel the isolated scan job; does not change the song or existing cache. */
+    void cancelPluginScan();
+    /** Message thread publication of completed scan results. */
+    void pollPluginScan();
     std::string getPluginScanStatus() const {
         auto status = mScanStatus.load(std::memory_order_relaxed);
         if (status == ScanStatus::Scanning) return "scanning";
@@ -2761,6 +2913,16 @@ public:
 public:
     void reclaimSnapshots();
     void clearVoices();
+    /** F67: a MIDI device went away. Every live arpeggio lets go of its keys and stops
+        sounding at the next block, so a chord held on a lost keyboard cannot hang. */
+    void releaseLiveArpeggios() { mReleaseLiveArpsRequested.store(true, std::memory_order_release); }
+    /** F67: blocks in which a live arpeggio had more notes than one block may hold. */
+    int liveArpOverloadCount() const { return mLiveArpOverloads.load(std::memory_order_relaxed); }
+    /** F67 test door: keys the live arpeggiator of a track (meter index) is holding.
+        Read on the test's thread between blocks, never while a block runs. */
+    int liveArpHeldCountForTest(int meterIndex) const {
+        return (mLiveArps && meterIndex >= 0 && meterIndex < kMaxTracks) ? (*mLiveArps)[static_cast<size_t>(meterIndex)].heldCount() : 0;
+    }
     /** Cleared by the destructor; queued reclaimSnapshots() calls check it first. */
     std::shared_ptr<std::atomic<bool>> mReclaimAlive{std::make_shared<std::atomic<bool>>(true)};
     bool triggerSampledNote(int trackIndex, int pitch, float velocity, int offset, float a, float d, float s, float r, double pitchOffsetCents = 0.0);
@@ -2768,13 +2930,35 @@ public:
     void triggerNoteOnForTest(int trackIndex, int pitch, float velocity, int offset) {
         triggerNoteOn(mTrackSnapshotHandler.get(), trackIndex, pitch, velocity, offset);
     }
+    /** F79: live companion keyboard note-on/off on the message thread. */
+    void triggerLiveNoteOn(int trackIndex, int pitch, float velocity) {
+        triggerNoteOn(mTrackSnapshotHandler.get(), trackIndex, pitch, velocity, 0);
+        for (auto& voice : mVoices) {
+            if (voice.pitch == pitch && voice.trackIndex.load(std::memory_order_relaxed) == trackIndex && voice.amplitude < 0.01f) {
+                voice.amplitude = std::max(0.05f, velocity * 0.5f);
+            }
+        }
+    }
+    void triggerLiveNoteOff(int trackIndex, int pitch, bool immediateSilence = false) {
+        triggerNoteOff(mTrackSnapshotHandler.get(), trackIndex, pitch, 0);
+        if (immediateSilence) {
+            for (auto& voice : mVoices) {
+                if (voice.pitch == pitch && (trackIndex < 0 || voice.trackIndex.load(std::memory_order_relaxed) == trackIndex)) {
+                    voice.silenceNow();
+                }
+            }
+        }
+    }
 
     // Read-only inspectors used by the unit tests. Deliberately NOT behind
     // #ifdef TOCCO_TESTING: these are inline members, so a define that is set for
     // some translation units and not others would give AudioEngine two different
     // class definitions in one program -- an ODR violation. They add no behaviour
     // and expose no test scaffolding, so they are simply always present.
-    TrackDsp& getTrackDspForTest(int meterIdx) { return mTrackDsp[meterIdx]; }
+    /** F73: a strip a test reaches straight into is prepared first, as the first sync of a
+        track would prepare it -- a test that skips the sync must not meet an unmade strip
+        (the T9R A12-1 case crashed on an unallocated plugin scratch buffer). */
+    TrackDsp& getTrackDspForTest(int meterIdx) { ensureStripPrepared(meterIdx); return mTrackDsp[meterIdx]; }
     const juce::AudioBuffer<float>& getBusBuffer(int meterIdx) const { return mBusBuffers[meterIdx]; }
     LockFreeSnapshotHandler<EngineMidiState>& getMidiSnapshotHandlerForTest() { return mMidiSnapshotHandler; }
     /** The track snapshot the audio thread is actually holding. A test that
@@ -2784,11 +2968,22 @@ public:
         syncEngineTracks carried the project into the engine. (F33c s2) */
     LockFreeSnapshotHandler<ProcessedTrackListState>& getTrackSnapshotHandlerForTest() { return mTrackSnapshotHandler; }
     void applyTrackDspForTest(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer, int numSamples, double startBeat) {
+        double sr = mSampleRate.load(std::memory_order_relaxed);
+        if (sr <= 0.0) sr = 44100.0;
+        for (size_t s = 0; s < track.inserts.size() && s < TrackDsp::kMaxPluginsPerTrack; ++s)
+            dsp.ensureSlotPrepared(static_cast<int>(s), sr, std::max(2048, numSamples));
         juce::MidiBuffer dummyMidi;
         applyTrackDsp(dsp, track, buffer, numSamples, startBeat, dummyMidi);
     }
+    /** F69: Live gain reduction in dB (>= 0) for a dynamics insert (Compressor, Limiter, Gate, DeEsser). */
+    float getInsertGainReductionDb(const std::string& trackId, const std::string& insertId) const;
     void renderSingleTrackForTest(const ProcessedTrackInfo& track, const ProcessedTrackListState& tracksState, const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, double startBeat, int numSamples, juce::AudioBuffer<float>& trackBuffer, bool anySoloed = false) {
+        // Render the strip, then send it through the fader as the mix would (F68 moved
+        // the mixing out of renderSingleTrack into one fader stage).
         renderSingleTrack(track, tracksState, inputBuffer, outputBuffer, startBeat, numSamples, trackBuffer, anySoloed);
+        const auto facts = mixFactsFor(track, tracksState);
+        if (!facts.muted && (!anySoloed || facts.soloed))
+            mixThroughFader(outputBuffer, trackBuffer, track, FaderTap{facts.vcaDb, true}, startBeat, numSamples);
     }
     int getTestMirrorPluginCount(int meterIdx) const {
         if (meterIdx < 0 || meterIdx >= 32) return 0;
@@ -2806,16 +3001,19 @@ public:
 private:
     void renderTestOscillator(juce::AudioBuffer<float>& buffer, int numSamples);
     void processMidiNotes(const EngineMidiState* midiState, double startBeat, double endBeat, int numSamples);
+    void silenceVoicesOfMissingTracks(const ProcessedTrackListState* tracksState);
     void renderAudioRegions(juce::AudioBuffer<float>& outputBuffer, double startBeat, int numSamples);
     void renderMetronomeClick(juce::AudioBuffer<float>& buffer, int numSamples, double startBeat, double endBeat);
     void triggerNoteOn(const ProcessedTrackListState* tracksState, int trackIndex, int pitch, float velocity, int offset, double pitchOffsetCents = 0.0);
-    /** F64 stage 1: one region of a parsed .sfz -> a loaded, playable sound.
-     *  Message thread; reads the sample file and allocates its buffer. */
+    /** F64 stage 1: one region of a parsed .sfz -> a playable sound whose buffer is
+     *  allocated; the decode itself is queued in `pending`. Message thread. */
     bool loadSFZRegion(const SfzRegionSpec& region, const std::string& defaultPath, const juce::File& parentDir,
                        SampledInstrumentSound& sound, SfzLoadReport& report, std::string& outErrorMsg,
-                       size_t& accumulatedBytes, juce::AudioFormatManager& formatManager);
+                       size_t& accumulatedBytes, juce::AudioFormatManager& formatManager,
+                       std::vector<PendingSfzDecode>& pending);
     bool readSFZSampleBuffer(const juce::File& sampleFile, SampledInstrumentSound& sound, std::string& outErrorMsg,
-                             size_t& accumulatedBytes, juce::AudioFormatManager& formatManager);
+                             size_t& accumulatedBytes, juce::AudioFormatManager& formatManager,
+                             std::vector<PendingSfzDecode>& pending);
     juce::File resolveSFZSampleFile(const std::string& sampleVal, const juce::File& parentDir);
     virtual std::unique_ptr<juce::AudioFormatReader> createSFZAudioReader(const juce::File& file, juce::AudioFormatManager& formatManager);
 
@@ -2845,6 +3043,15 @@ private:
     void processCalibration(const juce::AudioBuffer<float>& inputBuffer, juce::AudioBuffer<float>& outputBuffer, int numSamples, CalibState calib);
     void processCalibrationInput(const juce::AudioBuffer<float>& inputBuffer, int numSamples);
     void processLiveMidi(juce::MidiBuffer& midiMessages, const ProcessedTrackListState& tracksState);
+    /** F67: a track whose live keys go to its arpeggiator instead of straight to the voices. */
+    bool liveArpListens(const ProcessedTrackInfo& track) const;
+    /** F67: run every armed arpeggiated track's live arpeggio for this block. AUDIO THREAD. */
+    void runLiveArpeggios(const juce::MidiBuffer& midiMessages, const ProcessedTrackListState& tracksState,
+                          double startBeat, double endBeat, int numSamples, bool songClock);
+    void feedLiveArpeggio(LiveArpeggiator& arp, const ProcessedTrackInfo& track, const juce::MidiBuffer& midiMessages);
+    void playLiveArpEvents(const ProcessedTrackListState& tracksState, int meterIndex);
+    /** F67: Stop/New/Open (hard = forget held keys too) or a lost device: silence every live arpeggio. */
+    void silenceLiveArpeggios(const ProcessedTrackListState* tracksState, bool hard);
 /** F57 s1: input count, raw input peaks and the tuner tap, from this
         block's input. Called every block. AUDIO THREAD. */
     void observeInputs(const juce::AudioBuffer<float>& inputBuffer, int numSamples);
@@ -2864,39 +3071,65 @@ private:
     void renderTrackSynth(juce::AudioBuffer<float>& trackBuffer, int trackMeterIndex, int numSamples);
     void applyTrackDsp(TrackDsp& dsp, const ProcessedTrackInfo& track, juce::AudioBuffer<float>& buffer, int numSamples, double startBeat, const juce::MidiBuffer& midiMessages);
 
-    /** THE ONE INSERT SWITCH (F39c sitting 1, clause 1). Every built-in effect
-        type is dispatched here and nowhere else, so a track and the master run
-        the same fourteen effects in the same order with the same bypass rule,
-        and a fifteenth type added later cannot be handled in one place and
-        forgotten in the other -- which is exactly what happened to the eight
-        effects F39 added, all of which were silent no-ops on the master.
-        Audio thread: allocates nothing, takes no lock. */
-    void applyBuiltInInserts(TrackDsp& dsp,
-                             const ProcessedInsert* inserts, size_t numInserts,
-                             const std::vector<ProcessedAutomationLane>& lanes,
-                             juce::dsp::ProcessContextReplacing<float>& ctx,
-                             int numSamples, double startBeat, double sr);
-    /** Walks the chain once, picking the live effect of each type and updating
-        the EQ / compressor / reverb processor chain as it goes. */
-    ActiveBuiltInInserts classifyBuiltInInserts(TrackDsp& dsp,
-                                                const ProcessedInsert* inserts, size_t numInserts,
-                                                const std::vector<ProcessedAutomationLane>& lanes,
-                                                double startBeat, double sr);
-    /** The tone-and-shape effects, in the order the track path has always run
-        them: gate, de-esser, saturation, pedalboard, amp, pitch, width, mod delay. */
-    void processShapingInserts(TrackDsp& dsp, const ActiveBuiltInInserts& active,
+    /** Shared ordered insert path; audio thread, preallocated buffers only. */
+    void applyOrderedInserts(TrackDsp&, const ProcessedTrackInfo&, juce::AudioBuffer<float>&,
+                             int samples, double beat, const juce::MidiBuffer&);
+    /** Hosted processor scratch-buffer preparation and copy-back. */
+    void processHostedInsert(TrackDsp&, int index, const ProcessedTrackInfo&, juce::AudioBuffer<float>&,
+                             int samples, double beat, const juce::MidiBuffer&);
+    /** Hosted call and bounded crash reporting; no file I/O on this thread. */
+    void invokeHostedInsert(TrackDsp&, int index, const ProcessedTrackInfo&, juce::AudioBuffer<float>&,
+                            const juce::MidiBuffer&, double beat);
+    float resolveSlotParam(const std::vector<ProcessedAutomationLane>& lanes,
+                           int slotIdx, std::string_view fxId,
+                           std::string_view param, float fallback, double beat) const;
+    void processBuiltInInsertSlot(TrackDsp& dsp, int slotIdx, const ProcessedInsert& fx,
+                                  const std::vector<ProcessedAutomationLane>& lanes,
+                                  juce::dsp::ProcessContextReplacing<float>& ctx,
+                                  int numSamples, double startBeat, double sr);
+    void processSlotCoreEffect(SlotDsp& slot, int slotIdx, const ProcessedInsert& fx,
                                const std::vector<ProcessedAutomationLane>& lanes,
-                               juce::dsp::ProcessContextReplacing<float>& ctx, double beat);
-    /** The sidechain compressor and the three time-based effects, which read
-        automation lanes and therefore need the beat and the sample rate. */
-    void processTimeBasedInserts(TrackDsp& dsp, const ActiveBuiltInInserts& active,
-                                 const std::vector<ProcessedAutomationLane>& lanes,
-                                 juce::dsp::ProcessContextReplacing<float>& ctx,
-                                 int numSamples, double startBeat, double sr);
-    void updateEqCompDsp(TrackDsp& dsp, const ProcessedInsert& fx, const std::vector<ProcessedAutomationLane>& lanes, int insertIdx, double beat, double sr);
-    void updateReverbDsp(TrackDsp& dsp, const ProcessedInsert& fx, const std::vector<ProcessedAutomationLane>& lanes, int insertIdx, double beat);
+                               juce::dsp::ProcessContextReplacing<float>& ctx,
+                               int numSamples, double beat, double sr, float& outGrDb);
+    void processSlotTimeAndDynEffect(SlotDsp& slot, int slotIdx, const ProcessedInsert& fx,
+                                     const std::vector<ProcessedAutomationLane>& lanes,
+                                     juce::dsp::ProcessContextReplacing<float>& ctx,
+                                     double beat, float& outGrDb);
+    void processSlotCharacterEffect(SlotDsp& slot, int slotIdx, const ProcessedInsert& fx,
+                                    const std::vector<ProcessedAutomationLane>& lanes,
+                                    juce::dsp::ProcessContextReplacing<float>& ctx, double beat);
 
-    void mixTrackBuffer(juce::AudioBuffer<float>& dest, const juce::AudioBuffer<float>& src, float volumeDb, float pan, const ProcessedTrackInfo& track, double startBeat, int numSamples);
+    // --- F68 s1: the one fader stage and the solo rule (AudioEngineFader.cpp) ---
+    /** What a VCA group adds to a track: its level, and its mute/solo. */
+    struct MixFacts { bool muted{false}; bool soloed{false}; float vcaDb{0.0f}; };
+    /** One way out of a strip: extra dB on top of the fader, and whether pan applies. */
+    struct FaderTap { float extraDb{0.0f}; bool applyPan{true}; };
+    MixFacts mixFactsFor(const ProcessedTrackInfo& track, const ProcessedTrackListState& state) const noexcept;
+    bool soloIsActive(const ProcessedTrackListState& state) const noexcept;
+    const ProcessedTrackInfo* busTrackById(const ProcessedTrackListState& state, const std::string& id) const noexcept;
+    void mixThroughFader(juce::AudioBuffer<float>& dest, const juce::AudioBuffer<float>& src,
+                         const ProcessedTrackInfo& track, FaderTap tap, double startBeat, int numSamples);
+    void feedSends(const ProcessedTrackInfo& track, const ProcessedTrackListState& state,
+                   const juce::AudioBuffer<float>& trackBuffer, float vcaDb, double startBeat,
+                   int numSamples, std::array<bool, kMaxTracks>& busFed);
+    void routeTrackOutput(const ProcessedTrackInfo& track, const ProcessedTrackListState& state,
+                          juce::AudioBuffer<float>& master, float vcaDb, double startBeat,
+                          int numSamples, std::array<bool, kMaxTracks>& busFed);
+    void mixSourceTracks(const ProcessedTrackListState& state, const juce::AudioBuffer<float>& input,
+                         juce::AudioBuffer<float>& output, double startBeat, int numSamples,
+                         bool soloActive, std::array<bool, kMaxTracks>& busFed);
+    void mixBusTracks(const ProcessedTrackListState& state, juce::AudioBuffer<float>& output,
+                      double startBeat, int numSamples, bool soloActive,
+                      const std::array<bool, kMaxTracks>& busFed);
+    /** The value of a control the musician is holding right now (NaN = not held). */
+    struct LiveFader { float volumeDb{std::numeric_limits<float>::quiet_NaN()}; float pan{std::numeric_limits<float>::quiet_NaN()}; };
+    LiveFader liveFaderOverride(int meterIndex) const noexcept;
+    std::array<std::atomic<float>, kMaxTracks> mLiveVolumeDb{};
+    std::array<std::atomic<float>, kMaxTracks> mLivePan{};
+    /** F68 s2: the master fader, following the master's own "volume" lane. */
+    void applyMasterFader(juce::AudioBuffer<float>& buffer, int numSamples, double startBeat);
+    /** F68 s1: the master meters, LUFS and clip light read HERE -- the mix, before Dim/Mono/click. */
+    void measureMasterTap(const juce::AudioBuffer<float>& buffer, int numSamples) noexcept;
     bool hasAutomationLane(const std::vector<ProcessedAutomationLane>& lanes, std::string_view parameterId) const;
     float getInterpolatedAutomationValue(const std::vector<ProcessedAutomationLane>& lanes, std::string_view parameterId, double beat, float defaultValue) const;
     float getInterpolatedAutomationValueWithCursor(const std::vector<ProcessedAutomationLane>& lanes, std::string_view parameterId, double beat, float defaultValue, int trackMeterIndex) const;
@@ -2910,6 +3143,7 @@ private:
     std::atomic<bool> mRecordingLimitHit{false};
     std::atomic<bool> mPunchPostRollComplete{false};
     std::atomic<double> mPlayheadBeats{0.0};
+    std::atomic<double> mTransportSeconds{0.0}; // F77: elapsed audio time, independent of tempo edits.
     std::atomic<double> mCycleStartBeat{0.0};
     std::atomic<double> mCycleEndBeat{4.0};
     std::atomic<bool> mCycleEnabled{false};
@@ -2946,12 +3180,13 @@ private:
         the same silence the tripwire log was, so the "Check audio safety" report
         says this number when it is above zero. */
     std::atomic<int> mPluginCrashReportCount{0};
+    std::atomic<bool> mPluginProcessingFailure{false};
 
     // --- Audio Thread Local State (NO ATOMICS/LOCKS NEEDED) ---
     float mTestOscPhase{0.0f};
     double mLastEndBeat{0.0};
     juce::AudioBuffer<float> mTrackBuffer;
-    std::array<juce::AudioBuffer<float>, kMaxTracks> mBusBuffers;
+    std::unique_ptr<juce::AudioBuffer<float>[]> mBusBuffers{std::make_unique<juce::AudioBuffer<float>[]>(kMaxTracks)}; // F73: heap
     juce::MidiBuffer mTrackMidiBuffer;
     
     uint64_t mLastMidiGeneration{0};
@@ -2975,6 +3210,12 @@ private:
         TrackAutomationCursors trackAutomationCursors[kMaxTracks];
     };
     std::unique_ptr<AudioThreadCursors> mCursors;
+    // F67: one live arpeggiator per track slot, owned by the audio thread. Heap, made once
+    // in the constructor (never on the audio thread); events reused every block.
+    std::unique_ptr<std::array<LiveArpeggiator, kMaxTracks>> mLiveArps;
+    LiveArpEvents mLiveArpEvents;
+    std::atomic<bool> mReleaseLiveArpsRequested{false};
+    std::atomic<int> mLiveArpOverloads{0};
 
     // --- Soft Synth State ---
     static constexpr int kMaxVoices = 16;
@@ -2987,6 +3228,7 @@ private:
     std::atomic<InstrumentSnapshot*> mCurrentInstrumentSnapshot{nullptr};
     std::atomic<InstrumentSnapshot*> mTrackInstrumentSnapshots[kMaxTracks]{nullptr};
     std::string mLoadedSfzPaths[kMaxTracks];
+    std::string mLastInstrumentWarnings;   // F64: see getLastInstrumentWarnings
     std::vector<InstrumentSnapshot*> mRetiredInstruments;
     juce::CriticalSection mRetiredInstrumentsLock;
 
@@ -3000,9 +3242,14 @@ private:
     LockFreeSnapshotHandler<ReferenceTrackData> mReferenceSnapshotHandler;
 
     // --- Track DSP insert instances ---
-    TrackDsp mTrackDsp[kMaxTracks];
+    // F73: on the heap -- 256 inline strips would make the engine ~9 MB.
+    std::unique_ptr<TrackDsp[]> mTrackDsp{std::make_unique<TrackDsp[]>(kMaxTracks)};
     TrackDsp mMasterDsp;
-    juce::AudioBuffer<float> mTrackSidechainBuffers[kMaxTracks];
+    std::unique_ptr<juce::AudioBuffer<float>[]> mTrackSidechainBuffers{std::make_unique<juce::AudioBuffer<float>[]>(kMaxTracks)};
+    /** F73: the sample rate and block a strip's buffers were last made for; 0 = never
+        made. Written on the message thread only (updateTracks, prepareToPlay). */
+    struct StripPrepared { double sampleRate{0.0}; int maxBlock{0}; };
+    std::array<StripPrepared, kMaxTracks> mStripPrepared{};
     /** The master chain the audio thread reads, published by the message thread
         in the form it is read in (F39c sitting 1). The atomic beside it is the
         cheap "is there anything at all?" test, so an empty master costs one
@@ -3327,7 +3574,7 @@ private:
     mutable bool mQuarantineCacheInitialized{false};
     mutable std::vector<std::string> mExcludedPluginsCache;
     mutable bool mExcludedCacheInitialized{false};
-    TrackPdcDelayLine mTrackPdcDelayLines[kMaxTracks];
+    std::unique_ptr<TrackPdcDelayLine[]> mTrackPdcDelayLines{std::make_unique<TrackPdcDelayLine[]>(kMaxTracks)}; // F73: heap
     mutable std::mutex mEngineStatusMutex;
     std::string mEngineStatusMessage;
 
@@ -3348,6 +3595,8 @@ public:
         Completed
     };
     std::atomic<ScanStatus> mScanStatus{ScanStatus::Idle};
+    std::string mPluginScanJob;
+    void queuePluginScan(const juce::StringArray&, bool folders);
     juce::KnownPluginList mKnownPluginList;
     juce::AudioPluginFormatManager mPluginFormatManager;
     
@@ -3387,7 +3636,8 @@ private:
         bool active{false};
         double pitchOffsetCents{0.0};
     };
-    ActiveRecordingNote mActiveRecordingNotes[kMaxTracks][128];
+    // F73: heap -- 256 x 128 notes is ~1 MB.
+    std::unique_ptr<ActiveRecordingNote[][128]> mActiveRecordingNotes{std::make_unique<ActiveRecordingNote[][128]>(kMaxTracks)};
     std::atomic<bool> mWasRecording{false};
 
     juce::AudioPluginInstance* mRetireOverflow[64]{nullptr};
@@ -3435,11 +3685,12 @@ private:
             (R25 s3 rule 1). The mirror is the message thread's own copy. */
         std::string name;
         std::string pluginPath;
+        std::string savedState;
     };
     struct MainTrackMirror {
         std::vector<MainPluginMirror> plugins;
     };
-    MainTrackMirror mMainTrackMirrors[kMaxTracks];
+    std::unique_ptr<MainTrackMirror[]> mMainTrackMirrors{std::make_unique<MainTrackMirror[]>(kMaxTracks)}; // F73: heap
     MainTrackMirror mMasterPluginMirror;
 
     // F53 s2: the stretch/timing cache is bounded by BYTES, not by a count. It was
@@ -3472,6 +3723,8 @@ private:
     std::string mLastMediaRefusal;
     std::function<std::optional<uint64_t>()> mCommitAvailableProbe; // null = ask Windows
     std::function<int()> mUnderrunProbe; // null = unknown
+    juce::AudioDeviceManager* mDeviceManager{nullptr}; // F73: message thread only
+    CallbackTiming mCallbackTiming;                     // F73: written by the device callback only
     std::map<std::string, StretchStatus> mRegionStretchStatuses;
     mutable juce::CriticalSection mStretchCacheLock;
 
@@ -3537,6 +3790,13 @@ private:
     std::shared_ptr<DiskRender> findDiskStretchLocked(const std::string& regionId, const std::string& key);
     /** Should a finished stretch of `bytes` for this region go to disk? */
     bool stretchBelongsOnDisk(const EngineAudioRegion& region, uint64_t bytes) const;
+    /** F73: bytes of tempo-fitted copies regions are playing from memory (not cache spares). Lock held. */
+    uint64_t derivedBytesInMemoryLocked() const;
+    /** F73: the disk threshold a stretch job is given: 0 (always disk) once the copies in memory
+        would pass the derived budget, UINT64_MAX for a loop, else mDiskRenderThresholdBytes. */
+    uint64_t stretchDiskThresholdFor(const EngineAudioRegion& region, uint64_t expectedBytes);
+    uint64_t mStretchBytesHeadingForMemory{0};   // F73: reset at the start of each updateAudioRegions
+    uint64_t mDerivedBytesAtSyncStart{0};        // F73: derivedBytesInMemoryLocked() as that sync began
     /** Write a stretch made on this thread to disk; null (and the reason noted) if it stays in memory. */
     std::shared_ptr<DiskRender> moveStretchToDiskLocked(const juce::AudioBuffer<float>& stretched, double sampleRate);
     std::map<std::string, std::string> mTimingFailedKeys;                 // key -> reason (never retried)
@@ -3604,6 +3864,12 @@ private:
                                  const EngineAudioRegion& region, double blockStartBeat, double beatsPerBlockSample);
     /** Would the stretch loop leave this region unstretched? (Its own questions, reused.) */
     bool regionPlaysAtNativeSpeed(const EngineAudioRegion& region, double fileSR, int fileSamples) const;
+    /** F73: makes strip `i`'s buffers for `sampleRate`/`maxBlock` and records that it did.
+        Message thread only; callers guarantee the audio thread is not using strip `i`. */
+    void prepareStrip(int i, double sampleRate, int maxBlock);
+    /** F73: window length for a song where this many regions can sound at once, so
+        their windows take at most half the decoded-audio budget (see the definition). */
+    double chooseWindowSeconds(size_t simultaneousRegions) const;
     /** Record a long file as streamed in the snapshot: rate, length, overview. */
     void adoptStreamedFile(const std::string& path, juce::AudioFormatReader& reader,
                            const std::string& revision, EngineAudioState& snapshot);
@@ -3632,12 +3898,14 @@ private:
     void setStreamWakeSpan(MediaStream& stream, const EngineAudioRegion& region, double fileSR, bool stretched) const;
     void retireStream(const std::shared_ptr<MediaStream>& stream);
 
-    struct RegionStreamEntry { std::string path; std::string revision; std::shared_ptr<MediaStream> stream; };
+    struct RegionStreamEntry { std::string path; std::string revision; std::shared_ptr<MediaStream> stream; double windowSeconds{0.0}; };
     struct OverviewEntry { std::string revision; std::shared_ptr<const WaveformOverview> overview; };
     std::map<std::string, RegionStreamEntry> mRegionStreams;  // regionId -> its window
     std::map<std::string, OverviewEntry> mOverviews;          // path -> summary of that version
     std::map<std::string, std::string> mStreamedRevisions;    // path -> version being streamed
     uint64_t mStreamingThresholdBytes{64ull * 1024ull * 1024ull};
+    uint64_t mDecodedBudgetBytes{ResourceBudget{}.decodedMediaBytes}; // F73
+    double mActiveWindowSeconds{4.0}; // F73: the window new streams get, chosen per song (chooseWindowSeconds)
     double mStreamWindowSeconds{4.0};
     bool mReadAheadThreadEnabled{true};
     int64_t mRetiredFellBehind{0};   // counts from windows already closed, so they are not lost

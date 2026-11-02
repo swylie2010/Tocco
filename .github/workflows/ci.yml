@@ -1,5 +1,6 @@
-# NOTE: This CI configuration is dormant because Tocco has no remote repository (local-only F3 compliance).
-# If a remote is ever configured, this workflow will validate builds on Windows.
+# Tocco CI for the public repository (github.com/swylie2010/Tocco), on Windows.
+# F76 (2026-10-29): rewritten to use preflight.ps1 so it can pass in a public checkout.
+# NOT YET OBSERVED RUNNING on GitHub: written and checked locally only.
 name: Tocco CI
 
 on:
@@ -19,22 +20,20 @@ jobs:
     - name: Setup Python
       uses: actions/setup-python@v4
       with:
-        python-version: '3.10'
+        python-version: '3.14'   # the version requirements.txt was pinned with
 
-    - name: Run Mechanical Gate - Rule 23 Deadlines
-      run: python tools/check_deadlines.py
+    - name: Install the Python packages the checks use
+      run: python -m pip install -r requirements.txt
 
-    - name: Run Mechanical Gate - Runway Landed Check
-      run: python tools/check_landed.py
-
-    - name: Run Control Harness Catalogue
-      run: python tools/check_control_harness_catalogue.py
-
-    - name: Run Mechanical Gate - Assets Gate
-      run: python tools/check_assets.py
-
-    - name: Run Mechanical Gate - Proof Gate
-      run: python tools/check_proof.py
+    # F76: one door for the gates, the same one every local build goes through.
+    # preflight.ps1 runs every check that reads the CODE (deadlines, assets, proof
+    # files, stack objects, tempo arithmetic, the review-gate self-check) and skips,
+    # by name, the four that read the maintainer's private milestone records
+    # (RUNWAY.md, docs/superpowers), which a public checkout does not have. Calling
+    # check_landed.py or check_proof.py directly here failed on every public push.
+    - name: Preflight (code gates)
+      shell: pwsh
+      run: pwsh -NoProfile -File preflight.ps1 -TargetCommand ci
 
     # R25 sitting 3 rule 5. Refuses an allocation, a lock or a file operation on
     # anything reachable from AudioEngine::processBlock. It runs before the build
@@ -43,21 +42,8 @@ jobs:
     - name: Run Mechanical Gate - Real-Time Source Check
       run: python tools/check_rt_callgraph.py
 
-    # R26 sitting 1 rule 6. The round-28 ledger: exactly 38 rows, each built or
-    # struck, and every assertion still in its proof file verbatim.
-    - name: Run Mechanical Gate - Round-28 Ledger
-      run: python tools/check_ledger.py
-
-    # R26 sitting 3. Every proof file calls something in src/, includes no .cpp,
-    # and hardcodes no absolute path.
-    - name: Run Mechanical Gate - Proof Files Touch The Program
-      run: python tools/check_proof_files.py
-
-    # R27 sitting 1 (Rule 28). No AudioEngine or MainComponent at block scope in
-    # a test: one engine is ~560 KB of a 1 MB stack, and a frame that does not
-    # fit kills every case registered behind it without saying so.
-    - name: Run Mechanical Gate - Nothing Large On The Stack
-      run: python tools/check_stack_objects.py
+    - name: Run Control Harness Catalogue (code half in a public checkout)
+      run: python tools/check_control_harness_catalogue.py
 
     - name: Configure CMake
       run: cmake -B build
@@ -136,7 +122,7 @@ jobs:
     - name: Setup Python
       uses: actions/setup-python@v4
       with:
-        python-version: '3.10'
+        python-version: '3.14'   # the version requirements.txt was pinned with
 
     - name: Configure CMake with ASan
       run: cmake -B build -DENABLE_ASAN=ON
@@ -159,7 +145,7 @@ jobs:
     - name: Setup Python
       uses: actions/setup-python@v4
       with:
-        python-version: '3.10'
+        python-version: '3.14'   # the version requirements.txt was pinned with
 
     - name: Configure CMake with RT-Verify
       run: cmake -B build-rt -DTOCCO_RT_VERIFY=ON

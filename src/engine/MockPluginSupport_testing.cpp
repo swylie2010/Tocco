@@ -27,6 +27,7 @@ public:
     static std::atomic<int> gMockMultiBusEqSamples{0};
     static std::mutex gMockLatencyLock;
     static std::map<std::string, int> gMockLatencies;
+    static std::atomic<int> gLastDestroyedOnMessageThread{-1};
 
     // --- MOCK AUDIO PLUGIN INSTANCE FOR CI/TESTING ---
     class MockAudioPluginInstance : public juce::AudioPluginInstance {
@@ -74,7 +75,9 @@ public:
             setLatencySamples(getMockPluginLatency(pluginName.toStdString()));
         }
     
-        ~MockAudioPluginInstance() override = default;
+        ~MockAudioPluginInstance() override {
+            gLastDestroyedOnMessageThread.store(juce::MessageManager::existsAndIsCurrentThread() ? 1 : 0);
+        }
     
         void fillInPluginDescription(juce::PluginDescription& description) const override {
             description.name = pluginName;
@@ -269,5 +272,8 @@ void setMockPluginLatency(std::string_view name, int latencySamples) {
     std::lock_guard<std::mutex> lock(gMockLatencyLock);
     gMockLatencies[std::string(name)] = latencySamples;
 }
+
+int lastDestroyedOnMessageThread() { return gLastDestroyedOnMessageThread.load(); }
+void resetLastDestroyed() { gLastDestroyedOnMessageThread.store(-1); }
 
 } // namespace MusiqueBox::MockPlugins

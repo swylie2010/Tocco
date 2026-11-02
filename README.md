@@ -1,18 +1,24 @@
 # Tocco
 
-Current development: [round-31 runway](docs/superpowers/specs/2026-10-05-virtual-parity/README.md), beginning with R31. [Inherited evidence and next owners](docs/superpowers/specs/2026-10-05-virtual-parity/r31-carryovers.md) distinguish accepted scope from pending qualification.
+**Experimental test version — not a stable release. Tocco may crash, behave unexpectedly, or lose or damage your music. Keep separate backups of recordings and complete project folders. Test with copies, never your only copy.**
 
-October 5 listening clarification: Sowily chose the original as the passage he felt he could sing over then. This is a situational choice, not a judgment of alternative quality; saved Reject events and original evidence remain unchanged.
+Tocco is an early functional DAW for recording, arranging, collaborating with an external AI assistant, and exporting music. Feedback from people trying it is welcome. Start with the [preview guide](developer/PREVIEW.md), [capabilities and limits](developer/CAPABILITIES.md), and [release notes](developer/RELEASE-NOTES-0.1.0-mvp.md). Developers start at [developer/](developer/README.md).
 
-Tocco is a highly optimized, real-time, AI-native C++ Digital Audio Workstation (DAW) framework built on JUCE 8. It features multitrack audio/MIDI playback, a C++ soft-synth engine, piano roll editing, live hardware recording, input latency calibration, and a Model Context Protocol (MCP) JSON-RPC bridge allowing Large Language Model (LLM) agents to observe and drive DAW state mutations.
+Tocco is a highly optimized, real-time, AI-native C++ Digital Audio Workstation (DAW) framework built on JUCE. It features multitrack audio/MIDI playback, a C++ soft-synth engine, piano roll editing, live hardware recording, input latency calibration, and a Model Context Protocol (MCP) JSON-RPC bridge allowing Large Language Model (LLM) agents to observe and drive DAW state mutations.
 
 ---
 
+## Start with the installed app
+
+Use the Windows setup executable for an installation you can remove through **Settings > Apps > Installed apps > Tocco Preview (experimental) > Uninstall**. The optional portable ZIP does not register an uninstaller: extract the whole ZIP and open **Tocco.exe**. See [installation and removal](developer/PREVIEW.md#install-and-remove), including how to remove an older ZIP copy without losing songs.
+
+Press **F1** for searchable offline help. Choose **File > New from Template** (Ctrl+Shift+N): Acoustic Song, Electronic Groove or Band Arrangement. Use Options > Audio Settings if you hear nothing. Save your copy in Documents; import with Ctrl+I, save with Ctrl+S and export with Ctrl+E. Bundled sounds need no download or AI provider. See the [manual](MANUAL.md).
+
 ## Installed sound shelf
 
-Open **Loops** to search and audition the shipped starter loops or add your own folder. **Packs…** installs, validates or removes an optional loop pack. Drag a loop into a song to keep a project-owned copy. In a track's instrument menu, preview a patch before choosing **Use on track**. Preview level has reset and bypass controls and does not change the inserted mix.
+Open **Loops** to search and audition 240 non-placeholder loops, including eight new collections, or add your own folder. **Packs…** installs, updates, validates or removes an optional loop pack and offers **Create Loop from Selection**. Drag a loop into a song to keep a project-owned copy. In a track's instrument menu, preview a patch before choosing **Use on track**. Preview level has reset and bypass controls and does not change the inserted mix.
 
-The production ZIP includes the manual and `package-manifest.json`. Build and verify a fresh artifact with `pwsh -File run.ps1 -TimeoutMinutes 90 pwsh -File package.ps1`. The script retains the extracted runtime and an `identity.json` with its hashes. See [the manual](MANUAL.md) for normal use and [loop pack format](docs/loop-pack-format.md) for optional pack authors.
+The setup and portable ZIP include the manual, AI bridge and `package-manifest.json`. With NSIS installed and `makensis` on PATH, build and verify fresh artifacts with `pwsh -File run.ps1 -TimeoutMinutes 90 pwsh -File package.ps1`. Use `-PortableOnly` explicitly if you only need the ZIP. The script retains the extracted runtime and an `identity.json` with artifact hashes. See [the manual](MANUAL.md) for normal use and [loop pack format](developer/loop-pack-format.md) for optional pack authors.
 
 ## Key Features
 
@@ -24,13 +30,9 @@ The production ZIP includes the manual and `package-manifest.json`. Build and ve
 
 ---
 
-## Recommended Free VST3 Plugins
+## Optional plugins
 
-Tocco hosts third-party VST3 instrument and effect plugins out of the box. The following free, open-source VST3 plugins are highly recommended to expand sound generation and processing:
-
-- **Surge XT** ([surge-synthesizer.github.io](https://surge-synthesizer.github.io/)): A feature-packed open-source hybrid synthesizer with extensive oscillator modes, filters, and modulation options.
-- **Dexed** ([asb2m10.github.io/dexed](https://asb2m10.github.io/dexed/)): An accurate FM multi-platform synth plugin closely modeled on the Yamaha DX7.
-- **Vital** ([vital.audio](https://vital.audio/)): A high-quality spectral warping wavetable synthesizer with intuitive visual modulation and preset routing.
+Tocco hosts VST3 and CLAP instrument and effect plugins. External plugins are optional and are not bundled. Obtain them from their authors under their own licence terms. Compatibility varies; try plugins in a disposable project before relying on them.
 
 
 ---
@@ -66,7 +68,7 @@ All mutations to track, region, note, or parameter states are reified as `Comman
 
 ## Model Context Protocol (MCP) Tools
 
-When launched in `--headless` mode, Tocco executes an MCP server over stdio. It exposes two tools to LLM agents:
+When launched in `--headless` mode, Tocco executes an MCP server over stdio. Use `tools/list` to discover the installed build's current tool catalogue. Two core operations are:
 
 ### 1. `get_shadow_state`
 Retrieves a JSON representation of the entire DAW project:
@@ -107,48 +109,38 @@ Applies a state-altering command. The `command_name` specifies the mutation, and
 - **Tracks:** `add_track`, `delete_track`, `rename_track`, `arm_track`
 - **Transport:** `play`, `stop`, `seek` (`position_beats`), `set_tempo` (`bpm`), `set_time_signature` (`numerator`, `denominator`), `toggle_record`
 - **Mixing:** `set_volume` (`track_id`, `volume_db`), `set_pan` (`track_id`, `pan`), `toggle_mute` (`track_id`)
-- **Audio File I/O:** `import_audio_file` (`track_id`, `filePath`), `import_midi_file` (`track_id`, `filePath`), `render_to_file` (`filePath`, `start_beat`, `end_beat`; runs as a background job -- returns `created_id`, the file exists when `get_job` says `done`)
+- **Audio File I/O:** `import_audio_file` (`track_id`, `file_path`, `start_beat`), `import_midi_file` (`track_id`, `file_path`, `start_beat`), `render_to_file` (`file_path`, `start_beat`, `end_beat`; runs as a background job -- returns `created_id`, the file exists when `get_job` says `done`)
 - **Midi Note Editing:** `add_midi_note`, `update_midi_note`, `delete_midi_notes`
 
 ---
 
-## Build & Test Instructions
+## Building, testing and extending
 
-### Prerequisites
-- CMake (version 3.22 or higher)
-- Visual Studio 2019/2022 C++ compilers (Windows)
-- **Git, and an internet connection for the first build.** CMake fetches JUCE and
-  Catch2 from GitHub at configure time; they are not vendored in this repository.
-  Later builds work offline.
-- Python 3.10+ (only for the integration tests; standard library only, nothing to install)
+**[developer/BUILDING.md](developer/BUILDING.md)** takes a fresh copy to a built, tested and
+packaged app: Windows, Visual Studio 2019 Build Tools, CMake, PowerShell 7 and Python
+(`python -m pip install -r requirements.txt`; numpy is needed to build). Its steps are run
+by `tools/prove_clean_checkout.ps1` in a clean copy, so the guide is tested, not just written.
+The first configure downloads JUCE and Catch2 at pinned commits; after that no network is needed.
 
-Expect the first build to take a while — it compiles JUCE and Verovio from source
-as well as Tocco itself.
+The short form, from the folder holding `CMakeLists.txt`:
 
-### Build compilation
-To build the DAW natively from the repository root:
-```bash
-cmake -B build -S . -DCMAKE_BUILD_TYPE=Debug
-cmake --build build
-```
-This builds three targets under `build/Debug/`:
-- `Tocco.exe` - The native GUI DAW application.
-- `unit_tests.exe` - The C++ unit test runner.
-- `musique_core.lib` - The core engine static library.
-
-### Running C++ Unit Tests
-All unit tests are written using Catch2:
-```bash
-./build/Debug/unit_tests.exe
+```powershell
+pwsh -File run.ps1 -TimeoutMinutes 30 cmake -S . -B build -G "Visual Studio 16 2019" -A x64
+pwsh -File run.ps1 -TimeoutMinutes 300 cmake --build build --config Release
+pwsh -File run.ps1 -TimeoutMinutes 240 pwsh -File tools/run_suite.ps1 -Config Release
 ```
 
-### Running E2E Python Integration Tests
-Simulates an LLM agent controlling the DAW in headless mode over MCP:
-These use only the Python standard library — there is nothing to `pip install`.
-```bash
-python tests/e2e/test_mcp_e2e.py
-```
-*(Alternatively, execute the helper script `powershell -File run_tests.ps1` to compile and run all suites in sequence).*
+Unit tests always go through `tools/run_suite.ps1`, which reports how many cases were
+*executed* against how many were *registered*. End-to-end tests drive `Tocco_testing.exe`
+over MCP: `python tests/e2e/test_mcp_e2e.py`.
+
+More for developers, in [developer/](developer/README.md): how Tocco is put together and
+why its guards exist ([ARCHITECTURE](developer/ARCHITECTURE.md)), adding a style pack or a
+native musical operation ([EXTENDING](developer/EXTENDING.md)), what works and what does not
+([CAPABILITIES](developer/CAPABILITIES.md)), dependencies and licences
+([MANIFEST](developer/MANIFEST.md)), problem reports ([ISSUES](developer/ISSUES.md)) and
+the release checklist ([RELEASING](developer/RELEASING.md)). Forking and contributing:
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -175,5 +167,7 @@ Tocco builds on JUCE, which is *itself* dual-licensed under AGPLv3 or a paid com
 ### Contributing
 
 Tocco does not currently accept outside contributions. This is not unfriendliness — accepting a patch would give its author copyright over part of Tocco, which would remove the ability to offer Door 2 at all. If contributions open in future, a Contributor Licence Agreement will be required first.
+
+Forks are welcome under the AGPLv3: see [CONTRIBUTING.md](CONTRIBUTING.md) for what that allows and requires.
 
 Copyright © 2026 Sowily. All rights reserved.

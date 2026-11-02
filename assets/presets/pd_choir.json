@@ -1,0 +1,15 @@
+{
+    "name": "Choir Pad",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Synth Pad",
+    "family": "synth_pad",
+    "tags": [
+        "synth",
+        "pad",
+        "choir",
+        "vocal"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/synth_pad/SynthPadChoir 20200516.sfz"
+}

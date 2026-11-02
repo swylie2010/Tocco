@@ -5,6 +5,7 @@
 //   https://github.com/sgossner/VSCO-2-CE -- licence CC0 1.0 (Versilian Studios / Sam Gossner)
 // Changes: samples converted WAV -> FLAC losslessly; default_path folded into each
 //   sample= path so the instrument names only files inside assets/sounds/viola_section/.
+// Changes (F64 corpus check): soft layers' volume= rebalanced for Tocco's velocity curve by tools/f64_content/balance_velocity_layers.py
 
 <control>
 
@@ -44,7 +45,7 @@ hikey=70
 pitch_keycenter=69
 lovel=0
 hivel=62
-volume=28
+volume=34.8
 
 
 <region>
@@ -54,7 +55,7 @@ hikey=60
 pitch_keycenter=59
 lovel=0
 hivel=62
-volume=28
+volume=30.4
 
 
 <region>
@@ -64,7 +65,7 @@ hikey=84
 pitch_keycenter=83
 lovel=0
 hivel=62
-volume=28
+volume=30.5
 
 
 <region>
@@ -84,7 +85,7 @@ hikey=73
 pitch_keycenter=72
 lovel=0
 hivel=62
-volume=28
+volume=31.7
 
 
 <region>
@@ -104,7 +105,7 @@ hikey=63
 pitch_keycenter=62
 lovel=0
 hivel=62
-volume=28
+volume=40.4
 
 
 <region>
@@ -124,7 +125,7 @@ hikey=53
 pitch_keycenter=52
 lovel=0
 hivel=62
-volume=28
+volume=37.7
 
 
 <region>
@@ -134,7 +135,7 @@ hikey=77
 pitch_keycenter=76
 lovel=0
 hivel=62
-volume=28
+volume=35.7
 
 
 <region>
@@ -144,7 +145,7 @@ hikey=66
 pitch_keycenter=65
 lovel=0
 hivel=62
-volume=28
+volume=38.3
 
 
 <region>
@@ -154,7 +155,7 @@ hikey=56
 pitch_keycenter=55
 lovel=0
 hivel=62
-volume=28
+volume=37.2
 
 
 <region>
@@ -164,7 +165,7 @@ hikey=80
 pitch_keycenter=79
 lovel=0
 hivel=62
-volume=28
+volume=34
 
 
 <region>

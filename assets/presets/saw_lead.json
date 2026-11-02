@@ -1,9 +1,98 @@
 {
     "name": "Saw Lead",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Synth Lead",
+    "family": "synth_lead",
+    "tags": [
+        "synth",
+        "lead",
+        "saw",
+        "edm"
+    ],
     "type": "synth",
-    "attack": 0.05,
+    "wave_shape": 3,
+    "attack": 0.01,
     "decay": 0.2,
     "sustain": 0.8,
-    "release": 0.3,
-    "wave_shape": 3
+    "release": 0.25,
+    "inserts": [
+        {
+            "type": "Chorus",
+            "parameters": {
+                "rate": 0.3,
+                "depth": 4.0,
+                "mix": 0.35
+            }
+        },
+        {
+            "type": "Delay",
+            "parameters": {
+                "delay_ms": 300,
+                "feedback": 0.3,
+                "mix": 0.2
+            }
+        }
+    ],
+    "insertion_trim_db": -5.5,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "width",
+            "label": "Width",
+            "purpose": "Narrow and focused, or wide",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 0,
+                    "max": 0.7,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "mix"
+                },
+                {
+                    "min": 0,
+                    "max": 8,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "depth"
+                }
+            ],
+            "default": 0.5
+        },
+        {
+            "id": "echo",
+            "label": "Echo",
+            "purpose": "Dry, or echoing behind you",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 0,
+                    "max": 0.4,
+                    "curve": "linear",
+                    "insert": 2,
+                    "param": "mix"
+                }
+            ],
+            "default": 0.5
+        },
+        {
+            "id": "release",
+            "label": "Release",
+            "purpose": "Short and tight, or notes that ring on",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 0.05,
+                    "max": 1.25,
+                    "curve": "exponential",
+                    "synth": "release"
+                }
+            ],
+            "default": 0.5
+        }
+    ]
 }

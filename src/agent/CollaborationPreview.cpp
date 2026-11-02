@@ -56,6 +56,13 @@ juce::var CollaborationPreview::toVar() const {
     data->setProperty("proposal_id", juce::String(proposalId));
     data->setProperty("source_revision", juce::String(sourceRevision));
     data->setProperty("source_fingerprint", juce::String(sourceFingerprint));
+    data->setProperty("candidate_fingerprint", juce::String(candidateFingerprint));
+    data->setProperty("rendered_at_ms", renderedAtMs);
+    data->setProperty("uses_plugins", usesPlugins);
+    data->setProperty("plugin_dependencies", usesPlugins ? "non-reproducible: external dependencies may be unknown" : "no external plugins");
+    data->setProperty("comparison_policy", usesPlugins
+        ? "Observation-based: listen to these pinned renders; plugin DSP may vary between renders. Unknown external dependencies are not proven identical. Prepare fresh sound before Keep; approval expires after 120 seconds."
+        : "Source and rendered-file fingerprints are verified before Keep.");
     data->setProperty("original_preview_ref", juce::String(originalFile));
     data->setProperty("candidate_preview_ref", juce::String(candidateFile));
     data->setProperty("owned_folder", juce::String(ownedFolder));
@@ -96,6 +103,8 @@ CollaborationPreview renderCollaborationPreview(const ProjectState& source,
     }
     out.sourceFingerprint = collaborationSourceFingerprint(source, out.error);
     if (out.sourceFingerprint.empty()) return out;
+    out.candidateFingerprint = collaborationSourceFingerprint(proposal.candidate, out.error);
+    if (out.candidateFingerprint.empty()) return out;
     auto began = std::chrono::steady_clock::now();
     auto deadline = [cancelled, began] {
         return (cancelled && cancelled())
@@ -116,7 +125,8 @@ CollaborationPreview renderCollaborationPreview(const ProjectState& source,
             failAndClean(out, folder, "Preview cancelled or original/candidate are not range-aligned.");
             return out;
         }
-        if (collaborationSourceFingerprint(source, out.error) != out.sourceFingerprint) {
+        if (collaborationSourceFingerprint(source, out.error) != out.sourceFingerprint
+            || collaborationSourceFingerprint(proposal.candidate, out.error) != out.candidateFingerprint) {
             failAndClean(out, folder, "Comparison source changed while rendering."); return out;
         }
         out.sampleRate = original.sampleRate;
@@ -143,6 +153,8 @@ CollaborationPreview renderCollaborationPreview(const ProjectState& source,
         out.originalFile = first.getFullPathName().toStdString();
         out.candidateFile = second.getFullPathName().toStdString();
         out.renderSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+        out.renderedAtMs = juce::Time::getCurrentTime().toMilliseconds();
+        out.usesPlugins = collaborationUsesPlugins(source) || collaborationUsesPlugins(proposal.candidate);
         out.ok = true; if (progress) progress(1.0f);
         return out;
     } catch (const std::exception& e) {

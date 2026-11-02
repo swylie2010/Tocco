@@ -1,0 +1,50 @@
+{
+    "name": "Saloon Piano",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Acoustic Piano",
+    "family": "piano",
+    "tags": [
+        "acoustic",
+        "piano",
+        "honky-tonk",
+        "vintage"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/acoustic_piano/PianoFB small 20200401.sfz",
+    "inserts": [
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 150.0,
+                "peak_q": 0.7,
+                "peak_gain": -3.0
+            }
+        },
+        {
+            "type": "EQ",
+            "parameters": {
+                "peak_freq": 4500.0,
+                "peak_q": 0.5,
+                "peak_gain": 3.0
+            }
+        },
+        {
+            "type": "Saturation",
+            "parameters": {
+                "drive": 2.0,
+                "warmth": 3.0,
+                "mix": 0.4
+            }
+        },
+        {
+            "type": "Chorus",
+            "parameters": {
+                "rate": 0.4,
+                "depth": 2.0,
+                "mix": 0.2
+            }
+        }
+    ],
+    "insertion_trim_db": 1.0
+}

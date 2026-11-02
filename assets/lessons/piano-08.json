@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "id": "piano-08",
+  "version": 1,
+  "task_id": "main",
+  "title": "A small complete melody",
+  "instrument": "piano",
+  "order": 8,
+  "explanation": "Play two four-note phrases: C-E-G-E, then F-E-D-C. Repeat them once. Count four steady beats per phrase and let the last C feel like home.",
+  "practice_hint": "First learn each phrase with repeat, then play the whole sixteen-beat part.",
+  "assessment": "midi_notes",
+  "assessment_note": "Pitch and note starts only. Timing target is +/-80 ms after input compensation. Quiet input, unavailable input and uncertain pitch are not a poor-performance score.",
+  "tempo_bpm": 60,
+  "practice_start_beat": 0,
+  "practice_end_beat": 16,
+  "license": "CC0-1.0",
+  "author": "Tocco",
+  "media": [],
+  "chord_reference": "C4 E4 G4 E4 | F4 E4 D4 C4",
+  "events": [
+    {
+      "beat": 0,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 1,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 2,
+      "duration_beats": 0.8,
+      "note": 67,
+      "velocity": 0.63
+    },
+    {
+      "beat": 3,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 4,
+      "duration_beats": 0.8,
+      "note": 65,
+      "velocity": 0.63
+    },
+    {
+      "beat": 5,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 6,
+      "duration_beats": 0.8,
+      "note": 62,
+      "velocity": 0.63
+    },
+    {
+      "beat": 7,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 8,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 9,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 10,
+      "duration_beats": 0.8,
+      "note": 67,
+      "velocity": 0.63
+    },
+    {
+      "beat": 11,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 12,
+      "duration_beats": 0.8,
+      "note": 65,
+      "velocity": 0.63
+    },
+    {
+      "beat": 13,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 14,
+      "duration_beats": 0.8,
+      "note": 62,
+      "velocity": 0.63
+    },
+    {
+      "beat": 15,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    }
+  ]
+}
+

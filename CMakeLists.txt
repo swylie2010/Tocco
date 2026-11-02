@@ -138,15 +138,20 @@ enable_testing()
 set(TOCCO_CORE_SOURCES
     src/common/AppPaths.cpp
     src/engine/AudioEngine.cpp
+    src/engine/AudioEngineLiveArp.cpp
+    src/engine/AudioEngineFader.cpp
     src/common/SfzDocument.cpp
     src/engine/SfzRegionSettings.cpp
     src/engine/ClapPluginFormat.cpp
+    src/engine/ClapHost.cpp
+    src/engine/PluginScan.cpp
     src/engine/JobQueue.cpp
     src/engine/ScoreExport.cpp
     src/engine/PreviewOwner.cpp
     src/engine/AuditionFile.cpp
     src/engine/ResourceReport.cpp
     src/engine/ResourceHealth.cpp
+    src/engine/AudioDeviceSettings.cpp
     src/engine/MediaStream.cpp
     src/engine/SharedMediaShelf.cpp
     src/engine/DiskRender.cpp
@@ -172,21 +177,34 @@ set(TOCCO_CORE_SOURCES
     src/state/UndoStack.cpp
     src/state/StalenessEvaluator.cpp
     src/state/PathUtils.cpp
+    src/state/UserPatches.cpp
+    src/state/GuitarRigs.cpp
+    src/state/PatchControls.cpp
+    src/state/GeneratedAudioCleanup.cpp
     src/state/ProjectPersistence.cpp
     src/state/ProjectVersions.cpp
     src/state/VersionCommands.cpp
     src/state/LibraryPack.cpp
+    src/state/CreateLoop.cpp
     src/state/VersionCompare.cpp
     src/state/VersionReview.cpp
     src/state/SessionState.cpp
     src/state/DestinationRegistry.cpp
     src/state/SongCard.cpp
+    src/state/MovieServiceProxy.cpp
+    src/practice/LessonService.cpp
+    src/practice/PracticeFeedback.cpp
+    src/remote/RemoteService.cpp
+    src/state/MovieJobs.cpp
     src/state/PublishService.cpp
+    src/state/ProjectArchive.cpp
+    src/engine/ExportEncoders.cpp
     src/state/TakeRecovery.cpp
     src/agent/McpServer.cpp
     src/agent/FocusedMusicalContext.cpp
     src/agent/CollaborationProposals.cpp
     src/agent/CollaborationHistory.cpp
+    src/agent/CollaborationComparisons.cpp
     src/agent/CollaborationFingerprint.cpp
     src/agent/CollaborationPreview.cpp
     src/agent/MusicalOptions.cpp
@@ -194,15 +212,23 @@ set(TOCCO_CORE_SOURCES
     src/theory/VoicingOperation.cpp
     src/theory/RhythmOperation.cpp
     src/theory/TuningOperation.cpp
+    src/theory/MelodyTurnOperation.cpp
     src/theory/PackRecipe.cpp
     src/packs/StylePack.cpp
     src/packs/StylePackStore.cpp
     src/agent/GuestServiceClient.cpp
     src/agent/SongSwitch.cpp
     src/agent/ServiceRegistry.cpp
+    src/ui/MainComponentMovie.cpp
+    src/ui/MainComponentLesson.cpp
+    src/ui/MainComponentRemote.cpp
+    src/ui/LessonPanel.cpp
+    src/ui/RemotePanel.cpp
+    src/ui/MoviePanel.cpp
     src/ui/MainComponent.cpp
     src/ui/CollaborationPanel.cpp
     src/ui/ExploreOptionsPanel.cpp
+    src/ui/InstrumentFinderPanel.cpp
     src/ui/StylePacksPanel.cpp
     src/ui/RecordSetupPanel.cpp
     src/ui/ControlHarness.cpp
@@ -212,6 +238,13 @@ set(TOCCO_CORE_SOURCES
     src/ui/PianoRollEditor.cpp
     src/ui/LoopBrowserPanel.cpp
     src/ui/MixerPanel.cpp
+    src/ui/DrummerControls.cpp
+    src/ui/SoundControlsBlock.cpp
+    src/ui/MainComponentSoundControls.cpp
+    src/ui/MainComponentRig.cpp
+    src/ui/RigEditorPanel.cpp
+    src/ui/MainComponentMixGestures.cpp
+    src/ui/MainComponentAutomation.cpp
     src/ui/ChannelStrip.cpp
     src/ui/ConsoleView.cpp
     src/ui/TrackHeaderComponent.cpp
@@ -276,6 +309,29 @@ endfunction()
 
 tocco_add_core_library(musique_core)
 
+# F77: native codecs run in a deadline-owned child, never inside the DAW process.
+add_executable(ToccoMovieWorker src/app/MovieWorkerMain.cpp src/state/MovieService.cpp)
+target_include_directories(ToccoMovieWorker PRIVATE src)
+target_link_libraries(ToccoMovieWorker PRIVATE juce::juce_core juce::juce_graphics
+    juce::juce_audio_formats juce::juce_cryptography juce::juce_events)
+target_compile_definitions(ToccoMovieWorker PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+# Deliberately faulty worker for deadline/malformed-reply proofs; never installed.
+add_executable(MovieFaultWorker tools/MovieFaultWorker.cpp)
+set_target_properties(MovieFaultWorker PROPERTIES OUTPUT_NAME ToccoMovieFaultWorker)
+target_include_directories(MovieFaultWorker PRIVATE src)
+target_link_libraries(MovieFaultWorker PRIVATE juce::juce_core)
+target_compile_definitions(MovieFaultWorker PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+
+
+# Explicit qualification tool; never packaged or registered as a plugin.
+add_executable(f71_plugin_probe EXCLUDE_FROM_ALL tools/f71_plugin_probe.cpp src/engine/MockPluginSupport_disabled.cpp)
+add_library(f71_clap_fault MODULE EXCLUDE_FROM_ALL tests/fixtures/f71_clap_fault.cpp)
+target_include_directories(f71_clap_fault PRIVATE thirdparty/clap/include)
+set_target_properties(f71_clap_fault PROPERTIES PREFIX "" SUFFIX ".clap")
+target_link_libraries(f71_plugin_probe PRIVATE musique_core)
+add_custom_command(TARGET f71_plugin_probe POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:verovio> $<TARGET_FILE_DIR:f71_plugin_probe>)
+
 # The two implementations of the mock-plugin seam. Exactly one is linked into any
 # given executable; the library above deliberately contains neither, which is what
 # lets it be compiled a single time and shared by both.
@@ -293,6 +349,7 @@ function(tocco_add_app target_name mock_impl)
             src/app/main.cpp
             ${mock_impl}
             assets/app_icon.rc
+            src/app/tocco_long_paths.manifest # F72: paths past 260 characters
         )
     else()
         add_executable(${target_name}
@@ -306,6 +363,8 @@ endfunction()
 tocco_add_app(Tocco "${TOCCO_MOCKS_DISABLED}")
 tocco_add_app(Tocco_testing "${TOCCO_MOCKS_TESTING}")
 target_compile_definitions(Tocco_testing PRIVATE TOCCO_TESTING)
+add_dependencies(Tocco ToccoMovieWorker)
+add_dependencies(Tocco_testing ToccoMovieWorker)
 
 # Verovio loads its fonts from a data/ folder beside the executable and links
 # against its own DLL. Every runnable target lands in the SAME output directory,
@@ -337,6 +396,7 @@ add_dependencies(Tocco_testing Tocco)
 
 # 5. unit_tests: Standalone test runner target
 add_executable(unit_tests
+    src/app/tocco_long_paths.manifest # F72: the tests save into the same long folders the app does
     tests/unit/test_runner.cpp
     tests/unit/TestFixtures.cpp
     tests/unit/test_plugin_folders_and_exclusions.cpp
@@ -355,6 +415,17 @@ add_executable(unit_tests
     tests/unit/test_f55_stage2_packs.cpp
     tests/unit/test_f55_stage3_surfaces.cpp
     tests/unit/test_f56_continuity.cpp
+    tests/unit/test_f75_clear_question.cpp
+    tests/unit/test_practice_feedback.cpp
+    tests/unit/test_f78_lessons.cpp
+    tests/unit/test_f78_panel.cpp
+    tests/unit/test_f79_away_from_the_desk.cpp
+    tests/unit/test_f80_parity_release.cpp
+    tests/unit/test_post_runway_repairs.cpp
+    tests/unit/test_f77_movie_clock.cpp
+    tests/unit/test_f77_movie_state.cpp
+    tests/unit/test_f77_movie_service.cpp
+    tests/unit/test_f76_melody_turns.cpp
     tests/unit/test_instrument_levels.cpp
     tests/unit/test_playback_is_the_file.cpp
     tests/unit/test_r28_sitting1_test_isolation.cpp
@@ -494,6 +565,11 @@ add_executable(unit_tests
     tests/unit/test_f35_sitting3_stems_aac.cpp
     tests/unit/test_f36_sitting1_pdc.cpp
     tests/unit/test_f36_sitting2_clap.cpp
+    tests/unit/test_f71_plugins.cpp
+    tests/unit/test_f72_take_away.cpp
+    tests/unit/test_f73_capacity.cpp
+    tests/unit/test_f73_edit_cost.cpp
+    tests/unit/test_f74_help.cpp
     tests/unit/test_f36_sitting3_crash.cpp
     tests/unit/test_f37_sitting1_notation_edits.cpp
     tests/unit/test_f37_sitting2_pitch_editor.cpp
@@ -523,6 +599,30 @@ add_executable(unit_tests
     tests/unit/test_f44_sitting4_report_and_wiring.cpp
     tests/unit/test_f47_sitting1_sample_paths_with_spaces.cpp
     tests/unit/test_f64_stage1_the_player_reads_the_whole_file.cpp
+    tests/unit/test_f64_stage2_a_patch_brings_its_own_effects.cpp
+    tests/unit/test_f64_stage1_the_corpus_check.cpp
+    tests/unit/test_f64_stage2_a_patch_brings_its_level.cpp
+    tests/unit/test_f64_stage2_find_an_instrument.cpp
+    tests/unit/test_f64_stage2_my_own_patch.cpp
+    tests/unit/test_f64_stage3_no_silent_substitute.cpp
+    tests/unit/test_f64_stage3_listening_clips.cpp
+    tests/unit/test_f65_stage1_direction.cpp
+    tests/unit/test_f65_stage2_follow.cpp
+    tests/unit/test_f65_stage3_whole_song.cpp
+    tests/unit/test_f65_listening_clips.cpp
+    tests/unit/test_f67_stage1_patch_controls.cpp
+    tests/unit/test_f67_stage2_arpeggiator.cpp
+    tests/unit/test_f67_stage3_performance.cpp
+    tests/unit/test_f67_gui_sound_controls.cpp
+    tests/unit/test_f67_listening_clips.cpp
+    tests/unit/test_f68_stage1_mixer.cpp
+    tests/unit/test_f68_stage2_automation.cpp
+    tests/unit/test_f68_stage3_final_sound.cpp
+    tests/unit/test_f68_clips.cpp
+    tests/unit/test_f69_effects.cpp
+    tests/unit/test_f70_rigs.cpp
+    tests/unit/test_generated_audio_cleanup.cpp
+    tests/unit/test_quit_keeps_undo.cpp
     tests/unit/test_f47_sitting2_the_sound_you_heard.cpp
     tests/unit/test_f47_sitting3_three_starter_songs.cpp
     tests/unit/test_f47_the_instrument_picker_names_a_file_it_cannot_open.cpp
@@ -545,6 +645,7 @@ add_executable(unit_tests
     tests/unit/test_f52_stage2_shelf_choices.cpp
     tests/unit/test_f52_instrument_audition.cpp
     tests/unit/test_f52_loop_audition.cpp
+    tests/unit/test_f66_library.cpp
     tests/unit/test_f52_library_packs.cpp
     tests/unit/test_r30_stage1_no_surprises.cpp
     tests/unit/test_r30_stage2_one_preview.cpp
@@ -574,6 +675,10 @@ add_executable(unit_tests
     ${TOCCO_MOCKS_TESTING}
 )
 target_link_libraries(unit_tests PRIVATE Catch2::Catch2 musique_core)
+add_dependencies(unit_tests ToccoMovieWorker MovieFaultWorker)
+if(WIN32)
+    target_link_libraries(unit_tests PRIVATE mfplat mfreadwrite mfuuid propsys)
+endif()
 
 # PRIVATE, and only on test executables. No shared-core header reads this, so it
 # cannot change a class definition between translation units. The unit runner
@@ -643,7 +748,7 @@ add_dependencies(Tocco control_harness_catalogue_check)
 include(GNUInstallDirs)
 
 # Install executable
-install(TARGETS Tocco
+install(TARGETS Tocco ToccoMovieWorker
     RUNTIME DESTINATION .
 )
 
@@ -674,18 +779,29 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/guest"
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/README.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/MANUAL.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/GUIDE.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+    "${CMAKE_CURRENT_SOURCE_DIR}/mcp_gui_bridge.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/THIRD-PARTY-NOTICES.txt"
     DESTINATION .
 )
 
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/docs/loop-pack-format.md"
-    "${CMAKE_CURRENT_SOURCE_DIR}/docs/collaboration-history.md" DESTINATION docs)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/developer/loop-pack-format.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/developer/PREVIEW.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/developer/NSIS-LICENSE.txt"
+    "${CMAKE_CURRENT_SOURCE_DIR}/developer/collaboration-history.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/developer/MOVIES.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/developer/CAPABILITIES.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/developer/RELEASE-NOTES-0.1.0-mvp.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/developer/RELEASING.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/developer/REMOTE.md" DESTINATION developer)
 
 # The manifest describes actual installed bytes, including both runtime binaries.
 configure_file(tools/WritePackageManifest.cmake.in WritePackageManifest.cmake @ONLY)
 install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/WritePackageManifest.cmake")
 
 # Configure CPack
+set(CPACK_VERBATIM_VARIABLES ON)
 set(CPACK_PACKAGE_NAME "Tocco")
 set(CPACK_PACKAGE_VENDOR "Sowily")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "AI-Native Digital Audio Workstation")
@@ -695,23 +811,35 @@ set(CPACK_PACKAGE_VERSION_PATCH 0)
 set(CPACK_PACKAGE_VERSION "0.1.0-mvp")
 set(CPACK_PACKAGE_FILE_NAME "Tocco-0.1.0-mvp-win64")
 
-# Generates ZIP (and NSIS installer if NSIS is installed on the host machine)
+# Portable builds are explicit; release packaging requires a Windows installer.
+option(TOCCO_BUILD_INSTALLER "Build the Windows installer as well as the portable ZIP" OFF)
 set(CPACK_GENERATOR "ZIP")
-find_program(NSIS_PATH makensis)
-if (NSIS_PATH)
+if (TOCCO_BUILD_INSTALLER)
+    find_program(NSIS_PATH makensis HINTS "$ENV{ProgramFiles}/NSIS" REQUIRED)
     list(APPEND CPACK_GENERATOR "NSIS")
 endif()
 
-# NSIS specific settings (Install per-user to %LOCALAPPDATA%\Tocco to avoid admin prompt)
-set(CPACK_NSIS_INSTALL_ROOT "$LOCALAPPDATA")
-set(CPACK_NSIS_DISPLAY_NAME "Tocco DAW")
-set(CPACK_NSIS_PACKAGE_NAME "Tocco DAW")
+# CPack's NSIS template requests administrator access and registers an uninstaller.
+# Keep application files separate from songs and per-user recovery/settings data.
+set(CPACK_PACKAGE_INSTALL_DIRECTORY "Tocco Preview")
+set(CPACK_PACKAGE_INSTALL_REGISTRY_KEY "Tocco Preview")
+set(CPACK_NSIS_INSTALL_ROOT "$PROGRAMFILES64")
+set(CPACK_NSIS_DISPLAY_NAME "Tocco Preview (experimental)")
+set(CPACK_NSIS_PACKAGE_NAME "Tocco Preview (experimental)")
+set(CPACK_NSIS_HELP_LINK "https://github.com/swylie2010/Tocco/issues")
+set(CPACK_NSIS_URL_INFO_ABOUT "https://github.com/swylie2010/Tocco")
+set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
+set(CPACK_NSIS_COMPRESSOR "zlib")
+set(CPACK_NSIS_BRANDING_TEXT "Experimental test version - keep separate backups of your music")
+set(CPACK_NSIS_DEFINES [=[
+!define MUI_WELCOMEPAGE_TEXT "Tocco is an experimental test version. It may crash, behave unexpectedly, or lose or damage your music.$\r$\n$\r$\nTest with copies and keep separate backups of recordings and complete project folders.$\r$\n$\r$\nUninstall removes the application, not your songs or per-user recovery data."
+]=])
 set(CPACK_NSIS_CONTACT "Sowily")
 set(CPACK_NSIS_CREATE_ICONS_EXTRA
-    "CreateShortCut '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\Tocco.lnk' '$INSTDIR\\\\Tocco.exe'"
+    [=[CreateShortCut "$SMPROGRAMS\$STARTMENU_FOLDER\Tocco.lnk" "$INSTDIR\Tocco.exe"]=]
 )
 set(CPACK_NSIS_DELETE_ICONS_EXTRA
-    "Delete '$SMPROGRAMS\\\\$STARTMENU_FOLDER\\\\Tocco.lnk'"
+    [=[Delete "$SMPROGRAMS\$STARTMENU_FOLDER\Tocco.lnk"]=]
 )
 set(CPACK_NSIS_MODIFY_PATH OFF)
 

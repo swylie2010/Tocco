@@ -1,0 +1,15 @@
+{
+    "name": "Cellos Pizzicato",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Strings",
+    "family": "bowed_strings",
+    "tags": [
+        "strings",
+        "cellos",
+        "pizzicato"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/cello_section/CelloEnsPizz.sfz",
+    "insertion_trim_db": 12.0
+}

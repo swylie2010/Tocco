@@ -28,7 +28,16 @@ TEST_CASE("F52 audition: measured phrase trim preserves dynamics and bypass is u
     CHECK(maxError < 1.0e-6);
     CHECK(peak <= 0.501188); // -6 dBFS conservative peak ceiling
     CHECK(peak > 0.001);
-    CHECK(static_cast<double>(trimmed.metadata["insertion_trim_db"]) == 0.0);
+    // F64: Use on track plays at the patch's own measured trim (the preset file's
+    // insertion_trim_db, 0 when it has none) -- never at the preview's correction.
+    const auto preset = juce::JSON::parse(juce::File::getCurrentWorkingDirectory().getChildFile("assets/presets/sine_lead.json"));
+    CHECK(static_cast<double>(trimmed.metadata["insertion_trim_db"])
+          == Catch::Approx(static_cast<double>(preset.getProperty("insertion_trim_db", 0.0))));
+    // ...and the two really are different numbers here, so the check above could not
+    // pass by reporting the preview's correction under the patch's name (review 11).
+    REQUIRE(static_cast<double>(preset.getProperty("insertion_trim_db", 0.0)) != 0.0);
+    CHECK(static_cast<double>(trimmed.metadata["insertion_trim_db"])
+          != Catch::Approx(static_cast<double>(trimmed.metadata["applied_trim_db"])));
     REQUIRE(trimmed.metadata["reference_notes"].size() == 9);
     for (const auto& row : *trimmed.metadata["reference_notes"].getArray())
         CHECK(static_cast<double>(row["rms"]) > 1.0e-5);

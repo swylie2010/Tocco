@@ -54,6 +54,15 @@ public:
     
     size_t getUndoSize() const { return mUndoHistory.size(); }
     size_t getRedoSize() const { return mRedoHistory.size(); }
+
+    /** F73: about how much memory the Undo and Redo history holds (each step keeps two
+        copies of the song), and the budget it is kept under: past it the oldest steps go,
+        the newest always stays. 128 MiB is MY call: every step of an ordinary song fits
+        (tens of KB a step), and the biggest qualified songs keep their last few dozen. */
+    static constexpr size_t kDefaultMemoryBudgetBytes = 128u * 1024u * 1024u;
+    size_t approxHistoryBytes() const;
+    size_t memoryBudgetBytes() const { return mMemoryBudgetBytes; }
+    void setMemoryBudgetBytes(size_t bytes) { mMemoryBudgetBytes = bytes; }   // tests
     
     // --- Dirty flag ---
     bool isDirty() const { return mIsDirty; }
@@ -90,8 +99,11 @@ private:
     bool refuseProtectedChange(const std::string& jsonBefore, const std::string& jsonAfter,
                                const std::string& action, ProjectState& exactBefore, ProjectState& project);
     bool wouldBreakProtection(Command& entry, const ProjectState& project, bool isUndo);
+    void keepWithinMemoryBudget(const ProjectState& project);
     std::shared_ptr<int> mLifetime{std::make_shared<int>(0)};
     size_t mMaxDepth;
+    size_t mMemoryBudgetBytes{kDefaultMemoryBudgetBytes};
+    bool mBudgetReachedLogged{false};
     std::vector<std::unique_ptr<Command>> mUndoHistory;
     std::vector<std::unique_ptr<Command>> mRedoHistory;
     std::string mLastErrorMsg;

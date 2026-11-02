@@ -5,6 +5,7 @@
 #include <engine/LoopAudition.h>
 #include <engine/SongPitchRender.h>
 #include <engine/RegionStretchPlan.h>
+#include <engine/OfflineRenderService.h>
 #include <state/CommandVocabulary.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <cmath>
@@ -12,6 +13,49 @@
 
 namespace MusiqueBox {
 namespace {
+/** The selected destination's pitch opt-out applies to preview as to insertion. */
+bool followsSelectedTrack(const ProjectState& song) {
+    for (const auto& track : song.tracks)
+        if (std::find(song.selection.selectedTrackIds.begin(), song.selection.selectedTrackIds.end(), track.id)
+            != song.selection.selectedTrackIds.end()) return track.followProjectTranspose && track.type != TrackType::Drummer;
+    return true;
+}
+/** MIDI preview and insertion use the selected compatible instrument track. */
+Track prepareMidiVoice(const juce::File& file, ProjectState& song, double beat) {
+    auto selected = std::find_if(song.tracks.begin(), song.tracks.end(), [&](const auto& t) {
+        return t.type == TrackType::Midi && std::find(song.selection.selectedTrackIds.begin(),
+            song.selection.selectedTrackIds.end(), t.id) != song.selection.selectedTrackIds.end();
+    });
+    if (selected == song.tracks.end()) throw std::runtime_error("Select a MIDI instrument track to preview this MIDI loop; its voice is used for insertion too.");
+    const auto voice = *selected;
+    const auto originalTrackCount = song.tracks.size();
+    if (file.getSize() > 2 * 1024 * 1024) throw std::runtime_error("MIDI loop exceeds the 2 MiB preview limit.");
+    ImportMidiFileCommand command(voice.id, file.getFullPathName().toStdString(), beat, juce::Uuid().toString().toStdString(), nullptr, "keep", true);
+    if (!command.execute(song)) throw std::runtime_error(command.getErrorMessage());
+    if (song.tracks.size() != originalTrackCount) throw std::runtime_error("Preview one MIDI part at a time; this file creates multiple tracks.");
+    auto renderedTrack = *findTrack(song, voice.id);
+    renderedTrack.regions.erase(renderedTrack.regions.begin(), renderedTrack.regions.begin() + voice.regions.size());
+    song.tracks = {renderedTrack};
+    return renderedTrack;
+}
+/** Render only the newly imported phrase using the selected instrument. */
+LoopAuditionResult renderMidiLoop(const juce::File& file, ProjectState song, double beat,
+                                 int rate, const std::function<bool()>& cancel) {
+    LoopAuditionResult result;
+    const auto voice = prepareMidiVoice(file, song, beat);
+    double end = beat;
+    for (const auto& region : song.tracks.front().regions) end = std::max(end, region.startBeat + region.lengthBeats);
+    if (end <= beat || end - beat > 256) throw std::runtime_error("MIDI loop preview requires 1–256 beats.");
+    OfflineRenderParams params; params.startBeat = beat; params.endBeat = end; params.sampleRate = rate;
+    params.isCancelled = cancel; params.includeMasterChain = false; params.targetTrackOrBusId = voice.id;
+    params.renderTargetPreFader = true;
+    auto rendered = OfflineRenderService::renderToBuffer(song, params);
+    if (!rendered.success || !rendered.instrumentWarnings.empty()) throw std::runtime_error("MIDI loop voice " + voice.name
+        + " could not render: " + (rendered.instrumentWarnings.empty() ? rendered.errorMessage : rendered.instrumentWarnings.front()));
+    result.audio = std::make_shared<juce::AudioBuffer<float>>(std::move(rendered.buffer));
+    result.preparation.statusLine = "MIDI loop uses selected voice: " + voice.name + ". Insert on this track to keep that sound.";
+    result.ok = true; return result;
+}
 /** Throws named failures before expensive work or delivery. */
 void checkpoint(const std::function<bool()>& cancel) {
     if (cancel && cancel()) throw std::runtime_error("Loop preview cancelled.");
@@ -76,7 +120,7 @@ std::pair<LoopPreparation, bool> resolvePreparation(const juce::File& file, cons
     double detected = 0; std::string question;
     const auto decision = ImportAudioFileCommand::getBpmDecision(preparation.targetBpm,
         stem, 0, "", detected, question, annotation.bpm);
-    return {preparation, decision == LoopBpmDecision::question_pending};
+    return {preparation, !preparation.freeTime && decision == LoopBpmDecision::question_pending};
 }
 /** Describe the exact complete plan and any unresolved insertion choice. */
 std::string preparationStatus(const LoopPreparation& prep, double seconds, bool needsChoice) {
@@ -84,7 +128,7 @@ std::string preparationStatus(const LoopPreparation& prep, double seconds, bool 
         + " seconds across the song's tempo map; total transpose "
         + detail::signedSemitones(prep.semitones) + " st (including project transpose).";
     if (!prep.keyKnown) text += " Source key unknown; no key matching applied.";
-    if (prep.sourceBpm <= 0) text += " Source tempo unknown; using the insertion tempo as its beat reference.";
+    if (prep.sourceBpm <= 0 && !prep.freeTime) text += " Source tempo unknown; using the insertion tempo as its beat reference.";
     if (needsChoice) text += " Preview proposes Match my song. Choose Match when inserting to hear this result; Keep as recorded uses different timing.";
     return text;
 }
@@ -94,11 +138,15 @@ std::shared_ptr<juce::AudioBuffer<float>> prepareAudio(std::shared_ptr<juce::Aud
     double fileRate, int rate, const ProjectState& song, double beat, LoopPreparation& prep, bool needsChoice) {
     const double sourceBpm = prep.sourceBpm > 0 ? prep.sourceBpm : prep.targetBpm;
     // A recording has one source tempo; the song map determines its output time.
-    const double beats = TempoMap{}.secondsToBeats(raw->getNumSamples() / fileRate, sourceBpm);
-    const auto plan = planRegionStretch(song.tempoMap, song.bpm, beat, beats, fileRate, raw->getNumSamples());
+    const double seconds = raw->getNumSamples() / fileRate;
+    const double beats = prep.freeTime ? song.tempoMap.secondsToBeats(song.tempoMap.beatsToSeconds(beat, song.bpm) + seconds, song.bpm) - beat
+        : TempoMap{}.secondsToBeats(seconds, sourceBpm);
+    auto plan = planRegionStretch(song.tempoMap, song.bpm, beat, beats, fileRate, raw->getNumSamples());
+    if (prep.freeTime) { plan.segments = {{raw->getNumSamples(), raw->getNumSamples()}}; plan.ratio = 1; }
     if (plan.segments.empty() || plan.seconds * std::max(fileRate, double(rate)) > 32000000.0)
         throw std::runtime_error("Prepared loop preview exceeds its 32-million-frame limit or has an invalid tempo map.");
-    const int initial = song.transpositionMap.valueAtBeat(beat, song.projectTranspose);
+    const bool followPitch = !prep.fixedPitch && followsSelectedTrack(song);
+    const int initial = followPitch ? song.transpositionMap.valueAtBeat(beat, song.projectTranspose) : 0;
     prep.ratio = plan.ratio; prep.semitones += initial;
     prep.stretching = plan.segments.size() > 1 || std::abs(plan.ratio - 1.0) >= 1e-4;
     prep.transposing = std::abs(prep.semitones) >= 1e-4;
@@ -107,13 +155,15 @@ std::shared_ptr<juce::AudioBuffer<float>> prepareAudio(std::shared_ptr<juce::Aud
     if (initial != 0) changes.emplace_back(0, initial);
     int previous = initial;
     for (const auto& event : song.transpositionMap.events) {
-        if (event.startBeat > beat && event.startBeat < beat + beats && event.semitones != previous) {
+        if (followPitch && event.startBeat > beat && event.startBeat < beat + beats && event.semitones != previous) {
             changes.emplace_back(song.tempoMap.beatsToSecondsSpan(beat, event.startBeat, song.bpm), event.semitones);
             previous = event.semitones;
         }
     }
     prep.transposing = prep.transposing || !changes.empty();
     prep.statusLine = preparationStatus(prep, plan.seconds, needsChoice);
+    if (prep.freeTime) prep.statusLine += " Free-time: recorded speed, no tempo fitting.";
+    if (prep.fixedPitch) prep.statusLine += " Fixed pitch: ignores key and song transposition.";
     if (plan.isNative(prep.semitones) && changes.empty()) return raw;
     auto prepared = AudioStretcher::stretchAndTransposeBufferForRegionSegmented(*raw, fileRate, plan.segments, prep.semitones - initial);
     applySongPitchChanges(prepared, fileRate, changes);
@@ -131,7 +181,7 @@ juce::var metadata(const LoopAuditionResult& result, std::pair<double, double> o
     row->setProperty("insertion_trim_db", 0.0); row->setProperty("sample_rate", rate);
     row->setProperty("frames", result.audio->getNumSamples());
     row->setProperty("ratio", result.preparation.ratio); row->setProperty("semitones", result.preparation.semitones);
-    row->setProperty("insertion_loop_bpm_policy", "apply"); row->setProperty("tempo_confirmation_required", needsChoice);
+    row->setProperty("insertion_loop_bpm_policy", result.preparation.freeTime ? "ignore" : "apply"); row->setProperty("tempo_confirmation_required", needsChoice);
     row->setProperty("source_bpm", result.preparation.sourceBpm);
     row->setProperty("status_line", juce::String(result.preparation.statusLine) + " Audition correction "
         + juce::String(trim, 1) + " dB (preview only; bypass/reset available).");
@@ -177,6 +227,11 @@ LoopAuditionResult renderLoopAudition(const juce::File& file, const ProjectState
     try {
         if (rate < 8000 || rate > 192000 || !std::isfinite(beat) || beat < 0)
             throw std::runtime_error("Invalid loop preview rate or timeline beat.");
+        if (file.hasFileExtension("mid;midi")) {
+            result = renderMidiLoop(file, song, beat, rate, boundedCancel);
+            result.metadata = metadata(result, levels(*result.audio), rate, false);
+            return result;
+        }
         checkpoint(boundedCancel); juce::AudioFormatManager formats; formats.registerBasicFormats();
         std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
         if (!reader) throw std::runtime_error(file.getFileName().toStdString() + " could not be opened for preview.");
@@ -196,6 +251,8 @@ bool AuditionLoopCommand::execute(ProjectState& song) {
     ProjectState snapshot; snapshot.bpm = song.bpm; snapshot.tempoMap = song.tempoMap;
     snapshot.keyRoot = song.keyRoot; snapshot.keyScale = song.keyScale; snapshot.projectTranspose = song.projectTranspose;
     snapshot.transpositionMap = song.transpositionMap;
+    if (!followsSelectedTrack(song)) { snapshot.projectTranspose = 0; snapshot.transpositionMap.events.clear(); }
+    if (mFile.hasFileExtension("mid;midi")) snapshot = song;
     auto play = mOwner ? mOwner->prepareDelivery(mKind, mFile.getFileName().toStdString(), mStopped) : PreviewOwner::PreparedDelivery{};
     auto result = std::make_shared<LoopAuditionResult>();
     mJob = JobQueue::getSharedJobQueue().enqueue("audition_loop", "Preview " + mFile.getFileName().toStdString(), 5,

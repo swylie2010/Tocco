@@ -1,0 +1,26 @@
+{
+  "id": "sparse",
+  "version": 1,
+  "order": 5,
+  "displayName": "Sparse: kick, rim, ride",
+  "description": "Very little: kick on 1, rim clicks on 2 and 4, a quiet ride. Room for a voice or a ballad. Recorded acoustic kit.",
+  "kit": "acoustic",
+  "replaces": [],
+  "swing": 0.0,
+  "swingGrid": 8,
+  "pushPull": -0.01,
+  "velocityVar": 0.08,
+  "fill": "toms",
+  "groove": {
+    "kick": "9.......5.......",
+    "rim": "....8.......8...",
+    "ride": "7...6...7...6..."
+  },
+  "variation": {
+    "kick": "9.........4....."
+  },
+  "intense": {
+    "snare": "....7.......7...",
+    "rim": "................"
+  }
+}

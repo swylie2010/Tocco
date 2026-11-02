@@ -1,0 +1,3 @@
+# Fixture allowlist: an entry for an expression that is not in the file any more.
+tests/fixtures/bpm_arithmetic/accept_file_tempo.cpp | fileSeconds * fileBpm / 60.0 | SCALAR-IS-CORRECT | A loop file has one tempo of its own, so turning its seconds into its beats needs no map; the map only decides which tempo a file that carries no stamp is assumed to have been played at.
+tests/fixtures/bpm_arithmetic/accept_file_tempo.cpp | lengthBeats * 60.0 / project.bpm | SCALAR-IS-CORRECT | An expression that used to be in this file and is not any more; the site moved, and the exemption stayed behind to cover whatever moved into its place.

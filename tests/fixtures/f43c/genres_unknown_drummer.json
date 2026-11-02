@@ -1,0 +1,10 @@
+{
+  "provenance": {"sample_size": 8, "source": "F43c red fixture"},
+  "genres": {
+    "Unknown": {
+      "sample_size": 8,
+      "tempo": {"mean": 128.0, "std": 1.0},
+      "drummer_characters": {"invented_drummer": 8}
+    }
+  }
+}

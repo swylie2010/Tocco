@@ -5,5 +5,6 @@
     "attack": 0.004,
     "decay": 0.1,
     "sustain": 0.8,
-    "release": 0.3
+    "release": 0.3,
+    "insertion_trim_db": -7.0
 }

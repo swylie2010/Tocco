@@ -32,6 +32,7 @@ public:
 
     std::function<void(int slotIndex, bool bypass)> onBypassToggled;
     std::function<void(int slotIndex)> onRemoveClicked;
+    std::function<void(int slotIndex, int targetSlotIndex)> onMoveClicked;
     std::function<void(juce::Component* target)> onAddClicked;
     std::function<void(int slotIndex)> onSlotClicked;
 
@@ -41,6 +42,8 @@ public:
 private:
     struct SlotRow {
         juce::TextButton nameBtn;
+        juce::TextButton upBtn{"^"};
+        juce::TextButton downBtn{"v"};
         juce::TextButton bypassBtn{"B"};
         juce::TextButton removeBtn{"x"};
     };

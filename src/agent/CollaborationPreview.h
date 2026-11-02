@@ -13,7 +13,10 @@
 namespace MusiqueBox {
 
 struct CollaborationPreview {
+    juce::int64 renderedAtMs = 0;
+    bool usesPlugins = false;
     std::string originalFile, candidateFile, ownedFolder, sourceRevision, proposalId, sourceFingerprint;
+    std::string candidateFingerprint;
     // RENDER-STAGE measurements: the floating-point buffers the renderer produced, BEFORE any protective gain
     // (exact, not sampled). These are the raw measures and are kept as they always were.
     AudioMeasurements original, candidate;

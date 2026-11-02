@@ -1,0 +1,9 @@
+{
+  "name": "Gritty Tube Edge",
+  "effect_type": "Saturation",
+  "parameters": {
+    "drive": 8.5,
+    "warmth": 2.5,
+    "mix": 0.85
+  }
+}

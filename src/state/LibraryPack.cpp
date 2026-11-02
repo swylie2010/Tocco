@@ -4,6 +4,8 @@
  * Limits: 250 MiB, 4096 files, 10 minutes per loop, 2 minutes per operation.
  */
 #include <state/LibraryPack.h>
+#include <state/LoopLibrary.h>
+#include <state/LoopFolderRegistry.h>
 #include <common/AppPaths.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_cryptography/juce_cryptography.h>
@@ -62,6 +64,17 @@ struct Pack {
     juce::int64 bytes{0};
     int loops{0};
 };
+/** One atomic pointer selects a fully validated immutable revision. Legacy
+ * installs without a pointer keep their original loops directory. */
+juce::File activeFolder(const juce::File& home) {
+    const auto pointer = home.getChildFile("current.json");
+    require(!pointer.exists() || pointer.existsAsFile(), "Invalid pack revision pointer file.");
+    if (!pointer.existsAsFile()) return home.getChildFile("loops");
+    const auto revision = readJson(pointer)["revision"].toString();
+    require(revision.startsWith(".version-") && revision.substring(9).containsOnly("0123456789abcdef-")
+        && revision.length() <= 64 && revision.length() > 9, "Invalid pack revision pointer.");
+    return ownedChild(packsRoot(), revision + "/loops");
+}
 /** Cancellation is checked between bounded chunks, before publication. */
 void checkCancelled(const std::function<bool()>& cancelled) {
     require(!cancelled || !cancelled(), "Pack operation cancelled; no partial pack was published.");
@@ -104,14 +117,31 @@ void validateFiles(Pack& pack, const juce::File& source, const std::function<boo
     require(pack.paths.contains("loops/loops_index.json") && pack.paths.contains("PROVENANCE.json"),
             "Pack must declare loops/loops_index.json and PROVENANCE.json.");
 }
+/** Optional annotations must retain their type; a malformed string is not zero. */
+void validateAnnotations(const juce::var& loop) {
+    require(loop.isObject(), "Loop metadata must be an object.");
+    for (const auto* field : {"free_time", "fixed_pitch"})
+        require(!loop.hasProperty(field) || loop[field].isBool(), "Invalid loop flag: " + juce::String(field));
+    for (const auto* field : {"bpm", "audition_trim_db", "duration_beats", "duration_seconds", "downbeat_seconds"}) {
+        if (!loop.hasProperty(field)) continue;
+        const auto value = loop[field];
+        require((value.isInt() || value.isInt64() || value.isDouble()) && std::isfinite(double(value)),
+                "Invalid loop number: " + juce::String(field));
+        if (juce::String(field).startsWith("duration")) require(double(value) > 0, "Invalid loop duration.");
+        if (juce::String(field) == "downbeat_seconds") require(double(value) >= 0, "Invalid loop downbeat.");
+    }
+}
 /** Check indexed identities and metadata, then decode every declared loop. */
 void validateLoops(Pack& pack, const juce::File& source, const std::function<bool()>& cancelled) {
     const auto index = readJson(source.getChildFile("loops/loops_index.json"));
     const auto* loops = index["loops"].getArray();
     require(loops && loops->size() > 0 && loops->size() <= 2048, "Pack index requires 1-2048 loops.");
     std::set<std::string> names;
+    std::set<std::string> identities;
     for (const auto& loop : *loops) {
+        validateAnnotations(loop);
         const auto name = loop["filename"].toString();
+        require(identities.insert(makeLoopAssetId(name.toStdString())).second, "Duplicate loop asset ID: " + name);
         require(!name.containsChar('/') && names.insert(name.toLowerCase().toStdString()).second, "Invalid/duplicate loop filename: " + name);
         require(pack.paths.contains("loops/" + name), "Loop is absent from pack manifest: " + name);
         const auto bpm = double(loop.getProperty("bpm", 0.0)), trim = double(loop.getProperty("audition_trim_db", 0.0));
@@ -129,6 +159,10 @@ Pack validate(const juce::File& source, const std::function<bool()>& cancelled) 
     pack.id = pack.manifest["id"].toString(); pack.title = pack.manifest["title"].toString();
     require(validId(pack.id), "Invalid pack ID.");
     require(pack.title.isNotEmpty() && pack.title.length() <= 120, "Invalid pack title.");
+    require(!pack.manifest.hasProperty("version") || (pack.manifest["version"].isString()
+        && pack.manifest["version"].toString().length() <= 64), "Invalid pack version.");
+    require(!pack.manifest.hasProperty("license") || (pack.manifest["license"].isString()
+        && pack.manifest["license"].toString().length() <= 4096), "Invalid pack license description.");
     validateFiles(pack, source, cancelled); validateLoops(pack, source, cancelled);
     return pack;
 }
@@ -138,10 +172,15 @@ juce::var describe(const Pack& pack, const juce::String& status) {
     data->setProperty("status", status); data->setProperty("id", pack.id); data->setProperty("title", pack.title);
     data->setProperty("files", pack.paths.size()); data->setProperty("loops", pack.loops);
     data->setProperty("bytes", pack.bytes); data->setProperty("song_undo", "unchanged");
+    data->setProperty("version", pack.manifest.getProperty("version", "legacy"));
+    data->setProperty("license", pack.manifest.getProperty("license", "See PROVENANCE.json for per-loop rights"));
     const auto revisionText = juce::JSON::toString(pack.manifest).toStdString();
     data->setProperty("source_revision", juce::SHA256(revisionText.data(), revisionText.size()).toHexString());
     data->setProperty("summary", pack.title + ": " + status + ". " + juce::String(pack.loops)
-        + " loops, " + juce::String(double(pack.bytes) / (1024 * 1024), 1) + " MiB. Song media and Undo are unchanged.");
+        + " loops, " + juce::String(double(pack.bytes) / (1024 * 1024), 1) + " MiB. Version: "
+        + pack.manifest.getProperty("version", "legacy").toString() + ". License: "
+        + pack.manifest.getProperty("license", "See PROVENANCE.json for per-loop rights").toString()
+        + ". Song media and Undo are unchanged.");
     return juce::var(data.get());
 }
 /** One wall-clock deadline covers the whole operation, including its second check. */
@@ -166,7 +205,7 @@ void copyIntoStage(const Pack& pack, const juce::File& source, const juce::File&
 /** Missing/incompatible optional content is named before a caller inserts it. */
 juce::var packCatalogRow(const juce::File& folder) {
     juce::DynamicObject::Ptr row = new juce::DynamicObject();
-    const auto id = folder.getParentDirectory().getFileName();
+    const auto id = libraryPackId(folder);
     row->setProperty("id", id); row->setProperty("folder", folder.getFullPathName());
     try {
         const auto manifest = readJson(folder.getParentDirectory().getChildFile("tocco-pack.json"));
@@ -175,6 +214,7 @@ juce::var packCatalogRow(const juce::File& folder) {
         require(folder.isDirectory() && folder.getChildFile("loops_index.json").existsAsFile(),
             "Missing optional loop-pack index.");
         row->setProperty("title", manifest["title"]); row->setProperty("available", true);
+        row->setProperty("version", manifest.getProperty("version", "legacy"));
     } catch (const std::exception& e) { row->setProperty("available", false); row->setProperty("reason", juce::String(e.what())); }
     return juce::var(row.get());
 }
@@ -191,12 +231,22 @@ std::vector<juce::File> installedLoopPackFolders() {
     juce::Array<juce::File> dirs; packsRoot().findChildFiles(dirs, juce::File::findDirectories, false);
     dirs.sort();
     for (const auto& dir : dirs)
-        if (validId(dir.getFileName()) && !dir.isSymbolicLink()) result.push_back(dir.getChildFile("loops"));
+        if (validId(dir.getFileName()) && !dir.isSymbolicLink()) {
+            try { result.push_back(activeFolder(dir)); }
+            catch (...) { result.push_back(dir.getChildFile("loops-unavailable")); }
+        }
     return result;
 }
 bool isInstalledLoopPackFolder(const juce::File& loops) {
-    return loops.getFileName() == "loops" && loops.getParentDirectory().getParentDirectory() == packsRoot()
-        && validId(loops.getParentDirectory().getFileName()) && !loops.getParentDirectory().isSymbolicLink();
+    return libraryPackId(loops).isNotEmpty();
+}
+juce::String libraryPackId(const juce::File& loops) {
+    juce::Array<juce::File> dirs; packsRoot().findChildFiles(dirs, juce::File::findDirectories, false);
+    for (const auto& home : dirs) if (validId(home.getFileName()) && !home.isSymbolicLink()) {
+        try { if (activeFolder(home) == loops) return home.getFileName(); }
+        catch (...) { if (home.getChildFile("loops-unavailable") == loops) return home.getFileName(); }
+    }
+    return {};
 }
 juce::ChangeBroadcaster& libraryPackChanges() { static juce::ChangeBroadcaster value; return value; }
 /** Query only the requested page; full hashes/decoding belong to Inspect. */
@@ -239,30 +289,82 @@ juce::var removeLibraryPack(const juce::String& id) {
         PackLock lock;
         require(validId(id), "Invalid pack ID."); const auto source = packsRoot().getChildFile(id);
         require(source.isDirectory() && !source.isSymbolicLink(), "Installed pack is missing or linked.");
+        auto activeSource = source;
+        try { activeSource = activeFolder(source).getParentDirectory(); } catch (...) { /* Retire a broken pointer too. */ }
         const auto retired = packsRoot().getChildFile(".retired-" + id + "-" + juce::Uuid().toString());
         require(source.moveFileTo(retired), "Could not remove the pack; it may be in use.");
         juce::DynamicObject::Ptr result = new juce::DynamicObject();
         result->setProperty("status", "removed"); result->setProperty("id", id);
-        result->setProperty("reinstall_from", retired.getFullPathName());
+        const auto reinstall = activeSource == source ? retired : activeSource;
+        result->setProperty("reinstall_from", reinstall.getFullPathName());
         result->setProperty("detail", "Source and project media are unchanged. The owned copy is retained for reinstallation.");
-        result->setProperty("summary", "Removed " + id + ". Your songs and original folder are unchanged. To reinstall, choose " + retired.getFullPathName());
+        result->setProperty("summary", "Removed " + id + ". Your songs and original folder are unchanged. To reinstall, choose " + reinstall.getFullPathName());
         return juce::var(result.get());
     } catch (const std::exception& e) { return failure(e); }
 }
+/** Updates never move/delete the active revision. A crash before pointer
+ * replacement leaves the old version selected; after it, the new complete one. */
+juce::var updateLibraryPack(const juce::File& source, const std::function<bool()>& cancelled) {
+    Stage stage;
+    try {
+        PackLock lock; const auto cancel = bounded(cancelled); const auto pack = validate(source, cancel);
+        const auto home = packsRoot().getChildFile(pack.id);
+        require(home.isDirectory() && !home.isSymbolicLink(), "Install the pack before updating it.");
+        require(pack.manifest["version"].toString().isNotEmpty(), "An update requires an explicit version.");
+        stage.folder = packsRoot().getChildFile(".staging-" + juce::Uuid().toString());
+        require(stage.folder.createDirectory().wasOk(), "Cannot stage the pack update.");
+        copyIntoStage(pack, source, stage.folder, cancel); const auto staged = validate(stage.folder, cancel);
+        require(juce::JSON::toString(staged.manifest) == juce::JSON::toString(pack.manifest), "Pack changed while staging.");
+        checkCancelled(cancel);
+        const auto revision = packsRoot().getChildFile(".version-" + juce::Uuid().toString());
+        require(stage.folder.moveFileTo(revision), "Cannot publish pack revision.");
+        juce::DynamicObject::Ptr pointer = new juce::DynamicObject(); pointer->setProperty("revision", revision.getFileName());
+        juce::TemporaryFile next(home.getChildFile("current.json"));
+        require(next.getFile().replaceWithText(juce::JSON::toString(juce::var(pointer.get()))), "Cannot write pack pointer.");
+        checkCancelled(cancel);
+        require(next.overwriteTargetFileWithTemporary(), "Cannot publish pack update; previous version remains selected.");
+        return describe(staged, "updated");
+    } catch (const std::exception& error) { return failure(error); }
+}
+/** Queue registry I/O off the UI thread, then notify the shared shelf. */
+bool LibraryFolderCommand::execute(ProjectState&) {
+    if ((mAction != "register" && mAction != "unregister") || !juce::File::isAbsolutePath(mPath)) {
+        mErrorMsg = "Choose register or unregister with an absolute folder path."; return false;
+    }
+    mJob = JobQueue::getSharedJobQueue().enqueue("library_folder", "Library folder: " + mAction, 10,
+        [action = mAction, path = mPath](std::function<bool()> cancel, std::function<void(float)>, std::string& error, std::string& ref) {
+            if (cancel()) { error = "Folder operation cancelled."; return false; }
+            const juce::File folder(path); juce::String reason;
+            const bool ok = action == "register" ? LoopFolderRegistry::addUserFolder(folder, reason)
+                                                : LoopFolderRegistry::removeUserFolder(folder);
+            if (!ok) { error = reason.isNotEmpty() ? reason.toStdString() : "Cannot save the library folder registry."; return false; }
+            juce::DynamicObject::Ptr result = new juce::DynamicObject();
+            result->setProperty("status", action == "register" ? "registered" : "unregistered");
+            result->setProperty("path", folder.getFullPathName());
+            result->setProperty("detail", "Source files and project media are unchanged.");
+            ref = juce::JSON::toString(juce::var(result.get()), true).toStdString(); return true;
+        }, [](const Job& job) {
+            if (job.status == JobStatus::Done) libraryPackChanges().sendChangeMessage();
+        }, "", nullptr, {}, JobLane::Background);
+    if (mJob.empty()) { mErrorMsg = "The folder operation could not be queued."; return false; }
+    return true;
+}
+
 bool LibraryPackCommand::execute(ProjectState&) {
-    if ((mAction != "inspect" && mAction != "install" && mAction != "remove") || mTarget.empty()) {
-        mErrorMsg = "Choose inspect/install with a folder, or remove with an installed pack ID."; return false;
+    if ((mAction != "inspect" && mAction != "install" && mAction != "update" && mAction != "remove") || mTarget.empty()) {
+        mErrorMsg = "Choose inspect/install/update with a folder, or remove with an installed pack ID."; return false;
     }
     mJob = JobQueue::getSharedJobQueue().enqueue("library_pack", "Library: " + mAction, 10,
         [action = mAction, target = mTarget](std::function<bool()> cancel, std::function<void(float)>, std::string& error, std::string& ref) {
             const auto result = action == "remove" ? removeLibraryPack(target)
+                : action == "update" ? updateLibraryPack(juce::File(target), cancel)
                 : action == "install" ? installLibraryPack(juce::File(target), cancel) : inspectLibraryPack(juce::File(target), cancel);
             if (result["status"].toString() == "error") { error = result["reason"].toString().toStdString(); return false; }
             ref = juce::JSON::toString(result, true).toStdString(); return true;
         }, [action = mAction, delivery = mDelivery](const Job& job) {
             if (job.status == JobStatus::Done && action != "inspect") libraryPackChanges().sendChangeMessage();
             if (delivery) delivery(job);
-        });
+        }, "", nullptr, {}, JobLane::Background);
     if (mJob.empty()) { mErrorMsg = "The library operation could not be queued."; return false; }
     return true;
 }

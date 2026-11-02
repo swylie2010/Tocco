@@ -1,0 +1,11 @@
+{
+  "name": "Lush Concert Hall",
+  "effect_type": "Reverb",
+  "parameters": {
+    "room_size": 0.84,
+    "damping": 0.38,
+    "wet_level": 0.38,
+    "dry_level": 0.78,
+    "width": 1.0
+  }
+}

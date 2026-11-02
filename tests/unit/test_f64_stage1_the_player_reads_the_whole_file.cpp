@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <set>
 #include <string>
@@ -423,4 +424,35 @@ TEST_CASE("F64 listening clips: FreePats second batch, from staging", "[.f64-bat
     // A sax and a square-wave lead are heard one note at a time, like the winds above.
     const int n = renderClips(files, outDir, 0, {"tenor_sax", "synth_square"});
     std::printf("[F64 clips] %d clips in %s\n", n, outDir.getFullPathName().toRawUTF8());
+}
+
+// ---------------------------------------------------------------------------
+// F64 (2026-10-13): recordings are decoded several at once. The result must be
+// sample-for-sample what reading each file on its own gives -- a threading
+// mistake (two workers on one buffer, a buffer filled twice or not at all)
+// would show here as a difference, not as a subtly wrong sound later.
+// ---------------------------------------------------------------------------
+TEST_CASE("F64 s1: decoding recordings side by side gives exactly the files' samples", "[f64][stage1][sfz-play]") {
+    const auto sfz = shippedSfz("electric_guitar_distorted", "EGuitarFSBS-dist1 bridge 20220911 (2 takes).sfz");
+    if (!sfz.existsAsFile()) { WARN("distorted guitar not installed; skipping"); return; }
+    auto engine = std::make_unique<AudioEngine>();
+    std::vector<SampledInstrumentSound> sounds; std::string why;
+    REQUIRE(engine->validateAndParseSFZ(sfz.getFullPathName().toStdString(), sounds, why));
+    REQUIRE(sounds.size() >= 40);   // enough files that several workers each take many
+    const auto doc = parseSfzText(sfz.loadFileAsString().toStdString());
+    REQUIRE(doc.regions.size() == sounds.size());
+    juce::AudioFormatManager formats; formats.registerBasicFormats();
+    for (size_t i = 0; i < sounds.size(); i += 7) {   // every 7th: spread across workers
+        SfzRegionSettings s; std::set<std::string> unused; std::vector<std::string> warnings; std::string error;
+        REQUIRE(readSfzRegionSettings(doc.regions[i].opcodes, doc.defaultPath, s, unused, warnings, error));
+        std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(sfz.getParentDirectory().getChildFile(s.sample)));
+        REQUIRE(reader != nullptr);
+        juce::AudioBuffer<float> direct(sounds[i].buffer->getNumChannels(), static_cast<int>(reader->lengthInSamples));
+        reader->read(&direct, 0, direct.getNumSamples(), 0, true, direct.getNumChannels() > 1);
+        INFO(s.sample);
+        REQUIRE(direct.getNumSamples() == sounds[i].buffer->getNumSamples());
+        for (int ch = 0; ch < direct.getNumChannels(); ++ch)
+            CHECK(std::memcmp(direct.getReadPointer(ch), sounds[i].buffer->getReadPointer(ch),
+                              sizeof(float) * static_cast<size_t>(direct.getNumSamples())) == 0);
+    }
 }

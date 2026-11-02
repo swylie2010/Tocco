@@ -45,12 +45,13 @@ TEST_CASE("F62: independent steady pitch and bit exact bypass", "[f62]") {
 #include <state/UndoStack.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "MessageDispatchProof.h"
+#include "DeleteAtExit.h"
 #include <chrono>
 
 namespace {
 struct PitchFixture {
     juce::ScopedJuceInitialiser_GUI gui;
-    juce::File dir{juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("tocco-f62-" + juce::Uuid().toString())};
+    juce::File dir{TestTempDirs::deleteAtExit(juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("tocco-f62-" + juce::Uuid().toString()))};
     ProjectState song;
     UndoStack undo;
     PitchFixture() {

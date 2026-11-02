@@ -52,7 +52,19 @@ public:
     juce::TextButton& historyButton() { return mHistoryPage; }
     juce::TextButton& exportHistoryButton() { return mCopyHistory; }
     juce::TextButton& deferButton() { return mDefer; }
+    // F75: the question and the person's answer, kept apart from Keep/Reject/Defer.
+    juce::TextEditor& questionEditor() { return mQuestion; }
+    juce::TextEditor& answerWordsEditor() { return mAnswerWords; }
+    juce::TextButton& answerButton(const std::string& choice);
+    juce::TextButton& clarifyButton() { return mClarify; }
+    juce::String scopeText() const { return mScope.getText(); }
+    const std::string& lastComparisonId() const { return mComparisonId; }
 private:
+    void setupComparisonControls();
+    void answer(const std::string& choice);
+    void clarifyLastAnswer();
+    bool ensureComparison(std::string& error);
+    void showScope();
     void setupConcernControls();
     void setupReviewControls();
     void loadConcern();
@@ -85,7 +97,12 @@ private:
     juce::TextButton mRefresh{"Refresh options"}, mPrepare{"Prepare sound"};
     juce::TextButton mOriginal{"Hear Original"}, mCandidate{"Hear Option"};
     juce::TextButton mStop{"Stop"}, mKeep{"Keep"}, mReject{"Reject"};
-    juce::Label mExplanation, mDiff, mStatus;
+    juce::Label mExplanation, mDiff, mStatus, mScope;
+    juce::TextEditor mQuestion, mAnswerWords;
+    juce::TextButton mAnswerOriginal{"Original"}, mAnswerOption{"This option"}, mAnswerNeither{"Neither"};
+    juce::TextButton mAnswerNoPreference{"No preference"}, mAnswerNotNow{"Not now"}, mClarify{"Add clarification"};
+    // One comparison per (question, option) asked in this pane; a new question or option asks again.
+    std::string mComparisonId, mComparisonKey;
     std::vector<std::string> mIds;
     juce::var mPreview;
     std::string mPendingKeepId, mDisplayedProjectId, mHistoryPageRevision;

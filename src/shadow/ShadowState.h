@@ -1,3 +1,4 @@
+#include <state/MoviePersistence.h>
 /**
  * ShadowState defines the JSON serialization and deserialization pathways
  * for project states, utilizing JUCE's built-in JSON system.
@@ -9,6 +10,9 @@
 #include <cmath>
 #include <juce_core/juce_core.h>
 #include <state/StateModels.h>
+#include <state/DrumKits.h>
+#include <state/EffectMetadata.h>
+#include <state/PatchControls.h>
 #include <agent/CollaborationHistory.h>
 #include <state/ArrangementCanonicalization.h>
 #include <state/StalenessEvaluator.h>
@@ -47,6 +51,7 @@ namespace ProjectLimits {
     constexpr int kMaxSendsPerTrack = 64;
     constexpr int kMaxVcaGroups = 64;
     constexpr int kMaxMasterInserts = 64;
+    constexpr int kMaxPluginAssets = 128;
     constexpr int kMaxTempoEvents = 4096;
     constexpr int kMaxTimeSignatureEvents = 4096;
     constexpr int kMaxSectionMarkers = 4096;
@@ -80,7 +85,11 @@ namespace ProjectLimits {
         "timingGrooves", // F48 s3: kMaxTimingGrooves, checked before any is read
         "offsets", // F48 s3: kMaxTimingGrooveSteps, checked before any is read
         "tuningSystems", // F54: TuningLimits::kMaxSystemsPerSong, checked before any is read
-        "degreeCents" // F54: TuningLimits::kMaxDegreeCount, checked per system before it is read
+        "degreeCents", // F54: TuningLimits::kMaxDegreeCount, checked per system before it is read
+        "controls", // F67: PatchControlLimits::kMaxControlsPerSet, checked before any is read
+        "targets",  // F67: PatchControlLimits::kMaxTargetsPerControl, checked per control before it is read
+        "compatibilityWarnings", // F69: bounded by track/insert/parameter caps
+        "pluginAssetPaths" // F71: kMaxPluginAssets, checked before any path is read
     };
 }
 
@@ -94,9 +103,15 @@ namespace ProjectLimits {
  */
 struct LoadGuard {
     std::string error;
+    std::vector<std::string> warnings;
     bool failed() const { return !error.empty(); }
     void refuse(const std::string& reason) {
         if (error.empty()) error = reason;
+    }
+    void warn(const std::string& notice) {
+        if (std::find(warnings.begin(), warnings.end(), notice) == warnings.end()) {
+            warnings.push_back(notice);
+        }
     }
 };
 
@@ -130,6 +145,198 @@ inline float readFloat(juce::DynamicObject* obj, const char* prop, float fallbac
 }
 
 // --- SERIALIZATION HELPERS ---
+
+/** F65: how a drummer take was made. Written only on drummer takes. */
+inline juce::var serializeDrummerRecipe(const DrummerRecipe& r) {
+    juce::DynamicObject::Ptr o = new juce::DynamicObject();
+    o->setProperty("generator_version", r.generatorVersion);
+    o->setProperty("style_id", juce::String(r.styleId));
+    o->setProperty("style_version", r.styleVersion);
+    o->setProperty("intensity", r.intensity);
+    o->setProperty("complexity", r.complexity);
+    o->setProperty("swing", r.swing);
+    o->setProperty("fills", r.fills);
+    o->setProperty("groups", static_cast<int>(r.groups));
+    o->setProperty("seed", static_cast<juce::int64>(r.seed));
+    o->setProperty("follow_track_id", juce::String(r.followTrackId));
+    o->setProperty("follow_start_beat", r.followStartBeat);
+    o->setProperty("follow_end_beat", r.followEndBeat);
+    o->setProperty("follow_revision", juce::String(r.followRevision));
+    o->setProperty("follow_confidence", r.followConfidence);
+    o->setProperty("follow_used", r.followUsed);
+    return juce::var(o.get());
+}
+
+/** Reads a recipe; numbers that are not numbers refuse the load (LoadGuard), like every field. */
+inline DrummerRecipe deserializeDrummerRecipe(const juce::var& v, const std::string& ctx, LoadGuard* guard) {
+    DrummerRecipe r;
+    auto* o = v.getDynamicObject();
+    if (o == nullptr) return r;
+    r.generatorVersion = static_cast<int>(readNumber(o, "generator_version", 0.0, ctx, guard));
+    r.styleId = o->getProperty("style_id").toString().toStdString();
+    r.styleVersion = static_cast<int>(readNumber(o, "style_version", 0.0, ctx, guard));
+    r.intensity = readFloat(o, "intensity", 0.5f, ctx, guard);
+    r.complexity = readFloat(o, "complexity", 0.5f, ctx, guard);
+    r.swing = readFloat(o, "swing", -1.0f, ctx, guard);
+    r.fills = readFloat(o, "fills", 0.5f, ctx, guard);
+    r.groups = static_cast<unsigned>(readNumber(o, "groups", 63.0, ctx, guard)) & 63u;
+    r.seed = static_cast<uint32_t>(static_cast<juce::int64>(readNumber(o, "seed", 1.0, ctx, guard)) & 0xFFFFFFFF);
+    r.followTrackId = o->getProperty("follow_track_id").toString().toStdString();
+    r.followStartBeat = readNumber(o, "follow_start_beat", 0.0, ctx, guard);
+    r.followEndBeat = readNumber(o, "follow_end_beat", 0.0, ctx, guard);
+    r.followRevision = o->getProperty("follow_revision").toString().toStdString();
+    r.followConfidence = readNumber(o, "follow_confidence", -1.0, ctx, guard);
+    r.followUsed = static_cast<bool>(o->getProperty("follow_used"));
+    return r;
+}
+
+// --- F67: patch controls and the arpeggiator ---------------------------------------
+
+inline juce::var serializePatchControlTarget(const PatchControlTarget& t) {
+    juce::DynamicObject::Ptr o = new juce::DynamicObject();
+    o->setProperty("parameter_id", juce::String(t.parameterId));
+    o->setProperty("authored", juce::String(t.authored));
+    o->setProperty("axis", t.axis == 1 ? "y" : "x");
+    o->setProperty("min", t.minValue);
+    o->setProperty("max", t.maxValue);
+    o->setProperty("curve", juce::String(t.curve));
+    if (!t.unboundReason.empty()) o->setProperty("unbound_reason", juce::String(t.unboundReason));
+    return juce::var(o.get());
+}
+
+/** What the agent is told about one target right now (derived; never read back on load). */
+inline juce::var serializeResolvedTarget(const ResolvedTarget& r) {
+    juce::DynamicObject::Ptr o = new juce::DynamicObject();
+    o->setProperty("parameter_id", juce::String(r.parameterId.empty() ? r.authored : r.parameterId));
+    o->setProperty("available", r.available);
+    if (!r.available) { o->setProperty("reason", juce::String(r.reason)); return juce::var(o.get()); }
+    o->setProperty("value_from_control", r.implied);
+    o->setProperty("value_on_track", r.actual);
+    o->setProperty("agrees", r.agrees);   // false = set by hand since the control last moved
+    o->setProperty("automated", r.automated);
+    return juce::var(o.get());
+}
+
+inline juce::var serializePatchControl(const Track& track, const PatchControl& c) {
+    juce::DynamicObject::Ptr o = new juce::DynamicObject();
+    o->setProperty("id", juce::String(c.id));
+    o->setProperty("label", juce::String(c.label));
+    o->setProperty("purpose", juce::String(c.purpose));
+    o->setProperty("kind", patchControlKindName(c.kind));
+    if (c.kind == PatchControlKind::Pad) { o->setProperty("x_label", juce::String(c.xLabel)); o->setProperty("y_label", juce::String(c.yLabel)); }
+    o->setProperty("value", c.value);
+    o->setProperty("value_y", c.valueY);
+    o->setProperty("default", c.defaultValue);
+    o->setProperty("default_y", c.defaultValueY);
+    o->setProperty("smoothing_ms", c.smoothingMs);
+    o->setProperty("status", juce::String(patchControlStatusLine(track, c)));   // the sentence the panel shows
+    juce::Array<juce::var> targets, resolved;
+    for (const auto& t : c.targets) targets.add(serializePatchControlTarget(t));
+    for (const auto& r : resolvePatchControl(track, c)) resolved.add(serializeResolvedTarget(r));
+    o->setProperty("targets", targets);
+    o->setProperty("resolved", resolved);   // Rule 21: the same resolvePatchControl the panel shows
+    return juce::var(o.get());
+}
+
+inline juce::var serializePatchControls(const Track& track) {
+    const auto& set = track.patchControls;
+    juce::DynamicObject::Ptr o = new juce::DynamicObject();
+    o->setProperty("schema", set.schema);
+    o->setProperty("patch_name", juce::String(set.patchName));
+    o->setProperty("catalogue_version", set.catalogueVersion);
+    o->setProperty("map_revision", set.mapRevision);
+    o->setProperty("precedence", "The last deliberate act on a parameter wins: moving a control writes its targets; "
+                                 "a hand edit wins until the control moves again (agrees=false); a lane plays over both (automated=true).");
+    juce::Array<juce::var> controls;
+    for (const auto& c : set.controls) controls.add(serializePatchControl(track, c));
+    o->setProperty("controls", controls);
+    return juce::var(o.get());
+}
+
+inline juce::var serializeArpeggiator(const ArpeggiatorSettings& a) {
+    juce::DynamicObject::Ptr o = new juce::DynamicObject();
+    o->setProperty("schema", ArpeggiatorSettings::kSchema);
+    o->setProperty("enabled", a.enabled);
+    o->setProperty("mode", arpModeName(a.mode));
+    o->setProperty("rate", arpRateName(a.rate));
+    o->setProperty("octaves", a.octaves);
+    o->setProperty("gate", a.gate);
+    o->setProperty("latch", a.latch);
+    return juce::var(o.get());
+}
+
+/** A saved schema newer than this Tocco knows refuses the load rather than guessing. */
+inline bool readSchema(juce::DynamicObject* o, int known, const std::string& ctx, LoadGuard* guard) {
+    const int schema = static_cast<int>(readNumber(o, "schema", known, ctx, guard));
+    if (schema >= 1 && schema <= known) return true;
+    if (guard) guard->refuse(ctx + " was saved with format " + std::to_string(schema) + ", which this Tocco cannot read.");
+    return false;
+}
+
+inline PatchControlTarget deserializePatchControlTarget(const juce::var& v, const std::string& ctx, LoadGuard* guard) {
+    PatchControlTarget t;
+    auto* o = v.getDynamicObject();
+    if (o == nullptr) { t.unboundReason = "a target was not readable"; return t; }
+    t.parameterId = o->getProperty("parameter_id").toString().toStdString();
+    t.authored = o->getProperty("authored").toString().toStdString();
+    t.axis = o->getProperty("axis").toString() == "y" ? 1 : 0;
+    t.minValue = readFloat(o, "min", 0.0f, ctx, guard);
+    t.maxValue = readFloat(o, "max", 1.0f, ctx, guard);
+    if (o->hasProperty("curve")) t.curve = o->getProperty("curve").toString().toStdString();   // a bad curve is shown unavailable
+    t.unboundReason = o->getProperty("unbound_reason").toString().toStdString();
+    return t;
+}
+
+inline PatchControl deserializePatchControl(const juce::var& v, const std::string& ctx, LoadGuard* guard) {
+    PatchControl c;
+    auto* o = v.getDynamicObject();
+    if (o == nullptr) { if (guard) guard->refuse(ctx + ": a control is not an object."); return c; }
+    c.id = o->getProperty("id").toString().toStdString();
+    c.label = o->getProperty("label").toString().toStdString();
+    c.purpose = o->getProperty("purpose").toString().toStdString();
+    if (!parsePatchControlKind(o->getProperty("kind").toString().toStdString(), c.kind) && guard)
+        guard->refuse(ctx + ": control '" + c.id + "' has an unknown kind.");
+    c.xLabel = o->getProperty("x_label").toString().toStdString();
+    c.yLabel = o->getProperty("y_label").toString().toStdString();
+    c.value = std::clamp(readFloat(o, "value", 0.5f, ctx, guard), 0.0f, 1.0f);
+    c.valueY = std::clamp(readFloat(o, "value_y", 0.5f, ctx, guard), 0.0f, 1.0f);
+    c.defaultValue = std::clamp(readFloat(o, "default", c.value, ctx, guard), 0.0f, 1.0f);
+    c.defaultValueY = std::clamp(readFloat(o, "default_y", c.valueY, ctx, guard), 0.0f, 1.0f);
+    c.smoothingMs = std::clamp(readFloat(o, "smoothing_ms", 40.0f, ctx, guard), PatchControlLimits::kMinSmoothingMs, PatchControlLimits::kMaxSmoothingMs);
+    if (auto* list = o->getProperty("targets").getArray())
+        for (int i = 0; i < list->size(); ++i) c.targets.push_back(deserializePatchControlTarget(list->getReference(i), ctx, guard));
+    return c;
+}
+
+/** Absent (every song before F67) = no controls. Counts were checked before this runs. */
+inline PatchControlSet deserializePatchControls(const juce::var& v, const std::string& ctx, LoadGuard* guard) {
+    PatchControlSet set;
+    auto* o = v.getDynamicObject();
+    if (o == nullptr || !readSchema(o, PatchControlSet::kSchema, ctx + " patch controls", guard)) return set;
+    set.patchName = o->getProperty("patch_name").toString().toStdString();
+    set.catalogueVersion = static_cast<int>(readNumber(o, "catalogue_version", 0.0, ctx, guard));
+    set.mapRevision = static_cast<int>(readNumber(o, "map_revision", 0.0, ctx, guard));
+    if (auto* list = o->getProperty("controls").getArray())
+        for (int i = 0; i < list->size(); ++i) set.controls.push_back(deserializePatchControl(list->getReference(i), ctx, guard));
+    if (auto conflict = patchControlMapConflict(set); !conflict.empty() && guard) guard->refuse(ctx + ": " + conflict + ".");
+    return set;
+}
+
+/** Absent = off (every song before F67). A value that is not one this Tocco plays refuses the load. */
+inline ArpeggiatorSettings deserializeArpeggiator(const juce::var& v, const std::string& ctx, LoadGuard* guard) {
+    ArpeggiatorSettings a;
+    auto* o = v.getDynamicObject();
+    if (o == nullptr || !readSchema(o, ArpeggiatorSettings::kSchema, ctx + " arpeggiator", guard)) return a;
+    a.enabled = static_cast<bool>(o->getProperty("enabled"));
+    a.latch = static_cast<bool>(o->getProperty("latch"));
+    a.octaves = static_cast<int>(readNumber(o, "octaves", 1.0, ctx, guard));
+    a.gate = readFloat(o, "gate", 0.5f, ctx, guard);
+    const bool named = parseArpMode(o->getProperty("mode").toString().toStdString(), a.mode)
+                    && parseArpRate(o->getProperty("rate").toString().toStdString(), a.rate);
+    const std::string problem = named ? arpSettingsProblem(a) : "its mode or rate is not one Tocco knows";
+    if (!problem.empty()) { if (guard) guard->refuse(ctx + " arpeggiator: " + problem + "."); return ArpeggiatorSettings{}; }
+    return a;
+}
 
 inline juce::var serializeCaptureClock(const TempoMap& clock) {
     juce::Array<juce::var> rows;
@@ -486,6 +693,7 @@ inline juce::var serializeRegion(const Region& region, const std::map<std::strin
     obj->setProperty("clip_start_beat", region.clipStartBeat);
     obj->setProperty("reversed", region.reversed);
     obj->setProperty("timing_short_window", region.timingShortWindow);
+    obj->setProperty("fixed_pitch", region.fixedPitch);
     obj->setProperty("loop_original_bpm", region.loopOriginalBpm);
     obj->setProperty("gain", region.gain);
     obj->setProperty("fade_in_beats", region.fadeInBeats);
@@ -574,6 +782,8 @@ inline juce::var serializeRegion(const Region& region, const std::map<std::strin
         }
         tkObj->setProperty("pitch_profile_json", juce::String(tk.pitchProfileJson));
         if (!tk.tunedFromTakeId.empty()) tkObj->setProperty("tuned_from_take_id", juce::String(tk.tunedFromTakeId));
+        if (!tk.drummerRecipe.styleId.empty()) tkObj->setProperty("drummer_recipe", serializeDrummerRecipe(tk.drummerRecipe));
+        if (tk.arpCaptured) tkObj->setProperty("arp_captured", true);   // F67
         tkObj->setProperty("pan", tk.pan);
         tkObj->setProperty("source_offset_beat", tk.sourceOffsetBeat);
         tkObj->setProperty("captured_length_beats", tk.capturedLengthBeats);
@@ -604,7 +814,8 @@ inline juce::var serializeRegion(const Region& region, const std::map<std::strin
 inline juce::var serializeInsertEffect(const InsertEffect& fx) {
     juce::DynamicObject::Ptr obj = new juce::DynamicObject();
     obj->setProperty("id", juce::String(fx.id));
-    std::string typeStr = fx.type == EffectType::EQ ? "eq" :
+    std::string typeStr = !fx.unknownTypeName.empty() ? fx.unknownTypeName :
+                          (fx.type == EffectType::EQ ? "eq" :
                           (fx.type == EffectType::Compressor ? "compressor" :
                            (fx.type == EffectType::Reverb ? "reverb" :
                             (fx.type == EffectType::Delay ? "delay" :
@@ -617,14 +828,22 @@ inline juce::var serializeInsertEffect(const InsertEffect& fx) {
                                    (fx.type == EffectType::Saturation ? "saturation" :
                                     (fx.type == EffectType::StereoWidth ? "stereo_width" :
                                      (fx.type == EffectType::PitchShift ? "pitch_shift" :
-                                      (fx.type == EffectType::ModulationDelay ? "modulation_delay" : "vst_plugin")))))))))))));
+                                      (fx.type == EffectType::ModulationDelay ? "modulation_delay" : "vst_plugin"))))))))))))));
     obj->setProperty("type", juce::String(typeStr));
     obj->setProperty("is_bypassed", fx.isBypassed);
+    obj->setProperty("preset_name", juce::String(fx.presetName));
     obj->setProperty("sidechain_track_id", juce::String(fx.sidechainTrackId));
     // F33c s2: saved so a reopened project's duck switch still knows which
     // compressor it owns and may remove. Without it, turning ducking off after
     // a reload would leave the compressor behind, still ducking.
     obj->setProperty("is_duck_compressor", fx.isDuckCompressor);
+    // F64: which instrument patch brought this effect ("" = the musician placed it).
+    // Saved so a reopened song still knows which effects the next instrument switch
+    // may replace -- without it, every patch effect would read as the musician's own.
+    obj->setProperty("owner_patch", juce::String(fx.ownerPatch));
+    // F70: which rig, and which stage of it, this effect is ("" = placed by the musician).
+    obj->setProperty("owner_rig", juce::String(fx.ownerRig));
+    obj->setProperty("rig_stage", juce::String(fx.rigStage));
 
     obj->setProperty("eqHighGain", fx.eqHighGain);
     obj->setProperty("eqLowGain", fx.eqLowGain);
@@ -649,6 +868,10 @@ inline juce::var serializeInsertEffect(const InsertEffect& fx) {
         obj->setProperty("plugin_name", juce::String(fx.pluginName));
         obj->setProperty("is_instrument", fx.isInstrument);
         obj->setProperty("state_base64", juce::String(fx.stateBase64));
+        obj->setProperty("plugin_unavailable_reason", juce::String(fx.pluginUnavailableReason));
+        juce::Array<juce::var> pluginAssets;
+        for (const auto& path : fx.pluginAssetPaths) pluginAssets.add(juce::String(path));
+        obj->setProperty("plugin_assets", pluginAssets);
     }
     
     juce::DynamicObject::Ptr paramsObj = new juce::DynamicObject();
@@ -716,6 +939,11 @@ inline juce::var serializeTrack(const Track& track, const std::map<std::string, 
     // R22 s3 rule 4: named by the round 28 review. A drummer that follows the
     // bass forgot which track it was following every time the song was reopened.
     obj->setProperty("drummer_follow_track_id", juce::String(track.drummerFollowTrackId));
+    // F65: the rest of the direction the next drummer take follows.
+    obj->setProperty("drummer_swing", track.drummerSwing);
+    obj->setProperty("drummer_fills", track.drummerFills);
+    obj->setProperty("drummer_groups", static_cast<int>(track.drummerGroups));
+    obj->setProperty("drummer_seed", static_cast<juce::int64>(track.drummerSeed));
     obj->setProperty("input_channel", track.inputChannel);
     obj->setProperty("input_device_id", juce::String(track.inputDeviceId));
     obj->setProperty("input_channel_count", track.inputChannelCount);
@@ -724,6 +952,9 @@ inline juce::var serializeTrack(const Track& track, const std::map<std::string, 
     obj->setProperty("row_height", track.rowHeight);
     obj->setProperty("color_hex", juce::String(track.colorHex));
     obj->setProperty("sfz_path", juce::String(track.sfzPath));
+    obj->setProperty("patch_trim_db", track.patchTrimDb);   // F64
+    if (!track.patchControls.controls.empty()) obj->setProperty("patch_controls", serializePatchControls(track));   // F67
+    obj->setProperty("arpeggiator", serializeArpeggiator(track.arpeggiator));   // F67
     obj->setProperty("is_timebase_musical", track.isTimebaseMusical);
     obj->setProperty("voice_id", juce::String(track.voiceId));
 
@@ -743,6 +974,8 @@ inline juce::var serializeTrack(const Track& track, const std::map<std::string, 
     obj->setProperty("automation_lanes", autoLanes);
     obj->setProperty("automation_mode", juce::String(trackAutomationModeToString(track.automationMode)));
     obj->setProperty("active_channel_strip_preset", juce::String(track.activeChannelStripPreset));
+    obj->setProperty("rig_name", juce::String(track.rigName));      // F70
+    obj->setProperty("rig_bypassed", track.rigBypassed);           // F70
     obj->setProperty("is_duck_source", track.isDuckSource);
     obj->setProperty("is_ducked", track.isDucked);
     obj->setProperty("duck_source_track_id", juce::String(track.duckSourceTrackId));
@@ -1014,6 +1247,10 @@ inline std::string serializeProject(const ProjectState& project, double playhead
     if (!project.projectId.empty()) {
         meta->setProperty("project_id", juce::String(project.projectId));
     }
+    // F72: the musician's own notes about the song. Written only when there are some, so
+    // every older song's file is unchanged byte for byte.
+    if (!project.movie.path.empty()) meta->setProperty("movie", serializeMovie(project.movie));
+    if (!project.songNotes.empty()) meta->setProperty("song_notes", juce::String::fromUTF8(project.songNotes.c_str()));
     if (!project.ostinatiProjectId.empty()) {
         meta->setProperty("ostinati_project_id", juce::String(project.ostinatiProjectId));
     }
@@ -1078,6 +1315,9 @@ inline std::string serializeProject(const ProjectState& project, double playhead
     }
     meta->setProperty("master_automation_lanes", masterAutomationLanes);
     meta->setProperty("active_master_preset", juce::String(project.activeMasterPreset));
+    juce::Array<juce::var> compatWarnings;
+    for (const auto& w : project.compatibilityWarnings) compatWarnings.add(juce::String(w));
+    meta->setProperty("compatibility_warnings", compatWarnings);
     
     if (!geometries.empty()) {
         juce::DynamicObject::Ptr controlsObj = new juce::DynamicObject();
@@ -1180,6 +1420,27 @@ inline AutomationLane deserializeAutomationLane(const juce::var& var, LoadGuard*
     return lane;
 }
 
+/** Migration: a region with no takes (older files, hand-built regions) gets its own
+    payload as Take 1 of 1. Loading applies it to every region; Undo applies it to the
+    song it restores (F73: Undo restores a copy, no longer a re-loaded JSON), so both
+    keep the shape they always had. */
+inline void materializeLegacyTake(Region& r) {
+    if (!r.takes.empty()) return;
+    Take initialTake;
+    initialTake.takeId = r.id + "_take_1";
+    initialTake.label = "Take 1";
+    initialTake.source = r.isGenerated ? TakeSource::Generated : TakeSource::Recorded;
+    initialTake.createdAtMs = 0;
+    if (r.type == RegionType::Audio) {
+        initialTake.fileReference = r.fileReference;
+    } else {
+        initialTake.midiNotes = r.midiNotes;
+        initialTake.controllerEvents = r.controllerEvents;
+    }
+    r.takes.push_back(initialTake);
+    r.activeTakeId = initialTake.takeId;
+}
+
 inline Region deserializeRegion(const juce::var& var, LoadGuard* guard = nullptr) {
     Region r;
     if (auto* obj = var.getDynamicObject()) {
@@ -1193,6 +1454,7 @@ inline Region deserializeRegion(const juce::var& var, LoadGuard* guard = nullptr
         r.clipStartBeat = readNumber(obj, "clip_start_beat", 0.0, ctx, guard);
         r.reversed = static_cast<bool>(obj->getProperty("reversed"));
         r.timingShortWindow = static_cast<bool>(obj->getProperty("timing_short_window"));
+        r.fixedPitch = static_cast<bool>(obj->getProperty("fixed_pitch"));
         r.loopOriginalBpm = readNumber(obj, "loop_original_bpm", 0.0, ctx, guard);
         r.gain = readFloat(obj, "gain", 1.0f, ctx, guard);
         r.fadeInBeats = readNumber(obj, "fade_in_beats", 0.0, ctx, guard);
@@ -1253,6 +1515,9 @@ inline Region deserializeRegion(const juce::var& var, LoadGuard* guard = nullptr
                     tk.pitchProfileJson = tkObj->hasProperty("pitch_profile_json") ? tkObj->getProperty("pitch_profile_json").toString().toStdString() : "";
                     // Absent before 2026-10-06 and on every take that is not a tune.
                     tk.tunedFromTakeId = tkObj->getProperty("tuned_from_take_id").toString().toStdString();
+                    // F65: absent on every take that is not a generated drummer take.
+                    tk.drummerRecipe = deserializeDrummerRecipe(tkObj->getProperty("drummer_recipe"), "take '" + tk.takeId + "'", guard);
+                    tk.arpCaptured = static_cast<bool>(tkObj->getProperty("arp_captured"));   // F67: absent = a played take
                     tk.pan = readFloat(tkObj, "pan", 0.0f, "take '" + tk.takeId + "'", guard);
                     tk.sourceOffsetBeat = readNumber(tkObj, "source_offset_beat", 0.0, "take '" + tk.takeId + "'", guard);
                     tk.capturedLengthBeats = readNumber(tkObj, "captured_length_beats", 0.0, "take '" + tk.takeId + "'", guard);
@@ -1277,22 +1542,7 @@ inline Region deserializeRegion(const juce::var& var, LoadGuard* guard = nullptr
         r.separationQuality = obj->hasProperty("separation_quality") ? static_cast<float>(obj->getProperty("separation_quality")) : 0.0f;
         r.separationQualityAvailable = obj->hasProperty("separation_quality_available") ? static_cast<bool>(obj->getProperty("separation_quality_available")) : false;
 
-        // Migration: If takes vector is empty, convert existing active payload into Take 1 of 1
-        if (r.takes.empty()) {
-            Take initialTake;
-            initialTake.takeId = r.id + "_take_1";
-            initialTake.label = "Take 1";
-            initialTake.source = r.isGenerated ? TakeSource::Generated : TakeSource::Recorded;
-            initialTake.createdAtMs = 0;
-            if (r.type == RegionType::Audio) {
-                initialTake.fileReference = r.fileReference;
-            } else {
-                initialTake.midiNotes = r.midiNotes;
-                initialTake.controllerEvents = r.controllerEvents;
-            }
-            r.takes.push_back(initialTake);
-            r.activeTakeId = initialTake.takeId;
-        }
+        materializeLegacyTake(r);
     }
     return r;
 }
@@ -1302,7 +1552,8 @@ inline InsertEffect deserializeInsertEffect(const juce::var& var, LoadGuard* gua
     if (auto* obj = var.getDynamicObject()) {
         fx.id = obj->getProperty("id").toString().toStdString();
         const std::string ctx = "insert effect '" + fx.id + "'";
-        std::string typeStr = obj->getProperty("type").toString().toStdString();
+        const std::string rawType = obj->getProperty("type").toString().toStdString();
+        std::string typeStr = rawType;
         for (auto& c : typeStr) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         
         if (typeStr == "eq") fx.type = EffectType::EQ;
@@ -1319,14 +1570,29 @@ inline InsertEffect deserializeInsertEffect(const juce::var& var, LoadGuard* gua
         else if (typeStr == "stereowidth" || typeStr == "stereo_width") fx.type = EffectType::StereoWidth;
         else if (typeStr == "pitchshift" || typeStr == "pitch_shift") fx.type = EffectType::PitchShift;
         else if (typeStr == "modulationdelay" || typeStr == "modulation_delay") fx.type = EffectType::ModulationDelay;
-        else fx.type = EffectType::VstPlugin;
-        fx.isBypassed = static_cast<bool>(obj->getProperty("is_bypassed"));
+        else if (typeStr == "vst_plugin" || typeStr == "vstplugin") fx.type = EffectType::VstPlugin;
+        else {
+            fx.type = EffectType::VstPlugin;
+            fx.unknownTypeName = rawType.empty() ? "unknown" : rawType;
+            if (guard != nullptr) {
+                guard->warn("Compatibility Notice: " + ctx + " uses unknown effect type '"
+                            + fx.unknownTypeName + "' and has been loaded bypassed.");
+            }
+        }
+        fx.isBypassed = !fx.unknownTypeName.empty() ? true : static_cast<bool>(obj->getProperty("is_bypassed"));
+        if (obj->hasProperty("preset_name")) fx.presetName = obj->getProperty("preset_name").toString().toStdString();
         if (obj->hasProperty("sidechain_track_id")) fx.sidechainTrackId = obj->getProperty("sidechain_track_id").toString().toStdString();
         // Absent in every project saved before F33c s2, and false is the right
         // answer for those: the switch had never created a compressor.
         fx.isDuckCompressor = obj->hasProperty("is_duck_compressor")
                             ? static_cast<bool>(obj->getProperty("is_duck_compressor"))
                             : false;
+        // Absent in every song saved before F64: those effects were all placed by
+        // the musician, and "" (not owned by any patch) is exactly that.
+        if (obj->hasProperty("owner_patch")) fx.ownerPatch = obj->getProperty("owner_patch").toString().toStdString();
+        // Absent before F70: no rig existed, so "" (placed by the musician) is the truth.
+        if (obj->hasProperty("owner_rig")) fx.ownerRig = obj->getProperty("owner_rig").toString().toStdString();
+        if (obj->hasProperty("rig_stage")) fx.rigStage = obj->getProperty("rig_stage").toString().toStdString();
 
 
         fx.eqHighGain = readFloat(obj, "eqHighGain", fx.eqHighGain, ctx, guard);
@@ -1352,6 +1618,11 @@ inline InsertEffect deserializeInsertEffect(const juce::var& var, LoadGuard* gua
             fx.pluginName = obj->getProperty("plugin_name").toString().toStdString();
             fx.isInstrument = static_cast<bool>(obj->getProperty("is_instrument"));
             fx.stateBase64 = obj->getProperty("state_base64").toString().toStdString();
+            const auto assets = obj->getProperty("plugin_assets");
+            if (auto* paths = assets.getArray()) {
+                if (paths->size() > ProjectLimits::kMaxPluginAssets) { if (guard) guard->refuse("Plugin dependency manifest exceeds 128 files."); }
+                else for (const auto& path : *paths) fx.pluginAssetPaths.push_back(path.toString().toStdString());
+            }
         }
         
         if (auto* paramsObj = obj->getProperty("parameters").getDynamicObject()) {
@@ -1362,8 +1633,29 @@ inline InsertEffect deserializeInsertEffect(const juce::var& var, LoadGuard* gua
                     if (guard != nullptr) guard->refuse("parameter '" + name + "' on " + ctx + " is not a finite number.");
                     continue;
                 }
-                fx.parameters[name] = static_cast<float>(paramValue);
+                float fVal = static_cast<float>(paramValue);
+                if (fx.type != EffectType::VstPlugin && name != "bypassed") {
+                    const ParamMeta* meta = findParamMeta(fx.type, name);
+                    if (meta != nullptr && (fVal < meta->minValue || fVal > meta->maxValue)) {
+                        const float clamped = std::clamp(fVal, meta->minValue, meta->maxValue);
+                        if (guard != nullptr) {
+                            char buf[256];
+                            std::snprintf(buf, sizeof(buf),
+                                          "Compatibility Notice: parameter '%s' on %s was %.2f (valid %.2f..%.2f) and was clamped to %.2f.",
+                                          name.c_str(), ctx.c_str(), static_cast<double>(fVal),
+                                          static_cast<double>(meta->minValue), static_cast<double>(meta->maxValue),
+                                          static_cast<double>(clamped));
+                            guard->warn(buf);
+                        }
+                        fVal = clamped;
+                    }
+                }
+                fx.parameters[name] = fVal;
             }
+        }
+        if (!fx.unknownTypeName.empty()) {
+            fx.isBypassed = true;
+            fx.parameters["bypassed"] = 1.0f;
         }
     }
     return fx;
@@ -1429,13 +1721,19 @@ inline Track deserializeTrack(const juce::var& var, LoadGuard* guard = nullptr) 
         t.synthWaveShape = obj->hasProperty("synth_wave_shape") ? static_cast<int>(obj->getProperty("synth_wave_shape")) : 0;
 
         // Deserialize drummer parameters
-        t.drummerStyle = obj->hasProperty("drummer_style") ? obj->getProperty("drummer_style").toString().toStdString() : "jack_rock";
+        t.drummerStyle = obj->hasProperty("drummer_style") ? obj->getProperty("drummer_style").toString().toStdString() : "straight_acoustic";
         if (obj->hasProperty("follow_project_transpose") && !obj->getProperty("follow_project_transpose").isBool())
             if (guard) guard->refuse("follow_project_transpose must be a boolean.");
         t.followProjectTranspose = !obj->hasProperty("follow_project_transpose") || static_cast<bool>(obj->getProperty("follow_project_transpose"));
         t.drummerIntensity = readFloat(obj, "drummer_intensity", 0.5f, ctx, guard);
         t.drummerComplexity = readFloat(obj, "drummer_complexity", 0.5f, ctx, guard);
         t.drummerFollowTrackId = obj->hasProperty("drummer_follow_track_id") ? obj->getProperty("drummer_follow_track_id").toString().toStdString() : "";
+        // F65: absent before F65 -- the defaults are what those songs' drummers did.
+        t.drummerSwing = readFloat(obj, "drummer_swing", -1.0f, ctx, guard);
+        t.drummerFills = readFloat(obj, "drummer_fills", 0.5f, ctx, guard);
+        t.drummerGroups = static_cast<unsigned>(readNumber(obj, "drummer_groups", 63.0, ctx, guard)) & 63u;
+        if (t.drummerGroups == 0) t.drummerGroups = 63u;
+        t.drummerSeed = static_cast<uint32_t>(static_cast<juce::int64>(readNumber(obj, "drummer_seed", 1.0, ctx, guard)) & 0xFFFFFFFF);
         t.inputChannel = obj->hasProperty("input_channel") ? static_cast<int>(obj->getProperty("input_channel")) : -1;
         t.inputDeviceId = obj->hasProperty("input_device_id") ? obj->getProperty("input_device_id").toString().toStdString() : "";
         // F57 s1. Absent in every song before F57: mono, monitoring on -- exactly
@@ -1453,6 +1751,22 @@ inline Track deserializeTrack(const juce::var& var, LoadGuard* guard = nullptr) 
         }
         t.colorHex = obj->hasProperty("color_hex") ? obj->getProperty("color_hex").toString().toStdString() : "";
         t.sfzPath = obj->hasProperty("sfz_path") ? obj->getProperty("sfz_path").toString().toStdString() : "";
+        // F65: a drummer with no instrument used to hum its notes as pitched tones. Every
+        // drummer track made since Add Track existed carries the recorded acoustic kit; an
+        // older one gets that same kit rather than silence.
+        if (t.type == TrackType::Drummer && t.sfzPath.empty()) {
+            t.sfzPath = findDrumKit("acoustic")->sfzPath;
+            t.synthWaveShape = 4;
+        }
+        // F64: absent (a song saved before F64) = 0. A damaged value is not trusted
+        // into anyone's speakers: anything outside -24..24 dB reads as 0.
+        if (obj->hasProperty("patch_trim_db")) {
+            const double trim = obj->getProperty("patch_trim_db");
+            t.patchTrimDb = std::isfinite(trim) && trim >= -24.0 && trim <= 24.0 ? static_cast<float>(trim) : 0.0f;
+        }
+        // F67: absent in every older song -> no controls, arpeggiator off.
+        if (obj->hasProperty("patch_controls")) t.patchControls = deserializePatchControls(obj->getProperty("patch_controls"), ctx, guard);
+        if (obj->hasProperty("arpeggiator")) t.arpeggiator = deserializeArpeggiator(obj->getProperty("arpeggiator"), ctx, guard);
         t.isTimebaseMusical = obj->hasProperty("is_timebase_musical") ? static_cast<bool>(obj->getProperty("is_timebase_musical")) : true;
         t.voiceId = obj->hasProperty("voice_id") ? obj->getProperty("voice_id").toString().toStdString() : "";
         if (t.type != TrackType::Audio && !t.isTimebaseMusical) {
@@ -1476,6 +1790,9 @@ inline Track deserializeTrack(const juce::var& var, LoadGuard* guard = nullptr) 
         }
         t.automationMode = obj->hasProperty("automation_mode") ? stringToTrackAutomationMode(obj->getProperty("automation_mode").toString().toStdString()) : TrackAutomationMode::Read;
         t.activeChannelStripPreset = obj->hasProperty("active_channel_strip_preset") ? obj->getProperty("active_channel_strip_preset").toString().toStdString() : "";
+        // F70: absent before F70 -- no rig, nothing switched off.
+        t.rigName = obj->hasProperty("rig_name") ? obj->getProperty("rig_name").toString().toStdString() : "";
+        t.rigBypassed = obj->hasProperty("rig_bypassed") ? static_cast<bool>(obj->getProperty("rig_bypassed")) : false;
         t.isDuckSource = obj->hasProperty("is_duck_source") ? static_cast<bool>(obj->getProperty("is_duck_source")) : false;
         t.isDucked = obj->hasProperty("is_ducked") ? static_cast<bool>(obj->getProperty("is_ducked")) : false;
         t.duckSourceTrackId = obj->hasProperty("duck_source_track_id") ? obj->getProperty("duck_source_track_id").toString().toStdString() : "";
@@ -1532,6 +1849,13 @@ inline bool checkTrackCounts(const juce::var& trackVar, const std::string& conte
     if (!checkCount(trackVar, "inserts", kMaxInsertsPerTrack, context, outError)) return false;
     if (!checkCount(trackVar, "sends", kMaxSendsPerTrack, context, outError)) return false;
     if (!checkCount(trackVar, "automation_lanes", kMaxAutomationLanesPerTrack, context, outError)) return false;
+    // F67: a track's patch controls, and each control's targets.
+    const juce::var controlsVar = trackVar.getProperty("patch_controls", juce::var());
+    if (!checkCount(controlsVar, "controls", PatchControlLimits::kMaxControlsPerSet, context + " patch controls", outError)) return false;
+    if (auto* controls = arrayAt(controlsVar, "controls"))
+        for (int i = 0; i < controls->size(); ++i)
+            if (!checkCount(controls->getReference(i), "targets", PatchControlLimits::kMaxTargetsPerControl,
+                            context + " control " + std::to_string(i + 1), outError)) return false;
     if (auto* lanes = arrayAt(trackVar, "automation_lanes")) {
         for (int i = 0; i < lanes->size(); ++i) {
             if (!checkCount(lanes->getReference(i), "points", kMaxAutomationPointsPerLane,
@@ -1640,6 +1964,7 @@ inline bool deserializeProject(const std::string& jsonString, ProjectState& proj
     // Everything lands in a copy first. The open project is only replaced once the
     // whole file has been read without a refusal (R21 s2 proof: "project unchanged").
     ProjectState staged = project;
+    staged.compatibilityWarnings.clear();
     LoadGuard guard;
 
     int schemaVer = meta->hasProperty("schema_version") ? static_cast<int>(meta->getProperty("schema_version")) : 1;
@@ -1846,6 +2171,9 @@ inline bool deserializeProject(const std::string& jsonString, ProjectState& proj
     staged.loopBrowserHidePlaceholders = meta->hasProperty("loop_browser_hide_placeholders") ? static_cast<bool>(meta->getProperty("loop_browser_hide_placeholders")) : false;
     staged.defaultVoiceId = meta->hasProperty("default_voice_id") ? meta->getProperty("default_voice_id").toString().toStdString() : "fable-soprano-v1";
     staged.projectId = meta->hasProperty("project_id") ? meta->getProperty("project_id").toString().toStdString() : "";
+    { std::string movieError; if (!deserializeMovie(meta->getProperty("movie"), staged.movie, movieError)) guard.refuse(movieError); }
+    staged.songNotes = meta->getProperty("song_notes").toString().toStdString();
+    if (staged.songNotes.size() > kSongNotesMaxBytes) guard.refuse("Song notes exceed " + std::to_string(kSongNotesMaxBytes) + " bytes.");
     staged.ostinatiProjectId = meta->hasProperty("ostinati_project_id") ? meta->getProperty("ostinati_project_id").toString().toStdString() : "";
     staged.derivedFromSource = meta->hasProperty("derived_from_source") ? meta->getProperty("derived_from_source").toString().toStdString() : "";
     staged.derivationType = meta->hasProperty("derivation_type") ? meta->getProperty("derivation_type").toString().toStdString() : "";
@@ -1897,6 +2225,7 @@ inline bool deserializeProject(const std::string& jsonString, ProjectState& proj
     staged.activeMasterPreset = meta->hasProperty("active_master_preset") ? meta->getProperty("active_master_preset").toString().toStdString() : "";
 
     if (guard.failed()) return fail(guard.error);
+    staged.compatibilityWarnings = guard.warnings;
 
     if (meta->hasProperty("transposition_map")
         && (hasCoincidentTimelineEvents(staged.tempoMap.events)

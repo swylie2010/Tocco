@@ -1,0 +1,9 @@
+{
+  "name": "Subtle Shimmer",
+  "effect_type": "Chorus",
+  "parameters": {
+    "rate": 0.85,
+    "depth": 0.22,
+    "mix": 0.32
+  }
+}

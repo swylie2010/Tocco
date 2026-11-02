@@ -1,0 +1,16 @@
+{
+    "name": "Violins Tremolo",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Strings",
+    "family": "bowed_strings",
+    "tags": [
+        "strings",
+        "violins",
+        "tremolo",
+        "tension"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/violin_section/ViolinEnsTrem.sfz",
+    "insertion_trim_db": 7.5
+}

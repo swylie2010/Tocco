@@ -1,0 +1,7 @@
+{
+  "name": "Focused Center Image",
+  "effect_type": "StereoWidth",
+  "parameters": {
+    "width": 45.0
+  }
+}

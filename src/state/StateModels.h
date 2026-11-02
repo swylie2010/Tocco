@@ -5,6 +5,7 @@
 #pragma once
 #include <string>
 #include <string_view>
+#include <cstdint>
 #include <vector>
 #include <map>
 #include <algorithm>
@@ -14,6 +15,9 @@
 #include "TranspositionMap.h"
 #include "TimingMap.h"
 #include "TimingQuantize.h"
+#include "PatchControlModel.h"
+#include "ArpeggiatorModel.h"
+#include "MovieModel.h"
 
 namespace MusiqueBox {
 
@@ -87,6 +91,10 @@ struct InsertEffect {
     std::string pluginName;
     bool isInstrument{false};
     std::string stateBase64; // base64 string for serializing binary chunk of VST3 state
+    /** F71: load-time placeholder diagnostic; never authorizes loading a binary. */
+    std::string pluginUnavailableReason;
+    /** F71 explicit external samples/resources; opaque undeclared dependencies remain unknown. */
+    std::vector<std::string> pluginAssetPaths;
 
     // Milestone F33 Sitting 3: Sidechain routing
     std::string sidechainTrackId;
@@ -99,6 +107,32 @@ struct InsertEffect {
         placed by hand for a different reason, and the switch would delete his
         work. So the switch marks what it owns and removes nothing else. */
     bool isDuckCompressor{false};
+
+    /** The instrument patch this effect came with ("Bright Grand"), or "" when the
+        musician placed it. WHY (F64 stage 2): a patch such as Bright Grand is a
+        recording plus effects. Choosing another instrument must remove the effects
+        the old patch brought and NOTHING else -- a reverb Sowily added by hand stays.
+        Same idea as isDuckCompressor: the thing that adds an effect marks it, and
+        removes only what it marked. */
+    std::string ownerPatch;
+
+    /** F70: the guitar/bass rig this effect is a stage of ("Clean Sparkle"), or "" when the
+        musician placed it. Choosing another rig removes the stages the old rig brought and
+        nothing else -- the same rule, for the same reason, as ownerPatch. */
+    std::string ownerRig;
+
+    /** F70: which stage of the rig this is: gate, drive, comp, amp, mod, delay or reverb. A
+        stable name, so a person or an agent can say "turn the delay off" without knowing the
+        effect's id, and a saved rig can be read back stage by stage. "" when ownerRig is "". */
+    std::string rigStage;
+
+    /** F69: active single-effect preset name (empty when manual or after a tweak). */
+    std::string presetName;
+
+    /** F69: when a project file contains an unrecognized effect type, the original
+        type string is preserved here and the slot is loaded bypassed with a warning
+        rather than silently masquerading as an active effect. */
+    std::string unknownTypeName;
 };
 
 struct MidiNote {
@@ -138,18 +172,18 @@ struct AutomationLane {
     std::vector<AutomationPoint> points;
 };
 
+// F68: Read, Touch and Latch. "Write" was removed -- it behaved exactly like Latch
+// (it recorded only once you grabbed a control), which is not what the word promises.
 enum class TrackAutomationMode {
     Read,
     Touch,
-    Latch,
-    Write
+    Latch
 };
 
 inline std::string trackAutomationModeToString(TrackAutomationMode mode) {
     switch (mode) {
         case TrackAutomationMode::Touch: return "Touch";
         case TrackAutomationMode::Latch: return "Latch";
-        case TrackAutomationMode::Write: return "Write";
         case TrackAutomationMode::Read:
         default: return "Read";
     }
@@ -158,7 +192,8 @@ inline std::string trackAutomationModeToString(TrackAutomationMode mode) {
 inline TrackAutomationMode stringToTrackAutomationMode(const std::string& str) {
     if (str == "Touch" || str == "touch") return TrackAutomationMode::Touch;
     if (str == "Latch" || str == "latch") return TrackAutomationMode::Latch;
-    if (str == "Write" || str == "write") return TrackAutomationMode::Write;
+    // A song saved with "Write" opens as Latch: the behaviour that word always had here.
+    if (str == "Write" || str == "write") return TrackAutomationMode::Latch;
     return TrackAutomationMode::Read;
 }
 
@@ -171,6 +206,28 @@ enum class TakeSource {
     Recorded,
     Generated,
     Edited
+};
+
+/** F65: how a drummer take was made -- the direction a person gave, and the seed.
+ *  Stored WITH the take so a kept take can always say what made it. The notes, not
+ *  this recipe, are the truth: reopening a song never re-generates, and a newer
+ *  generator never touches a kept take. Empty styleId = not a generated drummer take. */
+struct DrummerRecipe {
+    int generatorVersion{0};
+    std::string styleId;
+    int styleVersion{0};
+    float intensity{0.5f};    // Soft (0) .. Loud (1)
+    float complexity{0.5f};   // Simple (0) .. Busy (1)
+    float swing{-1.0f};       // -1 = the style's own feel; else 0 straight .. 1 full 2:1
+    float fills{0.5f};        // 0 none .. 1 lots
+    unsigned groups{63u};     // which kit families play (DrumKits.h DrumGroup bits)
+    uint32_t seed{1u};        // same recipe + same seed = the same notes
+    std::string followTrackId;     // F65 s2: the part the drummer listened to ('' = none)
+    double followStartBeat{0.0};   // F65 s2: the stretch of that part it listened to
+    double followEndBeat{0.0};
+    std::string followRevision;    // F65 s2: what that part was when it listened
+    double followConfidence{-1.0}; // F65 s2: share of its hits on the grid (-1 = not measured)
+    bool followUsed{false};        // F65 s2: false = the part was too unclear; own pattern played
 };
 
 struct Take {
@@ -217,6 +274,12 @@ struct Take {
     double sourceBpm{0.0};
     // Immutable file-beat clock, rebased to the capture's first sample.
     TempoMap capturedTempoMap;
+    // F65: set on drummer takes only -- how this take was generated.
+    DrummerRecipe drummerRecipe;
+    // F67: this take IS an arpeggio, captured from the chord take before it. The
+    // track's arpeggiator leaves it alone -- arpeggiating it again would play an
+    // arpeggio of an arpeggio. Flip back to the chord take and the arpeggiator plays.
+    bool arpCaptured{false};
 };
 
 /** F45's audible/drawn contract for the segment that starts at a point.
@@ -286,6 +349,7 @@ struct Region {
     // F61: reverse the selected source window before fitting it to the timeline.
     bool reversed{false};
     bool timingShortWindow{false}; // Signalsmith 100 ms window instead of the default 120 ms
+    bool fixedPitch{false}; // F66: unpitched/fixed-pitch library audio ignores song transposition.
 };
 
 struct AuxSend {
@@ -322,11 +386,15 @@ struct Track {
     int synthWaveShape{4};
     std::vector<AutomationLane> automationLanes;
 
-    // Drummer parameters
-    std::string drummerStyle{"jack_rock"};
+    // Drummer parameters: the direction the NEXT generated take will follow (F65).
+    std::string drummerStyle{"straight_acoustic"};
     float drummerIntensity{0.5f};
     float drummerComplexity{0.5f};
     std::string drummerFollowTrackId;
+    float drummerSwing{-1.0f};      // F65: -1 = the style's own feel
+    float drummerFills{0.5f};       // F65: 0 none .. 1 lots
+    unsigned drummerGroups{63u};    // F65: kit families switched on
+    uint32_t drummerSeed{1u};       // F65: "Another take" moves this on
 
     int inputChannel{-1};
     std::string inputDeviceId{""};
@@ -353,6 +421,12 @@ struct Track {
     // SFZ instrument path for sampled waveshapes (Milestone V3).
     std::string sfzPath;
 
+    // F64 stage 2: the level trim (dB) the current instrument PATCH brought, measured by
+    // the corpus check so the shelf's instruments arrive at a similar loudness. Applied
+    // where the instrument meets its effects; it is not the fader, which stays the
+    // musician's. Choosing any instrument replaces it (0 = the patch declares none).
+    float patchTrimDb{0.0f};
+
     // Timebase setting (Milestone T1 - Timebases)
     bool isTimebaseMusical{true};
 
@@ -369,6 +443,12 @@ struct Track {
 
     // Milestone F23 Sitting 2: Active Channel Strip Preset name
     std::string activeChannelStripPreset;
+    /** F70: the rig on this track ("" = none: the clean DI sound). A label for the stages whose
+        ownerRig matches - the sound itself is in those inserts. */
+    std::string rigName;
+    /** F70: the rig's on/off switch, for comparing with the clean DI. Off skips every rig stage
+        in playback, monitoring and export alike - each stage keeps its own on/off. */
+    bool rigBypassed{false};
 
     // Milestone F33 Sitting 3: Ducking state
     bool isDuckSource{false};
@@ -383,6 +463,13 @@ struct Track {
     bool isDucked{false};
     std::string duckSourceTrackId;
     bool followProjectTranspose{true}; // Drummer tracks always keep their original pitch.
+
+    // F67 s1: the musician-facing controls the current patch brought ("Tone", "Room"),
+    // copied from the patch file when it was chosen and saved with the song. Empty for
+    // every other instrument and for every song made before F67.
+    PatchControlSet patchControls;
+    // F67 s2: the arpeggiator. Off = the notes play exactly as written (every older song).
+    ArpeggiatorSettings arpeggiator;
 };
 
 struct GuestVoice {
@@ -499,6 +586,9 @@ struct TuningSystem {
     std::string mappingVersion{"f54.tuning.1"};
 };
 
+/** F72: the longest song notes a song keeps (about ten pages of text). */
+constexpr size_t kSongNotesMaxBytes = 64 * 1024;
+
 struct ProjectState {
     // R28 stage 2: durable song identity. Runtime paths can change on Save As;
     // this does not. Older projects acquire an id on their next successful save.
@@ -527,6 +617,11 @@ struct ProjectState {
     
     // Milestone F10: Project default singing voice ID
     std::string defaultVoiceId{"fable-soprano-v1"};
+
+    // F72 stage 3: the musician's own notes about the song (plain text, UTF-8). Saved with the
+    // song and exported beside it as NOTES.txt. Nothing reads meaning into them.
+    std::string songNotes;
+    MovieReference movie; // F77: one owned reference movie, timed in seconds.
 
     // Milestone F41 Sitting 2: Optional Ostinati project ID link
     std::string ostinatiProjectId;
@@ -607,6 +702,10 @@ struct ProjectState {
     
     // Non-serialized runtime sandbox project root (S-1)
     std::string sandboxProjectRoot;
+
+    // F69: human-readable compatibility warnings collected when loading a project
+    // with unknown effect types or out-of-range effect parameters.
+    std::vector<std::string> compatibilityWarnings;
 };
 
 struct RecordedMidiNote {

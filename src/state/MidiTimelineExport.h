@@ -34,6 +34,38 @@ inline void appendMidiRamp(juce::MidiMessageSequence& result, const ProjectState
     }
 }
 
+/** Semitones above C for a key name ("C", "F#", "Bb"); -1 when it is not one. */
+inline int midiKeyPitchClass(const std::string& root) {
+    static const char* sharps[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    static const char* flats[] = {"C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"};
+    for (int i = 0; i < 12; ++i)
+        if (root == sharps[i] || root == flats[i]) return i;
+    return -1;
+}
+
+/** 1 = major, 0 = minor, -1 = a mode a MIDI key signature cannot say (dorian, blues...). */
+inline int midiKeyMode(const std::string& scale) {
+    if (scale == "major" || scale == "ionian") return 1;
+    if (scale == "minor" || scale == "natural_minor" || scale == "aeolian"
+        || scale == "harmonic_minor" || scale == "melodic_minor") return 0;
+    return -1;
+}
+
+/**
+ * F72: the song's key as a MIDI key signature: sharps (+) or flats (-), -7..7. Returns false
+ * when the key has no such signature, so the file says nothing rather than something wrong.
+ * Spelling follows the circle of fifths: F# major is 6 sharps, Gb major would be written 6 sharps too.
+ */
+inline bool midiKeySignature(const ProjectState& song, int& sharpsOrFlats, bool& isMinor) {
+    const int pc = midiKeyPitchClass(song.keyRoot), mode = midiKeyMode(song.keyScale);
+    if (pc < 0 || mode < 0) return false;
+    isMinor = mode == 0;
+    const int majorPc = isMinor ? (pc + 3) % 12 : pc;          // a minor key shares its relative major's signature
+    static const int fifths[] = {0, -5, 2, -3, 4, -1, 6, 1, -4, 3, -2, 5}; // C, Db, D, Eb, E, F, F#, G, Ab, A, Bb, B
+    sharpsOrFlats = fifths[majorPc];
+    return true;
+}
+
 /** Event boundaries are quantized once to the file's 960-tick quarter note. */
 inline juce::MidiMessageSequence midiTimeline(const ProjectState& song) {
     juce::MidiMessageSequence result;
@@ -48,7 +80,30 @@ inline juce::MidiMessageSequence midiTimeline(const ProjectState& song) {
     }
     for (const auto& event : song.timeSignatureMap.events)
         result.addEvent(juce::MidiMessage::timeSignatureMetaEvent(event.numerator, event.denominator), midiTick(event.startBeat));
+    // F72: the key and the named sections travel too, as a key signature and markers (meta type 6),
+    // which other programs show as the song's key and its Verse/Chorus labels.
+    int sharpsOrFlats = 0; bool isMinor = false;
+    if (midiKeySignature(song, sharpsOrFlats, isMinor))
+        result.addEvent(juce::MidiMessage::keySignatureMetaEvent(sharpsOrFlats, isMinor), 0);
+    for (const auto& section : song.sections)
+        if (!section.name.empty()) result.addEvent(juce::MidiMessage::textMetaEvent(6, section.name), midiTick(section.startBeat));
     return result;
+}
+
+/**
+ * F72: what a MIDI file of this song leaves out, one sentence each, so an export never lets the
+ * person believe the file IS the song. Tuning between keys is counted separately (roundedNotes).
+ */
+inline std::vector<std::string> midiExportLosses(const ProjectState& song) {
+    std::vector<std::string> lost;
+    int audio = 0;
+    for (const auto& track : song.tracks)
+        if (track.type != TrackType::Midi && track.type != TrackType::Drummer) ++audio;
+    if (audio > 0) lost.push_back(std::to_string(audio) + " audio or bus track(s) are not in the MIDI file: MIDI holds notes, not recordings.");
+    lost.push_back("Sounds, effects, mixer levels and automation are not in the MIDI file; the program that opens it chooses its own instruments.");
+    if (midiKeyMode(song.keyScale) < 0 || midiKeyPitchClass(song.keyRoot) < 0)
+        lost.push_back("The key (" + song.keyRoot + " " + song.keyScale + ") has no MIDI key signature, so none was written.");
+    return lost;
 }
 
 /** Export the same rearticulation and opt-out behavior as the live scheduler. */

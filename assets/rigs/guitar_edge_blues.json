@@ -1,0 +1,39 @@
+{
+  "schema": "tocco.rig/1",
+  "name": "Edge Blues",
+  "family": "guitar",
+  "path": "guitar_edge",
+  "description": "An amp just starting to break up: clean when you play softly, gritty when you dig in.",
+  "stages": [
+    {
+      "stage": "amp",
+      "type": "AmpSim",
+      "parameters": {
+        "amp_model": 2.0,
+        "input_gain": 0.0,
+        "gain": 4.5,
+        "bass": 1.0,
+        "mid": 2.0,
+        "treble": 1.0,
+        "presence": 1.0,
+        "master": 0.876,
+        "cab_model": 2.0,
+        "mic_position": 0.2,
+        "cab_sim": 1.0
+      },
+      "enabled": true
+    },
+    {
+      "stage": "reverb",
+      "type": "Reverb",
+      "parameters": {
+        "room_size": 0.35,
+        "damping": 0.5,
+        "wet_level": 0.09,
+        "dry_level": 0.5,
+        "width": 1.0
+      },
+      "enabled": true
+    }
+  ]
+}

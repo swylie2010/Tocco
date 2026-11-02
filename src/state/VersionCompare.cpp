@@ -127,6 +127,7 @@ std::string label(const std::string& key)
     if (key == "is_muted") return "mute";
     if (key == "is_soloed") return "solo";
     if (key == "is_bypassed") return "bypass";
+    if (key == "owner_patch") return "came with instrument";   // F64 patch-owned effects
     if (isSoundKey(key)) return "sound";
     juce::String out;
     for (auto c : juce::String(key)) {

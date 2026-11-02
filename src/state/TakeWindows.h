@@ -132,6 +132,31 @@ inline std::vector<MidiControllerEvent> takeControllersInWindow(const Take& take
     return result;
 }
 
+/** F65: hand edits made to a MIDI region belong to the take they were made on.
+    Region notes are a WINDOW onto the active take; note edits change the window
+    only. Until F65, choosing another take and coming back silently replaced those
+    edits with the take's untouched notes. Call this before the active take changes:
+    it writes the window back into the take (notes outside the window are kept) and
+    labels a changed take "(edited)". Comps are assembled, not edited -- left alone. */
+inline void keepEditsInActiveTake(Region& region) {
+    if (region.type != RegionType::Midi || region.id.find("_comp_") != std::string::npos) return;
+    Take* take = nullptr;
+    for (auto& t : region.takes) if (t.takeId == region.activeTakeId) take = &t;
+    if (take == nullptr) return;
+    const double start = region.clipStartBeat, end = start + region.lengthBeats;
+    const auto shown = takeNotesInWindow(*take, start, region.lengthBeats);
+    const auto same = [](const MidiNote& a, const MidiNote& b) {
+        return a.id == b.id && a.pitch == b.pitch && std::abs(a.startBeat - b.startBeat) < 1e-9
+            && std::abs(a.lengthBeats - b.lengthBeats) < 1e-9 && a.velocity == b.velocity; };
+    if (std::equal(shown.begin(), shown.end(), region.midiNotes.begin(), region.midiNotes.end(), same)) return;
+    std::vector<MidiNote> kept;
+    for (const auto& n : take->midiNotes)
+        if (n.startBeat + n.lengthBeats <= start || n.startBeat >= end) kept.push_back(n);
+    for (auto n : region.midiNotes) { n.startBeat += start; kept.push_back(n); }
+    take->midiNotes = std::move(kept);
+    if (take->label.find("(edited)") == std::string::npos) take->label += " (edited)";
+}
+
 /** Apply a window into a take; the take payload itself is never trimmed. */
 inline void applyTakeWindow(Region& region, const Take& take, double relativeStart) {
     region.activeTakeId = take.takeId;

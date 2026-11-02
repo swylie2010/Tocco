@@ -1,0 +1,5 @@
+COMMAND: pwsh -File tools/run_suite.ps1 -Config Release
+SUITE IDENTITY: Release 5b4c82cb8e22121e9c3d278ef1dac37fdca1f0220f964ff6c148a0ea88564212 20261005-100000
+SUITE: executed 4 of 4 registered; 0 did not run
+SUITE MANIFEST: logs/suite-20261005-100000-Release.json
+EXIT: 0

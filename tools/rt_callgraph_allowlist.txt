@@ -1,0 +1,16 @@
+# Reviewed exceptions to the real-time source check (R25 sitting 3 rule 5).
+#
+# Format:  function | class | reason
+#   function  the function the construct sits in, qualified or plain
+#   class     allocation, lock, file I/O, or * for all three
+#   reason    why this one is not a defect. REQUIRED -- check_rt_callgraph.py
+#             refuses a malformed entry, because an allowlist that does not say
+#             why is a switched-off check wearing a check's name.
+#
+# Adding an entry is a review, not a formality. Say what makes this occurrence
+# safe, or say which milestone owns closing it and cite it by name. "Known issue"
+# is not a reason.
+
+RealTimeTripwireReporter::stop | lock | Not on the audio path at all. The walk reaches it through a name collision: AudioEngine::clearVoicesInternal calls voice.stop(), and this check cannot tell one stop() from another, so it follows both. RealTimeTripwireReporter::stop is called from the reporter's own shutdown, on the message thread. Over-approximating reachability is the safe direction for this check; the printed chain is how a reader tells the two apart.
+
+AudioEngine::processMasterInserts | lock | Round 28 verified this one and left it deliberately: the per-block copy under mMasterInsertsLock is real, but the early-out on mHasMasterInserts means the chain is unreachable today, and the R25 spec's section 0 records that it stays low priority UNTIL F33C LANDS -- at which point it becomes high and must be closed there. This entry is that deferral written down where the check can see it, and F33c must delete it.

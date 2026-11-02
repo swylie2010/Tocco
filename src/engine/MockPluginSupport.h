@@ -52,4 +52,11 @@ void setLastProcessSamples(std::string_view name, int samples);
 int getMockPluginLatency(std::string_view name);
 void setMockPluginLatency(std::string_view name, int latencySamples);
 
+/** F73: where the most recently destroyed fake plugin was destroyed -- 1 on the message
+    thread, 0 on another thread, -1 none since the last reset (and always in the shipped
+    build). A real VST3 must be destroyed on the message thread; see AudioEngine.cpp
+    deleteHostedPluginOnMessageThread. */
+int lastDestroyedOnMessageThread();
+void resetLastDestroyed();
+
 } // namespace MusiqueBox::MockPlugins

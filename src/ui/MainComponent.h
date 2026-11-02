@@ -18,6 +18,7 @@
 #include <state/TakeRecovery.h>
 #include <state/UndoStack.h>
 #include <ui/PianoRollEditor.h>
+#include <ui/MoviePanel.h>
 #include <ui/TimelineTransform.h>
 #include <ui/LayoutMetrics.h>
 #include <ui/LoopBrowserPanel.h>
@@ -39,6 +40,10 @@
 #include <ui/PitchEditorComponent.h>
 #include <ui/TimingEditorComponent.h>
 #include <ui/RulerGesture.h>
+#include <ui/DrummerControls.h>
+#include <ui/SoundControlsBlock.h>
+#include <ui/RigEditorPanel.h>
+#include <state/PatchControlGesture.h>
 #include <agent/GuestServiceClient.h>
 #include <memory>
 #include <map>
@@ -64,17 +69,6 @@ struct ControlPressResult {
     std::string detail;
 };
 
-class HelpContentComponent : public juce::Component {
-public:
-    HelpContentComponent();
-    void paint(juce::Graphics& g) override;
-private:
-    void drawPanelsHelp(juce::Graphics& g, juce::Rectangle<int> area);
-    void drawShortcutRows(juce::Graphics& g, juce::Rectangle<int> area);
-    std::vector<std::pair<std::string, std::string>> keyboardShortcutList() const;
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HelpContentComponent)
-};
-
 class HelpWindow : public juce::DocumentWindow {
 public:
     HelpWindow(const juce::String& name, std::function<void()> onCloseCallback)
@@ -82,6 +76,7 @@ public:
           mOnClose(onCloseCallback) {
         setUsingNativeTitleBar(true);
         setResizable(true, true);
+        setResizeLimits(480, 320, 2000, 2000);
     }
 
     // Help owns a desktop peer, so its keys never bubble to MainComponent.
@@ -194,7 +189,7 @@ public:
 
     void updateMidiDevices();
     void createNewProject();
-    void openProject();
+    void openProject(bool disablePlugins = false);
     void openProjectFile(const std::string& path);
     void relinkMissingProject(const std::string& missingPath);
     void offerSessionRestore();
@@ -206,12 +201,15 @@ public:
         it, so release commits nothing. Escape, Save and agent edits call it.
         Returns true when there was a gesture to cancel. */
     bool cancelArrangeGesture();
+    /** Commit native editor notifications on the message thread before another edit. */
+    void flushPluginEditorChanges();
+    void commitPluginEditorChange(const std::string& trackId, const std::string& pluginId, bool programChanged);
     bool saveSessionState();
     void triggerAnalyzeSongCommand();
     bool saveProject();
     bool saveProjectAs();
     bool saveProjectTo(const juce::File& destination, const SaveProjectOptions* options = nullptr);
-    bool loadProjectFromFile(const juce::File& file);
+    bool loadProjectFromFile(const juce::File& file, bool disablePlugins = false);
     /** What Export Audio does once its settings dialog and file picker close:
         queues the render as a background job. Returns the job id. */
     std::string startExportAudioTo(const juce::File& file, double startBeat, double endBeat,
@@ -264,6 +262,7 @@ public:
      juce::AudioDeviceManager& getDeviceManager() { return *mDeviceManager; }
      juce::TextButton& getAutomationButton() { return mAutomationButton; }
      std::map<std::string, std::vector<float>> collectGeometries();
+    std::string shadowStateKey(const std::map<std::string, std::vector<float>>& geometries) const;  // F73
      ControlPressResult pressControlByName(const std::string& controlKey,
                                            const std::function<bool()>& expectedEffect,
                                            bool explicitlyRequested = false);
@@ -357,7 +356,23 @@ public:
     // R20 s3: one named method per door, replacing a single string-dispatched
     // function that nothing called.
     void triggerPublishSongCommand();
+    void triggerImportMovieDialog();
+    void queueMovieImport(const juce::File& file);
+    void showMovieWindow();
+    void showLessonWindow();
+    void showRemoteWindow();
+    void triggerMovieExportDialog();
+    void queueMovieExport(const juce::File& destination, bool mixOriginal, bool movieOutput);
     void triggerArchiveProjectCommand();
+    /** F72: File > Song Notes... (SongNotesPanel; same SetSongNotesCommand as set_song_notes). */
+    void showSongNotesWindow();
+    /** F72: the Song Notes window's Export as Text...: a folder chooser, then NOTES.txt there. */
+    void exportSongNotesText(const std::string& text);
+    /** F72: after Finish Song, the files it wrote and what the song relies on, with "Show in folder". */
+    void showFinishedSongWindow(const std::string& audioPath, const std::vector<std::string>& files,
+                                const std::vector<std::string>& reliesOn);
+    /** F72: queue Archive as a job, as Finish Song is; the song is copied, never edited. */
+    std::string startArchiveTo(const juce::File& parent, const std::string& name);
     // F49 s1: named versions that outlive Undo (File > Save Named Version... / Versions...).
     void showSaveNamedVersionDialog();
     void showVersionsWindow();
@@ -400,6 +415,14 @@ public:
     // is the visible right column right now. arrangeRightXForTest exposes the
     // private arrange right edge so a headless test can assert the 280 dock.
     MixerPanel* getMixerPanelForTest() { return mMixerPanel.get(); }
+    SoundControlsBlock& soundControlsForTest() { return mSoundControls; }   // F67
+    juce::TextButton& soundControlsButtonForTest() { return mSoundControlsButton; }   // F67
+    juce::TextButton& rigButtonForTest() { return mRigButton; }                       // F70
+    RigEditorPanel& rigPanelForTest() { return *mRigPanel; }                           // F70
+    bool rigWindowShowingForTest() const { return mRigWindow != nullptr && mRigWindow->isVisible(); }
+    /** F70: what the rig window's Save asks for, answered without a dialog (tests and the agent's twin). */
+    void saveRigFromWindow(const std::string& name, bool overwrite);
+    void setActiveTrackForTest(const std::string& id) { mActiveTrackId = id; updateParamsPanel(); }   // F67
     bool mixerPanelVisibleForTest() const { return mMixerPanel && mMixerPanel->isVisible(); }
     juce::TextButton& getMixerToggleButtonForTest() { return mMixerToggleButton; }
     juce::ComboBox& getInstrumentPickerComboForTest() { return mInstrumentPickerCombo; }
@@ -642,6 +665,9 @@ private:
     void showLoopPackVerificationWindow();
     void showAboutWindow();
     std::unique_ptr<HelpWindow> mHelpWindow;
+    std::unique_ptr<HelpWindow> mMovieWindow;
+    std::unique_ptr<HelpWindow> mLessonWindow;
+    std::unique_ptr<HelpWindow> mRemoteWindow;
     std::map<std::string, std::unique_ptr<PluginWindow>> mPluginWindows;
 
 
@@ -736,6 +762,7 @@ private:
     juce::TextButton mToggleControlsButton{"Hide Controls"};
     bool mBottomControlsVisible{true};
     std::unique_ptr<juce::FileChooser> mFileChooser;
+    std::unique_ptr<juce::AlertWindow> mImportErrorAlert;
 
     juce::Slider mVolumeSlider;
     juce::Slider mTempoSlider;
@@ -945,6 +972,8 @@ private:
     void performAutosave();
     void checkForCrashRecovery();
     void showCopyableErrorAlert(const juce::String& title, const juce::String& message);
+    void showImportError(const juce::String& message);
+    void openImportError(const juce::String& message);
 
     juce::ComboBox mDrummerStyleCombo;
     juce::Slider mDrummerIntensitySlider;
@@ -955,6 +984,40 @@ private:
     juce::Label mDrummerIntensityLabel{"Intensity"};
     juce::Label mDrummerComplexityLabel{"Complexity"};
     juce::Label mDrummerMeterWarningLabel{"(4/4 Only)"};
+    DrummerControls mDrummerControls;   // F65: swing, fills, kit parts, takes
+    void setupDrummerControls();
+    // F67: patch controls + arpeggiator (MainComponentSoundControls.cpp)
+    SoundControlsBlock mSoundControls;      // lives in its own window (opened from the sidebar)
+    juce::TextButton mSoundControlsButton{"Sound controls & arpeggiator"};
+    std::unique_ptr<juce::DialogWindow> mSoundControlsWindow;   // declared after the block: closes first
+    void openSoundControlsWindow();
+    PatchControlGesture mControlGesture;
+    double mLastGesturePreviewMs{0.0};
+    void setupSoundControls();
+    void showSoundControls(const Track* track);
+    // F70: the Guitar/Bass Rig window (MainComponentRig.cpp)
+    // On the heap: MainComponent's own size is a budgeted stack cost (R27), and the panel is
+    // only needed once an audio track is selected.
+    std::unique_ptr<RigEditorPanel> mRigPanel = std::make_unique<RigEditorPanel>();
+    juce::TextButton mRigButton{"Guitar/Bass rig"};
+    std::unique_ptr<juce::DialogWindow> mRigWindow;   // declared after the panel: closes first
+    void setupRigWindow();
+    void showRig(const Track* track);
+    void refreshRigLater();
+    std::string mLastRigSignature;   // what the rig window last showed
+    void openRigWindow();
+    void askRigName();
+    void addGuitarBassTrack();
+    void grabControl(const std::string& controlId);
+    void previewControlGesture(std::optional<float> x, std::optional<float> y);
+    void letGoOfControl(float x, float y);
+    bool cancelControlGesture();
+    void tickControlGesture();
+    /** F65: the drummer region a change applies to -- the selected one on this track, else
+        its only region, else none (a change then sets the direction for the next take). */
+    const Region* drummerTargetRegion(const Track& track) const;
+    void directDrummer(const DrummerDirectionChange& change, std::string trackId = {});
+    void generateDrummerTake(bool isFill);
 
     static constexpr int kAutosaveIntervalSeconds = 30;
     std::chrono::steady_clock::time_point mLastAutosaveTime{};
@@ -1173,12 +1236,61 @@ private:
     juce::StringArray mRecentFiles;
     TimelineTransform mTimelineTransform;
     int mShadowWriteTickCount{0};
-    std::string mLastWrittenShadowState;
+    // F73: turns the song into `.live/shadow_state.json` off this thread (made on first use).
+    std::unique_ptr<class ShadowStateWriter> mShadowWriter;
+    std::string mLastShadowKey;          // F73: what the shadow file held when last serialised
+    juce::int64 mLastShadowFullMs{0};    // F73: when it was last serialised regardless
     std::string mLastWrittenPlayheadState;
     std::string mActiveHeaderConsoleDragTrackId;
     float mActiveHeaderConsoleDragStartValue{0.0f};
     bool mActiveHeaderConsoleDragExisted{false};
     bool mIsDraggingHeaderConsoleFader{false};
+    std::string mActiveHeaderConsoleDragParam{"volume"};   // F68: "volume" or "pan"
+
+    // F68 s2: automation lanes on track rows and the master row (MainComponentAutomation.cpp)
+    static constexpr int kMasterLaneComboId = 9000;
+    static constexpr float kMasterLaneHeight = 56.0f;
+    struct AutomationRow { std::string targetId; std::vector<AutomationLane>* lanes{nullptr}; float y{0.0f}; float h{0.0f}; };
+    struct PointHit { std::string targetId; AutomationPoint point; };
+    struct AutomationClipboard { std::string parameterId; std::vector<AutomationPoint> points; };
+    bool masterLaneSelected() const;
+    std::vector<AutomationRow> automationRows();
+    AutomationLane* rowLane(const AutomationRow& row, const std::string& parameterId) const;
+    PointHit hitAutomationPoint(juce::Point<float> pos);
+    const AutomationRow* automationRowAt(const std::vector<AutomationRow>& rows, juce::Point<float> pos) const;
+    bool handleAutomationMouseDown(const juce::MouseEvent& event);
+    void selectAutomationPoint(const std::string& targetId, const std::string& pointId, bool toggle);
+    void showAutomationCurveMenu(const std::string& targetId);
+    void handleAutomationDoubleClick(juce::Point<float> pos);
+    void handleAutomationPointDrag(juce::Point<float> pos);
+    void finishAutomationPointDrag(juce::Point<float> pos);
+    bool automationPointUnderMouse(juce::Point<float> pos);
+    std::string activeAutomationTarget() const;
+    bool handleAutomationShortcuts(int keyCode, const juce::KeyPress& key);
+    bool selectWholeAutomationLane(const std::string& param);
+    bool copyAutomationSelection(const std::string& param);
+    bool pasteAutomationClipboard(const std::string& param);
+    juce::Path automationCurvePath(const AutomationLane* lane, float yPos, float fallback, const std::string& param) const;
+    void paintAutomationLane(juce::Graphics& g, const std::vector<AutomationLane>& lanes, float yPos,
+                             float staticVolume, float staticPan, const std::string& targetId);
+    void paintMasterLaneRow(juce::Graphics& g);
+    void runFreezeComparison(const std::string& trackId, bool playLive);
+    void setHeaderFreezeJob(const std::string& trackId, TrackHeaderComponent::FreezeJob state, const juce::String& why = {});
+    std::vector<std::string> mSelectedAutomationPoints;
+    std::string mSelectedAutomationTarget;
+    AutomationClipboard mAutomationClipboard;
+    bool mMasterLaneWasSelected{false};
+
+    // F68 s2: fader/pan drags -- a recording gesture or a plain move (MainComponentMixGestures.cpp)
+    void beginStripDrag(const std::string& id, const std::string& parameterId, float value);
+    void moveStripControl(const std::string& id, const std::string& parameterId, float value);
+    void endStripDrag(const std::string& id, const std::string& parameterId, float value);
+    bool gestureOwns(const std::string& id, const std::string& parameterId) const;
+    void sampleGesture(double beat, float value);
+    void tickStripGesture(double beat);
+    void finishStripGesture();
+    void showAutomatedStripValues(double beat);
+    void noteLaneOverridesStatic(const Track& track, const std::string& parameterId);
 
     struct ActiveGestureState {
         bool active{false};
@@ -1253,12 +1365,16 @@ private:
         float release{0.0f};
         std::string sfzPath;
         std::string category{"Uncategorized"};
+        bool bringsEffects{false};   // F64: the preset file lists its own "inserts"
     };
     std::vector<PresetCacheEntry> mPresetCache;
     void cachePresets();
     void previewInstrument(const std::string& preset, bool bypass);
     std::string getInstrumentNameForTrack(const Track& track) const;
     void showInstrumentPickerMenu(const std::string& trackId, juce::Component* targetComponent);
+    void useInstrumentPreset(const std::string& trackId, const std::string& presetKey);   // F64: one door
+    void showInstrumentFinder(const std::string& trackId);                               // F64
+    void promptSaveTrackPatch(const std::string& trackId);                               // F64
     void showInsertPickerMenu(const std::string& trackId, juce::Component* targetComponent);
 
     std::unique_ptr<juce::TooltipWindow> mTooltipWindow;
@@ -1272,6 +1388,7 @@ private:
     juce::Component::SafePointer<juce::Component> mVersionsPanel;
     juce::Component::SafePointer<juce::Component> mCollaborationPanel;
     juce::Component::SafePointer<juce::Component> mExplorePanel;   // F54
+    juce::Component::SafePointer<juce::Component> mInstrumentFinder;   // F64
     juce::Component::SafePointer<juce::Component> mStylePacksPanel;   // F55
     juce::Component::SafePointer<juce::Component> mRecordSetupPanel;  // F57 s1
     /** Says a sentence both in the status bar and in the Versions window, if it is open. */

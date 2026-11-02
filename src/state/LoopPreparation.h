@@ -45,9 +45,11 @@
 
 #include <engine/AudioStretcher.h>
 #include <state/LoopLibrary.h>
+#include <state/LoopFolderRegistry.h>
 #include <state/StateModels.h>
 
 #include <cmath>
+#include <optional>
 #include <string>
 
 namespace MusiqueBox {
@@ -65,6 +67,8 @@ struct LoopPreparation {
     /** The key that was used, after resolution. Empty means nothing was known. */
     std::string key;
     bool keyKnown{false};
+    bool freeTime{false};
+    bool fixedPitch{false};
     /** True when the audio will be time-stretched rather than played as recorded. */
     bool stretching{false};
     bool transposing{false};
@@ -133,23 +137,53 @@ inline std::string loopPreparationStatusLine(const LoopPreparation& p,
 struct LoopAnnotation {
     std::string key;    ///< "" means "no claim", never "C".
     double bpm{0.0};    ///< 0 means "no claim", never 120.
+    bool freeTime{false};
+    bool fixedPitch{false};
 };
 
 /**
- * What the pack this file sits in says about it.
+ * Find a file's complete annotation in its adjacent index, or the nearest
+ * registered ancestor index. An explicit nearer index always owns the claim.
  *
- * Returns an empty annotation when the file is not in a pack, which is the honest
+ * Returns no asset when the file is not indexed, which is the honest
  * answer for a recording, a render or any file a person dragged in from elsewhere.
  *
- * Does file I/O (one `existsAsFile` and, when there is a pack, one small JSON
- * parse). Never call it from the audio thread.
+ * Reads bounded indexes and registered roots. Never call from the audio thread.
  */
+inline std::optional<LoopAsset> lookupLibraryAsset(const juce::File& file) {
+    // The closest explicit index owns the claim, including an invalid or empty
+    // index. Only registered roots may supply metadata above the file's folder.
+    const auto read = [&](const juce::File& root) -> std::optional<LoopAsset> {
+        const auto library = LoopLibrary::scan(root, false);
+        for (const auto& asset : library.entries())
+            if (juce::File(asset.absolutePath) == file) return asset;
+        return std::nullopt;
+    };
+    if (file.getParentDirectory().getChildFile("loops_index.json").existsAsFile())
+        return read(file.getParentDirectory());
+    auto roots = LoopFolderRegistry::libraryFolders();
+    roots.push_back(LoopFolderRegistry::starterFolder());
+    roots.erase(std::remove_if(roots.begin(), roots.end(), [&](const juce::File& root) {
+        return !file.isAChildOf(root) || root == file.getParentDirectory();
+    }), roots.end());
+    std::sort(roots.begin(), roots.end(), [](const juce::File& a, const juce::File& b) {
+        return a.getFullPathName().length() > b.getFullPathName().length();
+    });
+    for (const auto& root : roots) {
+        if (!root.getChildFile("loops_index.json").existsAsFile()) continue;
+        return read(root);
+    }
+    return std::nullopt;
+}
+
+/** Musical policy from the shared lookup; absent metadata makes no claim. */
 inline LoopAnnotation lookupPackAnnotation(const juce::File& file) {
     LoopAnnotation ann;
-    const LoopLibrary lib = LoopLibrary::scan(file.getParentDirectory());
-    if (const LoopAsset* a = lib.findByFilename(file.getFileName().toStdString())) {
+    if (const auto a = lookupLibraryAsset(file)) {
         ann.key = a->key;
         ann.bpm = a->bpm;
+        ann.freeTime = a->freeTime;
+        ann.fixedPitch = a->fixedPitch;
     }
     return ann;
 }
@@ -177,15 +211,18 @@ inline LoopPreparation prepareLoop(const std::string& stem,
                                    const ProjectState& project,
                                    double atBeat) {
     LoopPreparation p;
+    p.freeTime = annotated.freeTime || requested.freeTime;
+    p.fixedPitch = annotated.fixedPitch || requested.fixedPitch;
 
     p.key = !requested.key.empty() ? requested.key : annotated.key;
-    if (p.key.empty() || p.key == "null")
+    if (!p.fixedPitch && (p.key.empty() || p.key == "null"))
         p.key = detectKeyFromFilename(stem);
-    p.keyKnown = !p.key.empty() && !project.keyRoot.empty();
+    p.keyKnown = !p.fixedPitch && !p.key.empty() && !project.keyRoot.empty();
 
     p.sourceBpm = requested.bpm > 0.0 ? requested.bpm
                 : (annotated.bpm > 0.0 ? annotated.bpm : detectBpmFromFilename(stem));
     p.targetBpm = project.tempoMap.getBpmAtBeat(atBeat, project.bpm);
+    if (p.freeTime) p.sourceBpm = 0;
 
     if (p.sourceBpm > 0.0 && p.targetBpm > 0.0) {
         const double raw = p.targetBpm / p.sourceBpm;
@@ -233,7 +270,7 @@ inline LoopPreparation prepareLoopAsset(const LoopAsset& asset,
     std::string stem = asset.filename;
     const size_t dot = stem.find_last_of('.');
     if (dot != std::string::npos) stem = stem.substr(0, dot);
-    return prepareLoop(stem, requested, LoopAnnotation{asset.key, asset.bpm}, project, atBeat);
+    return prepareLoop(stem, requested, LoopAnnotation{asset.key, asset.bpm, asset.freeTime, asset.fixedPitch}, project, atBeat);
 }
 
 }  // namespace MusiqueBox

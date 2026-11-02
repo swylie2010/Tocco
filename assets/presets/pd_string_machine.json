@@ -1,0 +1,34 @@
+{
+    "name": "String Machine Pad",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Synth Pad",
+    "family": "synth_pad",
+    "tags": [
+        "synth",
+        "pad",
+        "strings",
+        "70s"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/strings/SynthStrings1 20200528.sfz",
+    "inserts": [
+        {
+            "type": "Chorus",
+            "parameters": {
+                "rate": 0.5,
+                "depth": 6.0,
+                "mix": 0.5
+            }
+        },
+        {
+            "type": "Reverb",
+            "parameters": {
+                "room_size": 0.6,
+                "damping": 0.5,
+                "wet_level": 0.3,
+                "dry_level": 0.7
+            }
+        }
+    ]
+}

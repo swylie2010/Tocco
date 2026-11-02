@@ -69,9 +69,14 @@ TEST_CASE("R31: message dispatch stays available while a score renderer hangs an
         });
     juce::MessageManager::callAsync([&dispatched] { dispatched = true; });
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
-    while ((!entered || !dispatched || !marker.existsAsFile()) && std::chrono::steady_clock::now() < deadline)
+    // F73: wait for the pid to be IN the file, not only for the file. The renderer creates the
+    // file and then writes its pid; under load the test read it in between, got 0, and failed
+    // OpenProcess (the R31 "pid-file race" in the backlog since 2026-10-06; it failed in two
+    // consecutive Release suites once F73's added case moved it in its shard).
+    const auto pidWritten = [&marker] { return marker.existsAsFile() && marker.loadFileAsString().getIntValue() > 0; };
+    while ((!entered || !dispatched || !pidWritten()) && std::chrono::steady_clock::now() < deadline)
         pumpProofMessages(10);
-    REQUIRE(entered); REQUIRE(dispatched); REQUIRE(marker.existsAsFile());
+    REQUIRE(entered); REQUIRE(dispatched); REQUIRE(pidWritten());
 #if JUCE_WINDOWS
     const auto child = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(marker.loadFileAsString().getIntValue()));
     REQUIRE(child != nullptr);

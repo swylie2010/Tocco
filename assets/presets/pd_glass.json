@@ -1,0 +1,83 @@
+{
+    "name": "Glass Texture",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Synth Pad",
+    "family": "synth_pad",
+    "tags": [
+        "synth",
+        "texture",
+        "bell",
+        "ambient"
+    ],
+    "type": "synth",
+    "wave_shape": 0,
+    "attack": 0.01,
+    "decay": 1.2,
+    "sustain": 0.2,
+    "release": 1.8,
+    "inserts": [
+        {
+            "type": "Delay",
+            "parameters": {
+                "delay_ms": 450,
+                "feedback": 0.5,
+                "mix": 0.3
+            }
+        },
+        {
+            "type": "Reverb",
+            "parameters": {
+                "room_size": 0.9,
+                "damping": 0.5,
+                "wet_level": 0.4,
+                "dry_level": 0.6
+            }
+        }
+    ],
+    "insertion_trim_db": -8.0,
+    "controls_version": 4,
+    "controls": [
+        {
+            "id": "echoes",
+            "label": "Echoes",
+            "purpose": "A few repeats, or a long cascade",
+            "kind": "knob",
+            "smoothing_ms": 40,
+            "targets": [
+                {
+                    "min": 0.1,
+                    "max": 0.9,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "feedback"
+                },
+                {
+                    "min": 0,
+                    "max": 0.6,
+                    "curve": "linear",
+                    "insert": 1,
+                    "param": "mix"
+                }
+            ],
+            "default": 0.5
+        },
+        {
+            "id": "space",
+            "label": "Space",
+            "purpose": "Close, or far away in a big space",
+            "kind": "knob",
+            "smoothing_ms": 80,
+            "targets": [
+                {
+                    "min": 0.1,
+                    "max": 0.7,
+                    "curve": "linear",
+                    "insert": 2,
+                    "param": "wet_level"
+                }
+            ],
+            "default": 0.5
+        }
+    ]
+}

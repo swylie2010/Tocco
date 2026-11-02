@@ -133,7 +133,8 @@ def template_roundtrip(session, installed, report, template_id):
     session.command('load_project',path=str(folder/'copy.tocco'))
     second,reopened=session.render(folder/'reopened.wav',end)
     assert np.array_equal(audio,reopened),template_id
-    session.command('archive_project',destination_folder=str(folder/'archive'),archive_name=template_id)
+    # F72: archive_project, publish_song and export_stems are jobs, like render_to_file.
+    session.job(session.command('archive_project',destination_folder=str(folder/'archive'),archive_name=template_id))
     archive=next((folder/'archive').rglob('*.mbx'))
     moved=session.root/'moved-templates'/template_id;shutil.copytree(archive.parent,moved)
     session.restart();session.command('load_project',path=str(moved/archive.name))
@@ -197,8 +198,22 @@ def edit_first_hour(session, song, fixture, guitar):
     for name,start,length in [('Intro',0,16),('Verse',16,32),('Chorus',48,32),('Outro',80,16)]:
         section=c('add_section',name=name,start_beat=start,length_beats=length)['created_id']
     before_sections=session.state()['tracks']
-    c('move_section',section_id=section,start_beat=96);c('undo')
+    before_section_layout=session.state()['project_metadata']['sections']
+    # The long piano region crosses Outro's edge. The current shared contract
+    # requires the same explicit choice offered by the GUI; never cut silently.
+    refused=session.tool('dispatch_command',command_name='move_section',
+                         arguments={'section_id':section,'start_beat':96})
+    assert refused.get('isError') and 'crosses a section edge' in json.dumps(refused),refused
     assert session.state()['tracks']==before_sections
+    assert session.state()['project_metadata']['sections']==before_section_layout
+    c('move_section',section_id=section,start_beat=96,crossing_policy='split_at_boundaries')
+    moved=session.state()
+    assert next(s for s in moved['project_metadata']['sections'] if s['id']==section)['start_beat']==96
+    piano=next(t for t in moved['tracks'] if t['id']=='piano')
+    assert any(r['start_beat']==96 and r['length_beats']==16 for r in piano['regions']),piano
+    c('undo')
+    assert session.state()['tracks']==before_sections
+    assert session.state()['project_metadata']['sections']==before_section_layout
     return delta
 
 
@@ -253,24 +268,24 @@ def disconnect_original_media(session):
 
 def export_first_hour(session, elsewhere):
     c=session.command
-    c('publish_song',destination_folder=str(elsewhere/'wav'),format='wav',sample_rate=44100,
-        bit_depth=16,start_beat=0,end_beat=96,tail_mode='fixed',tail_seconds=2,archive_project=False,export_stems=False)
+    session.job(c('publish_song',destination_folder=str(elsewhere/'wav'),format='wav',sample_rate=44100,
+        bit_depth=16,start_beat=0,end_beat=96,tail_mode='fixed',tail_seconds=2,archive_project=False,export_stems=False))
     master=next((elsewhere/'wav').rglob('*.wav'));final,final_audio=decode(master,62)
     assert final['beginning_rms'] > 1e-5,final
     assert final['last_50ms_rms'] < 1e-4,final
-    c('publish_song',destination_folder=str(elsewhere/'compressed'),format='mp3',sample_rate=44100,
-        bit_depth=16,bitrate_kbps=256,start_beat=0,end_beat=96,tail_mode='fixed',tail_seconds=2,archive_project=False,export_stems=False)
+    session.job(c('publish_song',destination_folder=str(elsewhere/'compressed'),format='mp3',sample_rate=44100,
+        bit_depth=16,bitrate_kbps=256,start_beat=0,end_beat=96,tail_mode='fixed',tail_seconds=2,archive_project=False,export_stems=False))
     mp3=next((elsewhere/'compressed').rglob('*.mp3'));compressed,_=decode(mp3,62)
     assert compressed['beginning_rms'] > 1e-5,compressed
     assert compressed['last_50ms_rms'] < 1e-4,compressed
-    c('export_stems',destination_folder=str(elsewhere/'stems'),format='wav',sample_rate=44100,bit_depth=16,start_beat=0,end_beat=99.2)
+    session.job(c('export_stems',destination_folder=str(elsewhere/'stems'),format='wav',sample_rate=44100,bit_depth=16,start_beat=0,end_beat=99.2))
     stems=[decode(path,62)[0] for path in (elsewhere/'stems').glob('*.wav')];assert len(stems)==3,stems
     return final,final_audio,compressed,stems
 
 
 def reopen_first_hour_archive(session, final_audio):
     c=session.command;root=session.root
-    c('archive_project',destination_folder=str(root/'archive'),archive_name='First Hour Archive')
+    session.job(c('archive_project',destination_folder=str(root/'archive'),archive_name='First Hour Archive'))
     archive=next((root/'archive').rglob('*.mbx'))
     moved=root/'moved-archive';shutil.copytree(archive.parent,moved)
     session.restart();c('load_project',path=str(moved/archive.name))

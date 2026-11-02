@@ -1,0 +1,46 @@
+{
+  "Config": "Release",
+  "Binary": "build/Release/unit_tests.exe",
+  "BinarySha256": "5b4c82cb8e22121e9c3d278ef1dac37fdca1f0220f964ff6c148a0ea88564212",
+  "Stamp": "20261005-100000",
+  "TestSpec": "",
+  "ShardCount": 2,
+  "Registered": 4,
+  "RegisteredNames": [
+    "R31 case 0",
+    "R31 case 1",
+    "R31 case 2",
+    "R31 case 3"
+  ],
+  "Executed": 4,
+  "DidNotRun": 0,
+  "Shards": [
+    {
+      "Index": 0,
+      "Registered": 2,
+      "Executed": 2,
+      "RegisteredNames": [
+        "R31 case 0",
+        "R31 case 2"
+      ],
+      "Outcome": "ran",
+      "ExitCode": 0,
+      "Log": "logs/suite-20261005-100000-Release-shard00.log",
+      "LogSha256": "d23d88f75a9b3909b60d3db8e38cdd24dceab194938a6e6ec6fde1bee6177ac6"
+    },
+    {
+      "Index": 1,
+      "Registered": 2,
+      "Executed": 2,
+      "RegisteredNames": [
+        "R31 case 1",
+        "R31 case 3"
+      ],
+      "Outcome": "ran",
+      "ExitCode": 0,
+      "Log": "logs/suite-20261005-100000-Release-shard01.log",
+      "LogSha256": "cf087db28bebb9e34b761ebfb3494217d996a527689c2c7e01f8d2ea3ba0ff80"
+    }
+  ],
+  "SourceSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

@@ -33,6 +33,7 @@
 #include <tuple>
 #include <vector>
 #include <state/StateModels.h>
+#include <state/AutomationResolver.h>
 #include <juce_core/juce_core.h>
 
 namespace MusiqueBox {
@@ -68,19 +69,10 @@ inline bool crossesBoundary(const Region& region, double boundary) {
     return region.startBeat < boundary - 1e-9 && region.startBeat + region.lengthBeats > boundary + 1e-9;
 }
 
-/** The value a lane holds at `beat`, using the same curve rule as the engine. */
-inline float laneValueAt(const AutomationLane& lane, double beat) {
-    const auto& pts = lane.points;
-    if (beat <= pts.front().beat) return pts.front().value;
-    if (beat >= pts.back().beat) return pts.back().value;
-    const auto upper = std::upper_bound(pts.begin(), pts.end(), beat,
-        [](double b, const AutomationPoint& p) { return b < p.beat; });
-    const auto& p1 = *(upper - 1);
-    const auto& p2 = *upper;
-    const double range = p2.beat - p1.beat;
-    if (range <= 0.0) return p1.value;
-    const double t = automationCurveProgress(p1.curveShape, (beat - p1.beat) / range);
-    return p1.value + static_cast<float>(t) * (p2.value - p1.value);
+/** The value a lane holds at `beat` -- F68: the engine's own resolver. On a step,
+    Side::After is the value leaving it, Side::Before the value arriving at it. */
+inline float laneValueAt(const AutomationLane& lane, double beat, automation::Side side = automation::Side::After) {
+    return automation::valueAt(lane.points, beat, 0.0f, side);
 }
 
 /** True when this lane's value changes anywhere between the outer boundaries. */
@@ -108,12 +100,15 @@ inline void pinLane(AutomationLane& lane, ProjectState& project, const std::vect
     if (!laneMovesInside(lane, boundaries.front(), boundaries.back())) return;
     std::vector<std::pair<double, float>> pins;
     for (double b : boundaries) {
-        if (b - kEdgeEpsilon >= 0.0 && !hasPointAt(lane, b - kEdgeEpsilon)) pins.push_back({b - kEdgeEpsilon, laneValueAt(lane, b)});
+        // The piece ending at b keeps the value ARRIVING at b; the piece starting there, the
+        // value leaving it. On a step exactly at b the two differ, and the left piece must not
+        // take the step's new value (that faded a flat section towards it -- review 3, F68).
+        const float arriving = laneValueAt(lane, b, automation::Side::Before);
+        if (b - kEdgeEpsilon >= 0.0 && !hasPointAt(lane, b - kEdgeEpsilon)) pins.push_back({b - kEdgeEpsilon, arriving});
         if (!hasPointAt(lane, b)) pins.push_back({b, laneValueAt(lane, b)});
     }
     for (const auto& [beat, value] : pins) addPoint(lane, project, beat, value);
-    std::sort(lane.points.begin(), lane.points.end(),
-              [](const AutomationPoint& a, const AutomationPoint& b) { return std::tie(a.beat, a.id) < std::tie(b.beat, b.id); });
+    automation::sortPoints(lane.points);   // a step's two points keep their order (never by id)
 }
 
 inline void pinAutomation(ProjectState& project, const std::vector<double>& boundaries) {

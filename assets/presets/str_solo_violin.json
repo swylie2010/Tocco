@@ -1,0 +1,16 @@
+{
+    "name": "Solo Violin",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Strings",
+    "family": "bowed_strings",
+    "tags": [
+        "strings",
+        "violin",
+        "solo",
+        "expressive"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/solo_violin/SViolinVib.sfz",
+    "insertion_trim_db": 9.0
+}

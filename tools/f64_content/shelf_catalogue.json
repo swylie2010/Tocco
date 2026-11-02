@@ -1,0 +1,4158 @@
+{
+  "schema": "tocco.f64.shelf_catalogue/1",
+  "generated_by": "tools/f64_content/build_shelf_catalogue.py",
+  "note": "PLANNED catalogue (stage 1 design). Not a claim that any row plays: see status, and the corpus report once built.",
+  "totals": {
+    "planned": 101,
+    "installed_source": 100,
+    "needs_batch2": 0,
+    "missing": [
+      "Steel-String Guitar"
+    ],
+    "per_family": {
+      "piano": 8,
+      "electric_piano": 6,
+      "organ": 6,
+      "plucked_strings": 6,
+      "electric_guitar": 8,
+      "bass": 8,
+      "bowed_strings": 13,
+      "brass": 10,
+      "winds": 12,
+      "tuned_percussion": 7,
+      "synth_lead": 9,
+      "synth_pad": 8
+    }
+  },
+  "patches": [
+    {
+      "id": "piano_grand",
+      "name": "Grand Piano",
+      "family": "piano",
+      "tags": [
+        "acoustic",
+        "piano",
+        "full"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/acoustic_piano/PianoFB 20200401.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "78-region stereo recording; the reference piano",
+      "dependencies": [
+        "assets/sounds/acoustic_piano/PianoFB 20200401.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        19,
+        108
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 2.5
+      },
+      "preset_file": "piano_grand.json"
+    },
+    {
+      "id": "piano_grand_bright",
+      "name": "Bright Grand",
+      "family": "piano",
+      "tags": [
+        "acoustic",
+        "piano",
+        "bright",
+        "pop"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/acoustic_piano/PianoFB 20200401.sfz"
+      },
+      "inserts": [
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": -1.5
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": 4.5
+          }
+        },
+        {
+          "type": "Compressor",
+          "parameters": {
+            "threshold": -18,
+            "ratio": 2.5,
+            "attack": 10.0,
+            "release": 120.0
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "cuts through a band mix: lifted top, gentle compression",
+      "dependencies": [
+        "assets/sounds/acoustic_piano/PianoFB 20200401.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        19,
+        108
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 8.0
+      },
+      "preset_file": "piano_grand_bright.json"
+    },
+    {
+      "id": "piano_felt",
+      "name": "Felt Piano",
+      "family": "piano",
+      "tags": [
+        "acoustic",
+        "piano",
+        "soft",
+        "intimate"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/acoustic_piano/PianoFB 20200401.sfz"
+      },
+      "inserts": [
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": 2.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": -9.0
+          }
+        },
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.35,
+            "damping": 0.8,
+            "wet_level": 0.18,
+            "dry_level": 0.82
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "dark, close, soft-attack character for quiet songs and film cues",
+      "dependencies": [
+        "assets/sounds/acoustic_piano/PianoFB 20200401.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        19,
+        108
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -1.5
+      },
+      "preset_file": "piano_felt.json"
+    },
+    {
+      "id": "piano_concert_hall",
+      "name": "Concert Hall Piano",
+      "family": "piano",
+      "tags": [
+        "acoustic",
+        "piano",
+        "hall",
+        "classical"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/acoustic_piano/PianoFB 20200401.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.85,
+            "damping": 0.4,
+            "wet_level": 0.32,
+            "dry_level": 0.68
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "solo-recital space: long hall tail",
+      "dependencies": [
+        "assets/sounds/acoustic_piano/PianoFB 20200401.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        19,
+        108
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -2.0
+      },
+      "preset_file": "piano_concert_hall.json"
+    },
+    {
+      "id": "piano_small",
+      "name": "Small Piano",
+      "family": "piano",
+      "tags": [
+        "acoustic",
+        "piano",
+        "light",
+        "honky"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/acoustic_piano/PianoFB small 20200401.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "23-region lighter set: quicker to load, thinner tone",
+      "dependencies": [
+        "assets/sounds/acoustic_piano/PianoFB small 20200401.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        19,
+        108
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 0.0
+      },
+      "preset_file": "acoustic_piano.json"
+    },
+    {
+      "id": "piano_saloon",
+      "name": "Saloon Piano",
+      "family": "piano",
+      "tags": [
+        "acoustic",
+        "piano",
+        "honky-tonk",
+        "vintage"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/acoustic_piano/PianoFB small 20200401.sfz"
+      },
+      "inserts": [
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": -3.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": 3.0
+          }
+        },
+        {
+          "type": "Saturation",
+          "parameters": {
+            "drive": 2.0,
+            "warmth": 3.0,
+            "mix": 0.4
+          }
+        },
+        {
+          "type": "Chorus",
+          "parameters": {
+            "rate": 0.4,
+            "depth": 2.0,
+            "mix": 0.2
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "old-upright, slightly detuned honky-tonk colour",
+      "dependencies": [
+        "assets/sounds/acoustic_piano/PianoFB small 20200401.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        19,
+        108
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 0.0
+      },
+      "preset_file": "piano_saloon.json"
+    },
+    {
+      "id": "piano_upright_kw",
+      "name": "Upright Piano",
+      "family": "piano",
+      "tags": [
+        "acoustic",
+        "piano",
+        "upright"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/upright_piano/UprightPianoKW-20220221.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats second batch, licence read inside each archive 2026-10-12; THIRD-PARTY-NOTICES 7.1.4",
+      "status": "installed",
+      "distinct_because": "a second, different recorded piano (upright, not grand)",
+      "dependencies": [
+        "assets/sounds/upright_piano/UprightPianoKW-20220221.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        21,
+        108
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 3.5
+      },
+      "preset_file": "piano_upright_kw.json"
+    },
+    {
+      "id": "piano_upright_kw_bright",
+      "name": "Bright Upright",
+      "family": "piano",
+      "tags": [
+        "acoustic",
+        "piano",
+        "upright",
+        "bright"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/upright_piano_bright/UprightPianoKW-small-bright-20190703.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats second batch, licence read inside each archive 2026-10-12; THIRD-PARTY-NOTICES 7.1.4",
+      "status": "installed",
+      "distinct_because": "the upright's own bright variant as recorded by FreePats",
+      "dependencies": [
+        "assets/sounds/upright_piano_bright/UprightPianoKW-small-bright-20190703.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        21,
+        108
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 2.5
+      },
+      "preset_file": "piano_upright_kw_bright.json"
+    },
+    {
+      "id": "ep_fm2",
+      "name": "FM Electric Piano",
+      "family": "electric_piano",
+      "tags": [
+        "electric",
+        "keys",
+        "fm",
+        "80s"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_piano/FM-Piano2 20161112.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "bell-like FM tine piano; honest synthesised source, named as FM",
+      "dependencies": [
+        "assets/sounds/electric_piano/FM-Piano2 20161112.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        26,
+        103
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -0.5
+      },
+      "preset_file": "electric_piano.json"
+    },
+    {
+      "id": "ep_fm2_chorus",
+      "name": "Chorus Electric Piano",
+      "family": "electric_piano",
+      "tags": [
+        "electric",
+        "keys",
+        "chorus",
+        "ballad"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_piano/FM-Piano2 20161112.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Chorus",
+          "parameters": {
+            "rate": 0.6,
+            "depth": 6.0,
+            "mix": 0.45
+          }
+        },
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.4,
+            "damping": 0.5,
+            "wet_level": 0.15,
+            "dry_level": 0.85
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "wide, shimmering ballad keys",
+      "dependencies": [
+        "assets/sounds/electric_piano/FM-Piano2 20161112.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        26,
+        103
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -2.0
+      },
+      "preset_file": "ep_fm2_chorus.json"
+    },
+    {
+      "id": "ep_fm2_suitcase",
+      "name": "Tremolo Electric Piano",
+      "family": "electric_piano",
+      "tags": [
+        "electric",
+        "keys",
+        "tremolo",
+        "soul"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_piano/FM-Piano2 20161112.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Pedalboard",
+          "parameters": {
+            "tremolo_enable": 1.0,
+            "tremolo_rate": 4.5,
+            "tremolo_depth": 0.5
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": 2.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": -2.0
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "pulsing amp-tremolo feel for soul and R&B",
+      "dependencies": [
+        "assets/sounds/electric_piano/FM-Piano2 20161112.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        26,
+        103
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 2.0
+      },
+      "preset_file": "ep_fm2_suitcase.json"
+    },
+    {
+      "id": "ep_fm2_drive",
+      "name": "Driven Electric Piano",
+      "family": "electric_piano",
+      "tags": [
+        "electric",
+        "keys",
+        "driven",
+        "rock"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_piano/FM-Piano2 20161112.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Saturation",
+          "parameters": {
+            "drive": 5.0,
+            "warmth": 2.0,
+            "mix": 0.7
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": 1.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": 1.5
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "growling rock keys",
+      "dependencies": [
+        "assets/sounds/electric_piano/FM-Piano2 20161112.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        26,
+        103
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -6.5
+      },
+      "preset_file": "ep_fm2_drive.json"
+    },
+    {
+      "id": "ep_fm1",
+      "name": "FM Piano Classic",
+      "family": "electric_piano",
+      "tags": [
+        "electric",
+        "keys",
+        "fm"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/fm_piano/FM-Piano1 20190916.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats second batch, licence read inside each archive 2026-10-12; THIRD-PARTY-NOTICES 7.1.4",
+      "status": "installed",
+      "distinct_because": "FreePats' other FM piano: different operator recipe",
+      "dependencies": [
+        "assets/sounds/fm_piano/FM-Piano1 20190916.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        27,
+        98
+      ],
+      "velocity": "3 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -2.0
+      },
+      "preset_file": "ep_fm1.json"
+    },
+    {
+      "id": "ep_fm1_mellow",
+      "name": "Mellow FM Piano",
+      "family": "electric_piano",
+      "tags": [
+        "electric",
+        "keys",
+        "fm",
+        "soft"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/fm_piano/FM-Piano1 20190916.sfz"
+      },
+      "inserts": [
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": 1.5
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": -6.0
+          }
+        },
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.4,
+            "damping": 0.5,
+            "wet_level": 0.2,
+            "dry_level": 0.8
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats second batch, licence read inside each archive 2026-10-12; THIRD-PARTY-NOTICES 7.1.4",
+      "status": "installed",
+      "distinct_because": "soft, rounded take on FM Piano Classic",
+      "dependencies": [
+        "assets/sounds/fm_piano/FM-Piano1 20190916.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        27,
+        98
+      ],
+      "velocity": "3 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -6.5
+      },
+      "preset_file": "ep_fm1_mellow.json"
+    },
+    {
+      "id": "organ_pipe_full",
+      "name": "Pipe Organ Full",
+      "family": "organ",
+      "tags": [
+        "organ",
+        "pipe",
+        "church",
+        "loud"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/pipe_organ/OrganLoud.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "full registration recording",
+      "dependencies": [
+        "assets/sounds/pipe_organ/OrganLoud.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        36,
+        96
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 12.0
+      },
+      "preset_file": "organ_pipe_full.json"
+    },
+    {
+      "id": "organ_pipe_soft",
+      "name": "Pipe Organ Soft",
+      "family": "organ",
+      "tags": [
+        "organ",
+        "pipe",
+        "quiet"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/pipe_organ/OrganQuiet.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "quiet registration recording, a different sound, not a level change",
+      "dependencies": [
+        "assets/sounds/pipe_organ/OrganQuiet.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        36,
+        96
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 12.0
+      },
+      "preset_file": "organ_pipe_soft.json"
+    },
+    {
+      "id": "organ_cathedral",
+      "name": "Cathedral Organ",
+      "family": "organ",
+      "tags": [
+        "organ",
+        "pipe",
+        "cathedral",
+        "hall"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/pipe_organ/OrganLoud.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.95,
+            "damping": 0.3,
+            "wet_level": 0.4,
+            "dry_level": 0.6
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "huge stone-room tail",
+      "dependencies": [
+        "assets/sounds/pipe_organ/OrganLoud.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        36,
+        96
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 7.5
+      },
+      "preset_file": "organ_cathedral.json"
+    },
+    {
+      "id": "organ_chapel",
+      "name": "Chapel Organ",
+      "family": "organ",
+      "tags": [
+        "organ",
+        "pipe",
+        "small room"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/pipe_organ/OrganQuiet.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.45,
+            "damping": 0.6,
+            "wet_level": 0.2,
+            "dry_level": 0.8
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": 1.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": -2.0
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "small-room hymn accompaniment",
+      "dependencies": [
+        "assets/sounds/pipe_organ/OrganQuiet.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        36,
+        96
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 11.5
+      },
+      "preset_file": "organ_chapel.json"
+    },
+    {
+      "id": "organ_accordion",
+      "name": "Button Accordion",
+      "family": "organ",
+      "tags": [
+        "accordion",
+        "free reed",
+        "folk"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/accordion/PRESET Button Accordion HN tuned.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "recorded free-reed instrument with its own key-release sounds",
+      "dependencies": [
+        "assets/sounds/accordion/PRESET Button Accordion HN tuned.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        0,
+        127
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down; plays recorded key-release sounds",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 0.0
+      },
+      "preset_file": "accordion.json"
+    },
+    {
+      "id": "organ_accordion_musette",
+      "name": "Musette Accordion",
+      "family": "organ",
+      "tags": [
+        "accordion",
+        "musette",
+        "french",
+        "folk"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/accordion/PRESET Button Accordion HN tuned.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Chorus",
+          "parameters": {
+            "rate": 5.5,
+            "depth": 3.0,
+            "mix": 0.5
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "wet, wavering musette tuning colour",
+      "dependencies": [
+        "assets/sounds/accordion/PRESET Button Accordion HN tuned.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        0,
+        127
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down; plays recorded key-release sounds",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 3.0
+      },
+      "preset_file": "organ_accordion_musette.json"
+    },
+    {
+      "id": "pluck_classical_guitar",
+      "name": "Classical Guitar",
+      "family": "plucked_strings",
+      "tags": [
+        "guitar",
+        "nylon",
+        "acoustic"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/acoustic_guitar/SpanishClassicalGuitar-20190618.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "48-sample nylon-string recording",
+      "dependencies": [
+        "assets/sounds/acoustic_guitar/SpanishClassicalGuitar-20190618.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        29,
+        88
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 0.5
+      },
+      "preset_file": "acoustic_guitar.json"
+    },
+    {
+      "id": "pluck_classical_guitar_room",
+      "name": "Classical Guitar Room",
+      "family": "plucked_strings",
+      "tags": [
+        "guitar",
+        "nylon",
+        "room",
+        "bright"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/acoustic_guitar/SpanishClassicalGuitar-20190618.sfz"
+      },
+      "inserts": [
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": -2.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": 3.0
+          }
+        },
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.4,
+            "damping": 0.5,
+            "wet_level": 0.22,
+            "dry_level": 0.78
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "brighter player-in-a-room picture for solo parts",
+      "dependencies": [
+        "assets/sounds/acoustic_guitar/SpanishClassicalGuitar-20190618.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        29,
+        88
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -3.0
+      },
+      "preset_file": "pluck_classical_guitar_room.json"
+    },
+    {
+      "id": "pluck_ukulele",
+      "name": "Ukulele",
+      "family": "plucked_strings",
+      "tags": [
+        "ukulele",
+        "strummed",
+        "bright"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/ukulele/Ukulele 20260811.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "recorded ukulele",
+      "dependencies": [
+        "assets/sounds/ukulele/Ukulele 20260811.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        47,
+        86
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 5.5
+      },
+      "preset_file": "pluck_ukulele.json"
+    },
+    {
+      "id": "pluck_harp",
+      "name": "Concert Harp",
+      "family": "plucked_strings",
+      "tags": [
+        "harp",
+        "orchestral"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/harp/ConcertHarp-small-20200702.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "recorded concert harp, wide range",
+      "dependencies": [
+        "assets/sounds/harp/ConcertHarp-small-20200702.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        28,
+        102
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 0.5
+      },
+      "preset_file": "harp.json"
+    },
+    {
+      "id": "pluck_harp_hall",
+      "name": "Harp in a Hall",
+      "family": "plucked_strings",
+      "tags": [
+        "harp",
+        "orchestral",
+        "hall",
+        "ambient"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/harp/ConcertHarp-small-20200702.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.85,
+            "damping": 0.4,
+            "wet_level": 0.35,
+            "dry_level": 0.65
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "glissando-friendly ambient harp",
+      "dependencies": [
+        "assets/sounds/harp/ConcertHarp-small-20200702.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        28,
+        102
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -3.5
+      },
+      "preset_file": "pluck_harp_hall.json"
+    },
+    {
+      "id": "pluck_steel_guitar",
+      "name": "Steel-String Guitar",
+      "family": "plucked_strings",
+      "tags": [
+        "guitar",
+        "steel",
+        "acoustic",
+        "folk"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/acoustic_guitar/(none found).sfz"
+      },
+      "inserts": [],
+      "licence": "NONE -- no redistributable source found (FreePats has none; web search 2026-10-12)",
+      "status": "missing",
+      "distinct_because": "steel strings are the most-used acoustic guitar in pop/folk; nylon cannot stand in. If no redistributable source exists this row is reported missing, not filled with a variant",
+      "dependencies": [
+        "assets/sounds/acoustic_guitar/(none found).sfz"
+      ],
+      "range": null,
+      "velocity": "unknown until imported",
+      "sustain": "unknown until imported",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": null
+      }
+    },
+    {
+      "id": "eg_clean",
+      "name": "Clean Electric Guitar",
+      "family": "electric_guitar",
+      "tags": [
+        "guitar",
+        "electric",
+        "clean"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "recorded clean bridge pickup",
+      "dependencies": [
+        "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        35,
+        86
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -0.5
+      },
+      "preset_file": "electric_guitar.json"
+    },
+    {
+      "id": "eg_clean_chorus",
+      "name": "Chorus Clean Guitar",
+      "family": "electric_guitar",
+      "tags": [
+        "guitar",
+        "electric",
+        "clean",
+        "chorus",
+        "80s"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Chorus",
+          "parameters": {
+            "rate": 0.8,
+            "depth": 5.0,
+            "mix": 0.5
+          }
+        },
+        {
+          "type": "Delay",
+          "parameters": {
+            "delay_ms": 380,
+            "feedback": 0.25,
+            "mix": 0.18
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "80s chorus-and-echo clean tone",
+      "dependencies": [
+        "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        35,
+        86
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 4.0
+      },
+      "preset_file": "eg_clean_chorus.json"
+    },
+    {
+      "id": "eg_fingerpicking",
+      "name": "Fingerpicked Amp",
+      "family": "electric_guitar",
+      "tags": [
+        "guitar",
+        "electric",
+        "clean",
+        "amp"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz"
+      },
+      "inserts": [
+        {
+          "type": "AmpSim",
+          "parameters": {
+            "gain": 1.5,
+            "bass": 3.0,
+            "mid": 2.0,
+            "treble": 2.5,
+            "presence": 2.0,
+            "master": 1.0,
+            "cab_sim": 1.0
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "clean amp warmth, existing 'clean fingerpicking' amp setting",
+      "dependencies": [
+        "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        35,
+        86
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -8.5
+      },
+      "preset_file": "eg_fingerpicking.json"
+    },
+    {
+      "id": "eg_crunch",
+      "name": "Crunch Rhythm Guitar",
+      "family": "electric_guitar",
+      "tags": [
+        "guitar",
+        "electric",
+        "crunch",
+        "rock"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz"
+      },
+      "inserts": [
+        {
+          "type": "AmpSim",
+          "parameters": {
+            "gain": 4.5,
+            "bass": 2.0,
+            "mid": 3.0,
+            "treble": 1.5,
+            "presence": 2.0,
+            "master": 1.0,
+            "cab_sim": 1.0
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "edge-of-breakup rhythm, existing 'crunch rhythm' amp setting",
+      "dependencies": [
+        "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        35,
+        86
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -11.5
+      },
+      "preset_file": "eg_crunch.json"
+    },
+    {
+      "id": "eg_high_gain",
+      "name": "High-Gain Guitar",
+      "family": "electric_guitar",
+      "tags": [
+        "guitar",
+        "electric",
+        "distortion",
+        "metal"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz"
+      },
+      "inserts": [
+        {
+          "type": "AmpSim",
+          "parameters": {
+            "gain": 8.5,
+            "bass": 4.0,
+            "mid": 1.5,
+            "treble": 3.0,
+            "presence": 3.0,
+            "master": 0.8,
+            "cab_sim": 1.0
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "saturated metal rhythm",
+      "dependencies": [
+        "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        35,
+        86
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -11.5
+      },
+      "preset_file": "eg_high_gain.json"
+    },
+    {
+      "id": "eg_lead",
+      "name": "Lead Guitar",
+      "family": "electric_guitar",
+      "tags": [
+        "guitar",
+        "electric",
+        "lead",
+        "solo"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz"
+      },
+      "inserts": [
+        {
+          "type": "AmpSim",
+          "parameters": {
+            "gain": 6.5,
+            "bass": 2.5,
+            "mid": 4.0,
+            "treble": 2.5,
+            "presence": 2.5,
+            "master": 0.9,
+            "cab_sim": 1.0
+          }
+        },
+        {
+          "type": "Delay",
+          "parameters": {
+            "delay_ms": 420,
+            "feedback": 0.3,
+            "mix": 0.2
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "singing solo tone with echo",
+      "dependencies": [
+        "assets/sounds/electric_guitar/EGuitarFSBS-clean bridge small 20260807.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        35,
+        86
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -9.5
+      },
+      "preset_file": "eg_lead.json"
+    },
+    {
+      "id": "eg_jazz",
+      "name": "Jazz Guitar",
+      "family": "electric_guitar",
+      "tags": [
+        "guitar",
+        "electric",
+        "jazz",
+        "warm"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_guitar_jazz/EGuitarFSBS-jazz bridge 20260807 (2 takes).sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats second batch, licence read inside each archive 2026-10-12; THIRD-PARTY-NOTICES 7.1.4",
+      "status": "installed",
+      "distinct_because": "neck-pickup jazz recording, a different guitar sound at the source",
+      "dependencies": [
+        "assets/sounds/electric_guitar_jazz/EGuitarFSBS-jazz bridge 20260807 (2 takes).sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        35,
+        86
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -1.5
+      },
+      "preset_file": "eg_jazz.json"
+    },
+    {
+      "id": "eg_distortion_recorded",
+      "name": "Distorted Guitar",
+      "family": "electric_guitar",
+      "tags": [
+        "guitar",
+        "electric",
+        "distortion",
+        "recorded"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_guitar_distorted/EGuitarFSBS-dist1 bridge 20220911 (2 takes).sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats second batch, licence read inside each archive 2026-10-12; THIRD-PARTY-NOTICES 7.1.4",
+      "status": "installed",
+      "distinct_because": "distortion recorded through a real amp, not simulated",
+      "dependencies": [
+        "assets/sounds/electric_guitar_distorted/EGuitarFSBS-dist1 bridge 20220911 (2 takes).sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        35,
+        86
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -0.5
+      },
+      "preset_file": "eg_distortion_recorded.json"
+    },
+    {
+      "id": "bass_finger",
+      "name": "Finger Bass",
+      "family": "bass",
+      "tags": [
+        "bass",
+        "electric",
+        "finger"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_bass/FingerBassYR 20190930.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "recorded Yamaha finger bass",
+      "dependencies": [
+        "assets/sounds/electric_bass/FingerBassYR 20190930.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        26,
+        45
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 0.0
+      },
+      "preset_file": "electric_bass.json"
+    },
+    {
+      "id": "bass_finger_punchy",
+      "name": "Punchy Finger Bass",
+      "family": "bass",
+      "tags": [
+        "bass",
+        "electric",
+        "compressed",
+        "pop"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/electric_bass/FingerBassYR 20190930.sfz"
+      },
+      "inserts": [
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": 3.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": -4.0
+          }
+        },
+        {
+          "type": "Compressor",
+          "parameters": {
+            "threshold": -20,
+            "ratio": 4.5,
+            "attack": 10.0,
+            "release": 120.0
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "the existing 'Bass' channel strip: tight and even for pop/rock",
+      "dependencies": [
+        "assets/sounds/electric_bass/FingerBassYR 20190930.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        26,
+        45
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 12.0
+      },
+      "preset_file": "bass_finger_punchy.json"
+    },
+    {
+      "id": "bass_lately",
+      "name": "Lately Bass",
+      "family": "bass",
+      "tags": [
+        "bass",
+        "synth",
+        "fm",
+        "80s"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/bass/LatelyBass 20240409.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "classic FM synth bass",
+      "dependencies": [
+        "assets/sounds/bass/LatelyBass 20240409.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        21,
+        103
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -3.0
+      },
+      "preset_file": "bass.json"
+    },
+    {
+      "id": "bass_upright",
+      "name": "Upright Jazz Bass",
+      "family": "bass",
+      "tags": [
+        "bass",
+        "upright",
+        "acoustic",
+        "jazz",
+        "pizzicato"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/contrabass/ContrabassPizz.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "recorded plucked double bass: walking jazz lines",
+      "dependencies": [
+        "assets/sounds/contrabass/ContrabassPizz.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        24,
+        60
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 12.0
+      },
+      "preset_file": "bass_upright.json"
+    },
+    {
+      "id": "bass_sub",
+      "name": "Sub Bass",
+      "family": "bass",
+      "tags": [
+        "bass",
+        "synth",
+        "sub",
+        "hip-hop"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 0,
+        "attack": 0.005,
+        "decay": 0.3,
+        "sustain": 0.9,
+        "release": 0.12
+      },
+      "inserts": [],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "pure low sine for 808-style hip-hop and EDM",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -9.5
+      },
+      "preset_file": "bass_sub.json"
+    },
+    {
+      "id": "bass_saw",
+      "name": "Saw Bass",
+      "family": "bass",
+      "tags": [
+        "bass",
+        "synth",
+        "saw",
+        "edm"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 3,
+        "attack": 0.004,
+        "decay": 0.25,
+        "sustain": 0.6,
+        "release": 0.1
+      },
+      "inserts": [
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": 2.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": -6.0
+          }
+        },
+        {
+          "type": "Saturation",
+          "parameters": {
+            "drive": 3.0,
+            "warmth": 2.0,
+            "mix": 0.5
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "buzzy, warm saw for electronic bass lines",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -9.5
+      },
+      "preset_file": "saw_bass.json"
+    },
+    {
+      "id": "bass_square",
+      "name": "Square Bass",
+      "family": "bass",
+      "tags": [
+        "bass",
+        "synth",
+        "square",
+        "retro"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 1,
+        "attack": 0.004,
+        "decay": 0.2,
+        "sustain": 0.5,
+        "release": 0.08
+      },
+      "inserts": [
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": 1.5
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": -5.0
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "hollow chiptune/retro bass",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -9.5
+      },
+      "preset_file": "square_bass.json"
+    },
+    {
+      "id": "bass_synth_lead_low",
+      "name": "Synth Bass",
+      "family": "bass",
+      "tags": [
+        "bass",
+        "synth",
+        "multisampled"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/synth_lead/SynthBassLead 20200522.sfz"
+      },
+      "inserts": [
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": 2.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": -3.0
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "multi-sampled analogue-style bass, used low",
+      "dependencies": [
+        "assets/sounds/synth_lead/SynthBassLead 20200522.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        21,
+        108
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -1.0
+      },
+      "preset_file": "bass_synth_lead_low.json"
+    },
+    {
+      "id": "str_violins",
+      "name": "Violin Section",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "violins",
+        "ensemble",
+        "legato"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/violin_section/ViolinEnsSusVib.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "sustained violin section",
+      "dependencies": [
+        "assets/sounds/violin_section/ViolinEnsSusVib.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        55,
+        86
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 10.5
+      },
+      "preset_file": "str_violins.json"
+    },
+    {
+      "id": "str_violins_trem",
+      "name": "Violins Tremolo",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "violins",
+        "tremolo",
+        "tension"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/violin_section/ViolinEnsTrem.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "tremolo articulation recording",
+      "dependencies": [
+        "assets/sounds/violin_section/ViolinEnsTrem.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        55,
+        86
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 7.5
+      },
+      "preset_file": "str_violins_trem.json"
+    },
+    {
+      "id": "str_violins_pizz",
+      "name": "Violins Pizzicato",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "violins",
+        "pizzicato"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/violin_section/ViolinEnsPizz.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "plucked articulation recording",
+      "dependencies": [
+        "assets/sounds/violin_section/ViolinEnsPizz.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        55,
+        86
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 7.5
+      },
+      "preset_file": "str_violins_pizz.json"
+    },
+    {
+      "id": "str_violins_spic",
+      "name": "Violins Spiccato",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "violins",
+        "short",
+        "spiccato"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/violin_section/ViolinEnsSpic.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "bouncing short-bow recording for ostinatos",
+      "dependencies": [
+        "assets/sounds/violin_section/ViolinEnsSpic.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        55,
+        86
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 9.5
+      },
+      "preset_file": "str_violins_spic.json"
+    },
+    {
+      "id": "str_violas",
+      "name": "Viola Section",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "violas",
+        "ensemble"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/viola_section/ViolaEnsSusVib.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "sustained violas: the middle voice",
+      "dependencies": [
+        "assets/sounds/viola_section/ViolaEnsSusVib.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        48,
+        86
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 2.0
+      },
+      "preset_file": "str_violas.json"
+    },
+    {
+      "id": "str_violas_pizz",
+      "name": "Violas Pizzicato",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "violas",
+        "pizzicato"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/viola_section/ViolaEnsPizz.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "plucked violas",
+      "dependencies": [
+        "assets/sounds/viola_section/ViolaEnsPizz.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        48,
+        86
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 6.5
+      },
+      "preset_file": "str_violas_pizz.json"
+    },
+    {
+      "id": "str_cellos",
+      "name": "Cello Section",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "cellos",
+        "ensemble"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/cello_section/CelloEnsSusVib.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "sustained cellos",
+      "dependencies": [
+        "assets/sounds/cello_section/CelloEnsSusVib.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        36,
+        77
+      ],
+      "velocity": "3 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 6.0
+      },
+      "preset_file": "str_cellos.json"
+    },
+    {
+      "id": "str_cellos_pizz",
+      "name": "Cellos Pizzicato",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "cellos",
+        "pizzicato"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/cello_section/CelloEnsPizz.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "plucked cellos",
+      "dependencies": [
+        "assets/sounds/cello_section/CelloEnsPizz.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        36,
+        77
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 12.0
+      },
+      "preset_file": "str_cellos_pizz.json"
+    },
+    {
+      "id": "str_cellos_trem",
+      "name": "Cellos Tremolo",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "cellos",
+        "tremolo"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/cello_section/CelloEnsTrem.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "low tremolo for suspense",
+      "dependencies": [
+        "assets/sounds/cello_section/CelloEnsTrem.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        36,
+        77
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 1.5
+      },
+      "preset_file": "str_cellos_trem.json"
+    },
+    {
+      "id": "str_contrabass",
+      "name": "Contrabass",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "double bass",
+        "bowed"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/contrabass/ContrabassSusVB.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "bowed foundation of the section",
+      "dependencies": [
+        "assets/sounds/contrabass/ContrabassSusVB.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        24,
+        60
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 10.5
+      },
+      "preset_file": "str_contrabass.json"
+    },
+    {
+      "id": "str_solo_violin",
+      "name": "Solo Violin",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "violin",
+        "solo",
+        "expressive"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/solo_violin/SViolinVib.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "a single player, not a section",
+      "dependencies": [
+        "assets/sounds/solo_violin/SViolinVib.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        55,
+        96
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 9.0
+      },
+      "preset_file": "str_solo_violin.json"
+    },
+    {
+      "id": "str_solo_violin_pizz",
+      "name": "Solo Violin Pizzicato",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "violin",
+        "solo",
+        "pizzicato"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/solo_violin/SViolinPizz.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "single plucked violin",
+      "dependencies": [
+        "assets/sounds/solo_violin/SViolinPizz.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        55,
+        96
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 6.5
+      },
+      "preset_file": "str_solo_violin_pizz.json"
+    },
+    {
+      "id": "str_synth_strings",
+      "name": "Synth Strings",
+      "family": "bowed_strings",
+      "tags": [
+        "strings",
+        "synth",
+        "70s",
+        "disco"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/strings/SynthStrings1 20200528.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "honest synthesised string machine, labelled as synth",
+      "dependencies": [
+        "assets/sounds/strings/SynthStrings1 20200528.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        24,
+        100
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -0.5
+      },
+      "preset_file": "strings.json"
+    },
+    {
+      "id": "br_trumpet",
+      "name": "Trumpet",
+      "family": "brass",
+      "tags": [
+        "brass",
+        "trumpet",
+        "solo"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/trumpet/TrumpetSus.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "sustained trumpet",
+      "dependencies": [
+        "assets/sounds/trumpet/TrumpetSus.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        52,
+        84
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -3.0
+      },
+      "preset_file": "br_trumpet.json"
+    },
+    {
+      "id": "br_trumpet_stac",
+      "name": "Trumpet Staccato",
+      "family": "brass",
+      "tags": [
+        "brass",
+        "trumpet",
+        "short",
+        "stabs"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/trumpet/TrumpetStac.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "short-note recording for stabs and fanfares",
+      "dependencies": [
+        "assets/sounds/trumpet/TrumpetStac.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        52,
+        84
+      ],
+      "velocity": "3 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 9.0
+      },
+      "preset_file": "br_trumpet_stac.json"
+    },
+    {
+      "id": "br_trumpet_mute",
+      "name": "Muted Trumpet",
+      "family": "brass",
+      "tags": [
+        "brass",
+        "trumpet",
+        "mute",
+        "jazz"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/trumpet/TrumpetStraightMuteSus.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "straight-mute recording: nasal, distant",
+      "dependencies": [
+        "assets/sounds/trumpet/TrumpetStraightMuteSus.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        58,
+        84
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 3.5
+      },
+      "preset_file": "br_trumpet_mute.json"
+    },
+    {
+      "id": "br_horn",
+      "name": "French Horn",
+      "family": "brass",
+      "tags": [
+        "brass",
+        "horn",
+        "orchestral",
+        "warm"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/french_horn/FHornSus.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "six velocity layers of warm horn",
+      "dependencies": [
+        "assets/sounds/french_horn/FHornSus.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        33,
+        77
+      ],
+      "velocity": "6 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 2.5
+      },
+      "preset_file": "br_horn.json"
+    },
+    {
+      "id": "br_horn_stac",
+      "name": "French Horn Staccato",
+      "family": "brass",
+      "tags": [
+        "brass",
+        "horn",
+        "short"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/french_horn/FHornStac.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "short horn recording",
+      "dependencies": [
+        "assets/sounds/french_horn/FHornStac.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        33,
+        77
+      ],
+      "velocity": "4 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 4.5
+      },
+      "preset_file": "br_horn_stac.json"
+    },
+    {
+      "id": "br_trombone",
+      "name": "Trombone",
+      "family": "brass",
+      "tags": [
+        "brass",
+        "trombone"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/trombone/TromboneSus.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "sustained trombone",
+      "dependencies": [
+        "assets/sounds/trombone/TromboneSus.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        34,
+        65
+      ],
+      "velocity": "4 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 12.0
+      },
+      "preset_file": "br_trombone.json"
+    },
+    {
+      "id": "br_trombone_stac",
+      "name": "Trombone Staccato",
+      "family": "brass",
+      "tags": [
+        "brass",
+        "trombone",
+        "short"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/trombone/TromboneStac.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "short trombone",
+      "dependencies": [
+        "assets/sounds/trombone/TromboneStac.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        34,
+        70
+      ],
+      "velocity": "6 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 8.5
+      },
+      "preset_file": "br_trombone_stac.json"
+    },
+    {
+      "id": "br_tuba",
+      "name": "Tuba",
+      "family": "brass",
+      "tags": [
+        "brass",
+        "tuba",
+        "low"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/tuba/TubaSus.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "the brass bass",
+      "dependencies": [
+        "assets/sounds/tuba/TubaSus.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        29,
+        62
+      ],
+      "velocity": "3 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 7.5
+      },
+      "preset_file": "br_tuba.json"
+    },
+    {
+      "id": "br_synth_brass",
+      "name": "Synth Brass",
+      "family": "brass",
+      "tags": [
+        "brass",
+        "synth",
+        "80s"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/brass/SynthBrass2 20240610.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "multi-sampled synth brass, labelled as synth",
+      "dependencies": [
+        "assets/sounds/brass/SynthBrass2 20240610.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        36,
+        100
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -3.5
+      },
+      "preset_file": "brass.json"
+    },
+    {
+      "id": "br_saw_brass",
+      "name": "Saw Brass",
+      "family": "brass",
+      "tags": [
+        "brass",
+        "synth",
+        "saw",
+        "stabs"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 3,
+        "attack": 0.06,
+        "decay": 0.25,
+        "sustain": 0.75,
+        "release": 0.25
+      },
+      "inserts": [
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": -1.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": -2.0
+          }
+        },
+        {
+          "type": "Chorus",
+          "parameters": {
+            "rate": 0.5,
+            "depth": 3.0,
+            "mix": 0.3
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "slow-swell saw stab, existing 'Saw Brass' preset refined",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -5.0
+      },
+      "preset_file": "saw_brass.json"
+    },
+    {
+      "id": "wn_flute",
+      "name": "Flute",
+      "family": "winds",
+      "tags": [
+        "winds",
+        "flute",
+        "solo"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/flute/FluteSusVib.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "sustained vibrato flute",
+      "dependencies": [
+        "assets/sounds/flute/FluteSusVib.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        60,
+        96
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 5.0
+      },
+      "preset_file": "wn_flute.json"
+    },
+    {
+      "id": "wn_flute_stac",
+      "name": "Flute Staccato",
+      "family": "winds",
+      "tags": [
+        "winds",
+        "flute",
+        "short"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/flute/FluteStac.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "six-layer short flute",
+      "dependencies": [
+        "assets/sounds/flute/FluteStac.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        65,
+        96
+      ],
+      "velocity": "6 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 11.5
+      },
+      "preset_file": "wn_flute_stac.json"
+    },
+    {
+      "id": "wn_piccolo",
+      "name": "Piccolo",
+      "family": "winds",
+      "tags": [
+        "winds",
+        "piccolo",
+        "high"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/piccolo/PiccoloSus.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "the top of the orchestra",
+      "dependencies": [
+        "assets/sounds/piccolo/PiccoloSus.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        67,
+        91
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 0.0
+      },
+      "preset_file": "wn_piccolo.json"
+    },
+    {
+      "id": "wn_oboe",
+      "name": "Oboe",
+      "family": "winds",
+      "tags": [
+        "winds",
+        "oboe",
+        "double reed"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/oboe/OboeSusVib.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "reedy, plaintive solo voice",
+      "dependencies": [
+        "assets/sounds/oboe/OboeSusVib.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        58,
+        89
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 12.0
+      },
+      "preset_file": "wn_oboe.json"
+    },
+    {
+      "id": "wn_clarinet",
+      "name": "Clarinet",
+      "family": "winds",
+      "tags": [
+        "winds",
+        "clarinet",
+        "single reed"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/clarinet/ClarinetSus.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "sustained clarinet",
+      "dependencies": [
+        "assets/sounds/clarinet/ClarinetSus.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        50,
+        90
+      ],
+      "velocity": "3 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 8.5
+      },
+      "preset_file": "wn_clarinet.json"
+    },
+    {
+      "id": "wn_clarinet_stac",
+      "name": "Clarinet Staccato",
+      "family": "winds",
+      "tags": [
+        "winds",
+        "clarinet",
+        "short"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/clarinet/ClarinetStac.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "four-layer short clarinet",
+      "dependencies": [
+        "assets/sounds/clarinet/ClarinetStac.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        50,
+        89
+      ],
+      "velocity": "4 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 7.5
+      },
+      "preset_file": "wn_clarinet_stac.json"
+    },
+    {
+      "id": "wn_bassoon",
+      "name": "Bassoon",
+      "family": "winds",
+      "tags": [
+        "winds",
+        "bassoon",
+        "low",
+        "double reed"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/bassoon/BassoonSus.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "the woodwind bass",
+      "dependencies": [
+        "assets/sounds/bassoon/BassoonSus.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        34,
+        75
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 5.0
+      },
+      "preset_file": "wn_bassoon.json"
+    },
+    {
+      "id": "wn_recorder",
+      "name": "Recorder",
+      "family": "winds",
+      "tags": [
+        "winds",
+        "recorder",
+        "baroque",
+        "folk"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/recorder/Recorder-20201205.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "34-region recorder",
+      "dependencies": [
+        "assets/sounds/recorder/Recorder-20201205.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        69,
+        100
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -6.5
+      },
+      "preset_file": "wn_recorder.json"
+    },
+    {
+      "id": "wn_recorder_soft",
+      "name": "Soft Recorder",
+      "family": "winds",
+      "tags": [
+        "winds",
+        "recorder",
+        "soft"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/recorder/RecorderN1-20201205.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "FreePats' N1 recording set",
+      "dependencies": [
+        "assets/sounds/recorder/RecorderN1-20201205.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        69,
+        100
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -6.5
+      },
+      "preset_file": "wn_recorder_soft.json"
+    },
+    {
+      "id": "wn_recorder_breathy",
+      "name": "Breathy Recorder",
+      "family": "winds",
+      "tags": [
+        "winds",
+        "recorder",
+        "breathy"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/recorder/RecorderN2-20201205.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "FreePats' N2 recording set",
+      "dependencies": [
+        "assets/sounds/recorder/RecorderN2-20201205.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        69,
+        100
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -6.5
+      },
+      "preset_file": "wn_recorder_breathy.json"
+    },
+    {
+      "id": "wn_ocarina",
+      "name": "Ocarina",
+      "family": "winds",
+      "tags": [
+        "winds",
+        "ocarina",
+        "folk",
+        "game"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/ocarina/Ocarina 20241002.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "pure, hollow vessel flute",
+      "dependencies": [
+        "assets/sounds/ocarina/Ocarina 20241002.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        60,
+        92
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -4.0
+      },
+      "preset_file": "wn_ocarina.json"
+    },
+    {
+      "id": "wn_tenor_sax",
+      "name": "Tenor Saxophone",
+      "family": "winds",
+      "tags": [
+        "winds",
+        "saxophone",
+        "jazz",
+        "rnb"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/tenor_sax/TenorSaxophone-20200717.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats second batch, licence read inside each archive 2026-10-12; THIRD-PARTY-NOTICES 7.1.4",
+      "status": "installed",
+      "distinct_because": "the most-requested pop/jazz wind; F47 found it in the FreePats catalogue",
+      "dependencies": [
+        "assets/sounds/tenor_sax/TenorSaxophone-20200717.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        43,
+        89
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -2.0
+      },
+      "preset_file": "wn_tenor_sax.json"
+    },
+    {
+      "id": "tp_marimba",
+      "name": "Marimba",
+      "family": "tuned_percussion",
+      "tags": [
+        "mallets",
+        "marimba",
+        "wood"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/marimba/Marimba.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "warm wooden bars",
+      "dependencies": [
+        "assets/sounds/marimba/Marimba.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        41,
+        96
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 12.0
+      },
+      "preset_file": "tp_marimba.json"
+    },
+    {
+      "id": "tp_xylophone",
+      "name": "Xylophone",
+      "family": "tuned_percussion",
+      "tags": [
+        "mallets",
+        "xylophone",
+        "bright"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/xylophone/Xylophone-MediumMallets-20200706.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "hard, bright wooden bars",
+      "dependencies": [
+        "assets/sounds/xylophone/Xylophone-MediumMallets-20200706.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        46,
+        99
+      ],
+      "velocity": "2 recorded velocity layers",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 1.5
+      },
+      "preset_file": "tp_xylophone.json"
+    },
+    {
+      "id": "tp_glockenspiel",
+      "name": "Glockenspiel",
+      "family": "tuned_percussion",
+      "tags": [
+        "mallets",
+        "glockenspiel",
+        "metal",
+        "bells"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/glockenspiel/Glockenspiel.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "steel bars, music-box sparkle",
+      "dependencies": [
+        "assets/sounds/glockenspiel/Glockenspiel.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        67,
+        96
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 12.0
+      },
+      "preset_file": "tp_glockenspiel.json"
+    },
+    {
+      "id": "tp_tubular_bells",
+      "name": "Tubular Bells",
+      "family": "tuned_percussion",
+      "tags": [
+        "bells",
+        "chimes",
+        "orchestral"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/tubular_bells/TubularBells small 20241130.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "long-ringing chimes",
+      "dependencies": [
+        "assets/sounds/tubular_bells/TubularBells small 20241130.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        57,
+        85
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -0.5
+      },
+      "preset_file": "tp_tubular_bells.json"
+    },
+    {
+      "id": "tp_timpani",
+      "name": "Timpani",
+      "family": "tuned_percussion",
+      "tags": [
+        "drums",
+        "timpani",
+        "orchestral"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/timpani/Timpani 20240809.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "tuned kettle drums with alternating takes",
+      "dependencies": [
+        "assets/sounds/timpani/Timpani 20240809.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        36,
+        60
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 0.5
+      },
+      "preset_file": "tp_timpani.json"
+    },
+    {
+      "id": "tp_hang",
+      "name": "Hang Drum",
+      "family": "tuned_percussion",
+      "tags": [
+        "handpan",
+        "hang",
+        "ambient",
+        "world"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/hang/Hang-D-minor 20220330.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "D-minor handpan; its range is that one scale and the label says so",
+      "dependencies": [
+        "assets/sounds/hang/Hang-D-minor 20220330.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        57,
+        74
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 2.5
+      },
+      "preset_file": "hang.json"
+    },
+    {
+      "id": "tp_marimba_ambient",
+      "name": "Ambient Marimba",
+      "family": "tuned_percussion",
+      "tags": [
+        "mallets",
+        "marimba",
+        "ambient",
+        "echo"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/marimba/Marimba.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Delay",
+          "parameters": {
+            "delay_ms": 375,
+            "feedback": 0.35,
+            "mix": 0.25
+          }
+        },
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.7,
+            "damping": 0.5,
+            "wet_level": 0.3,
+            "dry_level": 0.7
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- VSCO 2 Community Edition @6dd651d; THIRD-PARTY-NOTICES 7.1.3",
+      "status": "installed",
+      "distinct_because": "echoing mallet texture for intros and beds",
+      "dependencies": [
+        "assets/sounds/marimba/Marimba.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        41,
+        96
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "unlooped recording: a note held past the recording's length ends (VSCO takes measured ~11 s)",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 12.0
+      },
+      "preset_file": "tp_marimba_ambient.json"
+    },
+    {
+      "id": "ld_synth_lead",
+      "name": "Analog Lead",
+      "family": "synth_lead",
+      "tags": [
+        "synth",
+        "lead",
+        "multisampled"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/synth_lead/SynthBassLead 20200522.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Delay",
+          "parameters": {
+            "delay_ms": 320,
+            "feedback": 0.25,
+            "mix": 0.15
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "multi-sampled analogue-style lead",
+      "dependencies": [
+        "assets/sounds/synth_lead/SynthBassLead 20200522.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        21,
+        108
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -0.5
+      },
+      "preset_file": "ld_synth_lead.json"
+    },
+    {
+      "id": "ld_saw",
+      "name": "Saw Lead",
+      "family": "synth_lead",
+      "tags": [
+        "synth",
+        "lead",
+        "saw",
+        "edm"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 3,
+        "attack": 0.01,
+        "decay": 0.2,
+        "sustain": 0.8,
+        "release": 0.25
+      },
+      "inserts": [
+        {
+          "type": "Chorus",
+          "parameters": {
+            "rate": 0.3,
+            "depth": 4.0,
+            "mix": 0.35
+          }
+        },
+        {
+          "type": "Delay",
+          "parameters": {
+            "delay_ms": 300,
+            "feedback": 0.3,
+            "mix": 0.2
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "wide detuned-feeling saw for EDM toplines",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -5.5
+      },
+      "preset_file": "saw_lead.json"
+    },
+    {
+      "id": "ld_square",
+      "name": "Square Lead",
+      "family": "synth_lead",
+      "tags": [
+        "synth",
+        "lead",
+        "square",
+        "retro"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 1,
+        "attack": 0.005,
+        "decay": 0.15,
+        "sustain": 0.7,
+        "release": 0.15
+      },
+      "inserts": [
+        {
+          "type": "Delay",
+          "parameters": {
+            "delay_ms": 250,
+            "feedback": 0.2,
+            "mix": 0.15
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "hollow retro lead",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -10.0
+      },
+      "preset_file": "square_lead.json"
+    },
+    {
+      "id": "ld_chip",
+      "name": "Chiptune Lead",
+      "family": "synth_lead",
+      "tags": [
+        "synth",
+        "lead",
+        "8-bit",
+        "game"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 1,
+        "attack": 0.001,
+        "decay": 0.05,
+        "sustain": 0.9,
+        "release": 0.02
+      },
+      "inserts": [],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "dry, instant 8-bit square: game music",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -12.0
+      },
+      "preset_file": "ld_chip.json"
+    },
+    {
+      "id": "ld_sine_whistle",
+      "name": "Whistle Lead",
+      "family": "synth_lead",
+      "tags": [
+        "synth",
+        "lead",
+        "sine",
+        "soft"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 0,
+        "attack": 0.04,
+        "decay": 0.2,
+        "sustain": 0.85,
+        "release": 0.3
+      },
+      "inserts": [
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.5,
+            "damping": 0.5,
+            "wet_level": 0.25,
+            "dry_level": 0.75
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "pure, soft whistle-like melody voice",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -12.0
+      },
+      "preset_file": "ld_sine_whistle.json"
+    },
+    {
+      "id": "ld_triangle_flute",
+      "name": "Soft Triangle Lead",
+      "family": "synth_lead",
+      "tags": [
+        "synth",
+        "lead",
+        "triangle",
+        "mellow"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 2,
+        "attack": 0.02,
+        "decay": 0.2,
+        "sustain": 0.8,
+        "release": 0.25
+      },
+      "inserts": [
+        {
+          "type": "Chorus",
+          "parameters": {
+            "rate": 0.4,
+            "depth": 2.0,
+            "mix": 0.25
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "mellow, flute-like synth melody",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -5.0
+      },
+      "preset_file": "ld_triangle_flute.json"
+    },
+    {
+      "id": "ld_pluck",
+      "name": "Synth Pluck",
+      "family": "synth_lead",
+      "tags": [
+        "synth",
+        "pluck",
+        "short",
+        "edm"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 3,
+        "attack": 0.001,
+        "decay": 0.12,
+        "sustain": 0.0,
+        "release": 0.1
+      },
+      "inserts": [
+        {
+          "type": "Delay",
+          "parameters": {
+            "delay_ms": 375,
+            "feedback": 0.4,
+            "mix": 0.25
+          }
+        },
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.5,
+            "damping": 0.5,
+            "wet_level": 0.2,
+            "dry_level": 0.8
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "short plucked arpeggio voice with rhythmic echo",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "decays to silence while held (sustain 0): a pluck",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -3.5
+      },
+      "preset_file": "ld_pluck.json"
+    },
+    {
+      "id": "ld_driven",
+      "name": "Driven Lead",
+      "family": "synth_lead",
+      "tags": [
+        "synth",
+        "lead",
+        "distorted",
+        "rock"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 3,
+        "attack": 0.005,
+        "decay": 0.2,
+        "sustain": 0.85,
+        "release": 0.2
+      },
+      "inserts": [
+        {
+          "type": "Saturation",
+          "parameters": {
+            "drive": 6.0,
+            "warmth": 1.5,
+            "mix": 0.8
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": -1.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": 2.0
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "distorted, aggressive solo synth",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -12.0
+      },
+      "preset_file": "ld_driven.json"
+    },
+    {
+      "id": "ld_batch2_lead",
+      "name": "Sampled Square Lead",
+      "family": "synth_lead",
+      "tags": [
+        "synth",
+        "lead",
+        "square",
+        "multisampled"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/synth_lead_square/SynthSquare 20200512.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats second batch, licence read inside each archive 2026-10-12; THIRD-PARTY-NOTICES 7.1.4",
+      "status": "installed",
+      "distinct_because": "a second multi-sampled lead source so the family is not one recording plus oscillators",
+      "dependencies": [
+        "assets/sounds/synth_lead_square/SynthSquare 20200512.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        24,
+        105
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -3.0
+      },
+      "preset_file": "ld_batch2_lead.json"
+    },
+    {
+      "id": "pd_choir",
+      "name": "Choir Pad",
+      "family": "synth_pad",
+      "tags": [
+        "synth",
+        "pad",
+        "choir",
+        "vocal"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/synth_pad/SynthPadChoir 20200516.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "multi-sampled synth choir",
+      "dependencies": [
+        "assets/sounds/synth_pad/SynthPadChoir 20200516.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        33,
+        108
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 0.0
+      },
+      "preset_file": "pd_choir.json"
+    },
+    {
+      "id": "pd_choir_space",
+      "name": "Space Choir",
+      "family": "synth_pad",
+      "tags": [
+        "synth",
+        "pad",
+        "choir",
+        "ambient"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/synth_pad/SynthPadChoir 20200516.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.95,
+            "damping": 0.3,
+            "wet_level": 0.45,
+            "dry_level": 0.55
+          }
+        },
+        {
+          "type": "StereoWidth",
+          "parameters": {
+            "width": 1.6
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "vast ambient choir wash",
+      "dependencies": [
+        "assets/sounds/synth_pad/SynthPadChoir 20200516.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        33,
+        108
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -4.5
+      },
+      "preset_file": "pd_choir_space.json"
+    },
+    {
+      "id": "pd_soft",
+      "name": "Soft Pad",
+      "family": "synth_pad",
+      "tags": [
+        "synth",
+        "pad",
+        "soft",
+        "warm"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 2,
+        "attack": 0.8,
+        "decay": 0.5,
+        "sustain": 0.9,
+        "release": 1.0
+      },
+      "inserts": [
+        {
+          "type": "Chorus",
+          "parameters": {
+            "rate": 0.3,
+            "depth": 5.0,
+            "mix": 0.4
+          }
+        },
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.7,
+            "damping": 0.5,
+            "wet_level": 0.3,
+            "dry_level": 0.7
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "slow-swelling warm bed",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -8.5
+      },
+      "preset_file": "soft_pad.json"
+    },
+    {
+      "id": "pd_bright",
+      "name": "Bright Pad",
+      "family": "synth_pad",
+      "tags": [
+        "synth",
+        "pad",
+        "bright",
+        "pop"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 3,
+        "attack": 0.5,
+        "decay": 0.6,
+        "sustain": 0.85,
+        "release": 0.9
+      },
+      "inserts": [
+        {
+          "type": "Chorus",
+          "parameters": {
+            "rate": 0.4,
+            "depth": 6.0,
+            "mix": 0.5
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": -2.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": 2.0
+          }
+        },
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.7,
+            "damping": 0.5,
+            "wet_level": 0.3,
+            "dry_level": 0.7
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "shimmering saw pad for pop choruses",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -10.5
+      },
+      "preset_file": "bright_pad.json"
+    },
+    {
+      "id": "pd_string_machine",
+      "name": "String Machine Pad",
+      "family": "synth_pad",
+      "tags": [
+        "synth",
+        "pad",
+        "strings",
+        "70s"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/strings/SynthStrings1 20200528.sfz"
+      },
+      "inserts": [
+        {
+          "type": "Chorus",
+          "parameters": {
+            "rate": 0.5,
+            "depth": 6.0,
+            "mix": 0.5
+          }
+        },
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.6,
+            "damping": 0.5,
+            "wet_level": 0.3,
+            "dry_level": 0.7
+          }
+        }
+      ],
+      "licence": "CC0 1.0 -- FreePats; THIRD-PARTY-NOTICES 7.1 / 7.1.0 / 7.1.2",
+      "status": "installed",
+      "distinct_because": "ensemble-chorus string machine used as a pad",
+      "dependencies": [
+        "assets/sounds/strings/SynthStrings1 20200528.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        24,
+        100
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": 0.0
+      },
+      "preset_file": "pd_string_machine.json"
+    },
+    {
+      "id": "pd_dark_drone",
+      "name": "Dark Drone",
+      "family": "synth_pad",
+      "tags": [
+        "synth",
+        "texture",
+        "drone",
+        "film"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 3,
+        "attack": 1.5,
+        "decay": 1.0,
+        "sustain": 1.0,
+        "release": 2.0
+      },
+      "inserts": [
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 150.0,
+            "peak_q": 0.7,
+            "peak_gain": 3.0
+          }
+        },
+        {
+          "type": "EQ",
+          "parameters": {
+            "peak_freq": 4500.0,
+            "peak_q": 0.5,
+            "peak_gain": -12.0
+          }
+        },
+        {
+          "type": "ModulationDelay",
+          "parameters": {
+            "delay_ms": 20.0,
+            "rate": 0.15,
+            "depth": 6.0,
+            "feedback": 0.4,
+            "mix": 0.5
+          }
+        },
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.9,
+            "damping": 0.5,
+            "wet_level": 0.4,
+            "dry_level": 0.6
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "low, slowly moving drone for film and tension",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -8.0
+      },
+      "preset_file": "pd_dark_drone.json"
+    },
+    {
+      "id": "pd_glass",
+      "name": "Glass Texture",
+      "family": "synth_pad",
+      "tags": [
+        "synth",
+        "texture",
+        "bell",
+        "ambient"
+      ],
+      "source": {
+        "kind": "synth",
+        "wave_shape": 0,
+        "attack": 0.01,
+        "decay": 1.2,
+        "sustain": 0.2,
+        "release": 1.8
+      },
+      "inserts": [
+        {
+          "type": "Delay",
+          "parameters": {
+            "delay_ms": 450,
+            "feedback": 0.5,
+            "mix": 0.3
+          }
+        },
+        {
+          "type": "Reverb",
+          "parameters": {
+            "room_size": 0.9,
+            "damping": 0.5,
+            "wet_level": 0.4,
+            "dry_level": 0.6
+          }
+        }
+      ],
+      "licence": "Tocco's own built-in synthesiser (no third-party audio)",
+      "status": "installed",
+      "distinct_because": "bell-like echoing texture",
+      "dependencies": [],
+      "range": [
+        24,
+        108
+      ],
+      "velocity": "synthesised; level scales with velocity (0.4 + 0.6 v)",
+      "sustain": "held at sustain level until release",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -8.0
+      },
+      "preset_file": "pd_glass.json"
+    },
+    {
+      "id": "pd_batch2_pad",
+      "name": "Sweep Pad",
+      "family": "synth_pad",
+      "tags": [
+        "synth",
+        "pad",
+        "sweep",
+        "warm",
+        "multisampled"
+      ],
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/synth_pad_sweep/SweepPad 20190813.sfz"
+      },
+      "inserts": [],
+      "licence": "CC0 1.0 -- FreePats second batch, licence read inside each archive 2026-10-12; THIRD-PARTY-NOTICES 7.1.4",
+      "status": "installed",
+      "distinct_because": "second multi-sampled pad source",
+      "dependencies": [
+        "assets/sounds/synth_pad_sweep/SweepPad 20190813.sfz",
+        "(every sample the .sfz names -- listed by SfzDependencies at build time)"
+      ],
+      "range": [
+        33,
+        96
+      ],
+      "velocity": "one recorded layer; player scales level by velocity (0.4 + 0.6 v)",
+      "sustain": "looped: holds while the key is down",
+      "loudness": {
+        "policy": "Measured by the corpus check (tests/unit/test_f64_stage1_the_corpus_check.cpp [.f64-corpus]); trim computed by tools/f64_content/apply_corpus_trims.py, whose patch_trims.json states the policy in full: shelf-median loudness of a max-velocity mid-register chord, +-12 dB at most, chord peak kept at or under -3 dBFS (the Oct 3 headroom). Stored in the patch; the recordings are untouched. null = not measured yet.",
+        "insertion_trim_db": -1.0
+      },
+      "preset_file": "pd_batch2_pad.json"
+    }
+  ],
+  "retired": [
+    {
+      "id": "organ_church_stub",
+      "source": {
+        "kind": "sfz",
+        "sfz_path": "assets/sounds/organ/ChurchOrgan.sfz"
+      },
+      "reason": "The one-sample synthesised placeholder (THIRD-PARTY-NOTICES 7.1.1). The recorded VSCO pipe organs replace it; Spec: 'no placeholder sounds labelled finished'. Old songs that name this file must still open and play it (no silent substitution); it just leaves the shelf."
+    }
+  ]
+}

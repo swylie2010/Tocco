@@ -1,9 +1,30 @@
 {
     "name": "Square Lead",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Synth Lead",
+    "family": "synth_lead",
+    "tags": [
+        "synth",
+        "lead",
+        "square",
+        "retro"
+    ],
     "type": "synth",
-    "attack": 0.05,
-    "decay": 0.1,
+    "wave_shape": 1,
+    "attack": 0.005,
+    "decay": 0.15,
     "sustain": 0.7,
-    "release": 0.25,
-    "wave_shape": 1
+    "release": 0.15,
+    "inserts": [
+        {
+            "type": "Delay",
+            "parameters": {
+                "delay_ms": 250,
+                "feedback": 0.2,
+                "mix": 0.15
+            }
+        }
+    ],
+    "insertion_trim_db": -10.0
 }

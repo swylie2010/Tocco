@@ -2,6 +2,7 @@
 #include <ui/MetalLookAndFeel.h>
 #include <ui/Finish.h>
 #include <state/CommandVocabulary.h>
+#include <state/MixReport.h>   // F68: what the meter measures
 
 namespace MusiqueBox {
 
@@ -51,22 +52,21 @@ ChannelStrip::ChannelStrip() {
     addAndMakeVisible(mSolo);
 
     mAutomationModeBtn.setClickingTogglesState(false);
-    mAutomationModeBtn.setTooltip("Automation mode (Read, Touch, Latch, Write)");
+    // F68: three modes, each saying what it does. All three PLAY the lane; Touch and
+    // Latch also record while the song plays. (Write was removed: it acted as Latch.)
+    mAutomationModeBtn.setTooltip("Automation: Read plays the lane. Touch records while you hold a fader or pan "
+                                  "during playback. Latch records from your first move until you press Stop.");
     mAutomationModeBtn.getProperties().set("metalStyle", "chip");
     mAutomationModeBtn.onClick = [this] {
         juce::PopupMenu menu;
-        menu.addItem(1, "Read", true, mAutomationMode == TrackAutomationMode::Read);
-        menu.addItem(2, "Touch", true, mAutomationMode == TrackAutomationMode::Touch);
-        menu.addItem(3, "Latch", true, mAutomationMode == TrackAutomationMode::Latch);
-        menu.addItem(4, "Write", true, mAutomationMode == TrackAutomationMode::Write);
+        menu.addItem(1, "Read - play the lane", true, mAutomationMode == TrackAutomationMode::Read);
+        menu.addItem(2, "Touch - record while I hold a control", true, mAutomationMode == TrackAutomationMode::Touch);
+        menu.addItem(3, "Latch - record from my first move until Stop", true, mAutomationMode == TrackAutomationMode::Latch);
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&mAutomationModeBtn), [this](int result) {
-            if (result >= 1 && result <= 4) {
-                TrackAutomationMode newMode = TrackAutomationMode::Read;
-                if (result == 2) newMode = TrackAutomationMode::Touch;
-                else if (result == 3) newMode = TrackAutomationMode::Latch;
-                else if (result == 4) newMode = TrackAutomationMode::Write;
-                if (onAutomationModeChanged) onAutomationModeChanged(newMode);
-            }
+            if (result < 1 || result > 3) return;
+            const auto newMode = result == 2 ? TrackAutomationMode::Touch
+                               : result == 3 ? TrackAutomationMode::Latch : TrackAutomationMode::Read;
+            if (onAutomationModeChanged) onAutomationModeChanged(newMode);
         });
     };
     addAndMakeVisible(mAutomationModeBtn);
@@ -158,7 +158,6 @@ static juce::Colour getAutomationModeColour(TrackAutomationMode mode) {
     switch (mode) {
         case TrackAutomationMode::Touch: return juce::Colour(0xff22c55e); // green
         case TrackAutomationMode::Latch: return juce::Colour(0xfff97316); // orange
-        case TrackAutomationMode::Write: return juce::Colour(0xffef4444); // red
         case TrackAutomationMode::Read:
         default:                         return juce::Colour(0xff888888); // grey
     }
@@ -504,6 +503,10 @@ void ChannelStrip::mouseDown(const juce::MouseEvent& e) {
         clearClip();
     }
     if (onSelect) onSelect();                        // click empty strip area = select track
+}
+
+juce::String ChannelStrip::getTooltip() {
+    return mMeterArea.contains(getMouseXYRelative()) ? juce::String(kTrackMeterTap) : juce::String();
 }
 
 } // namespace MusiqueBox

@@ -1,5 +1,12 @@
 {
     "name": "Concert Harp",
     "type": "sfz",
-    "sfz_path": "assets/sounds/harp/ConcertHarp-small-20200702.sfz"
+    "sfz_path": "assets/sounds/harp/ConcertHarp-small-20200702.sfz",
+    "category": "Plucked Strings",
+    "family": "plucked_strings",
+    "tags": [
+        "harp",
+        "orchestral"
+    ],
+    "insertion_trim_db": 0.5
 }

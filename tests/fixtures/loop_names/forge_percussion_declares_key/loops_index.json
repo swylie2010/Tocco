@@ -1,0 +1,18 @@
+{
+  "loops": [
+    {
+      "filename": "Pop_Drums_100BPM_F.wav",
+      "name": "Pop_Drums_100BPM_F",
+      "bpm": 100.0,
+      "key": "C",
+      "mode": "major",
+      "genre": "Pop",
+      "instrument": "Drums",
+      "duration_beats": 8.0,
+      "tags": [
+        "drums"
+      ],
+      "placeholder": true
+    }
+  ]
+}

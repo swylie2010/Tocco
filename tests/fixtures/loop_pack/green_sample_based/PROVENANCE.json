@@ -1,0 +1,21 @@
+{
+  "loops": {
+    "sample_arrangement.wav": {
+      "generator": "tool",
+      "generated": true,
+      "synthesised": false,
+      "content_class": "sample_based_arrangement",
+      "tool": "tools/f52_content/build_starter_pack.py",
+      "source": "An arrangement made from a licensed recorded sample.",
+      "license": "CC0 1.0 Universal",
+      "url": "https://example.org/source-bank",
+      "date_retrieved": "2026-09-20",
+      "source_files": [
+        {
+          "path": "assets/sounds/example/sample.flac",
+          "sha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        }
+      ]
+    }
+  }
+}

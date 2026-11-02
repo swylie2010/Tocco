@@ -1,0 +1,17 @@
+{
+    "name": "Upright Jazz Bass",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Bass",
+    "family": "bass",
+    "tags": [
+        "bass",
+        "upright",
+        "acoustic",
+        "jazz",
+        "pizzicato"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/contrabass/ContrabassPizz.sfz",
+    "insertion_trim_db": 12.0
+}

@@ -1,0 +1,29 @@
+{
+  "id": "percussion",
+  "version": 1,
+  "order": 8,
+  "displayName": "Hand percussion",
+  "description": "Congas, clave and shaker -- no kit drums at all. A son-style clave and a conga part that answers it. Hand percussion, made in Tocco.",
+  "kit": "hand",
+  "replaces": [
+    "mateo_latin"
+  ],
+  "swing": 0.0,
+  "swingGrid": 16,
+  "pushPull": 0.0,
+  "velocityVar": 0.1,
+  "fill": "congas",
+  "groove": {
+    "clave": "8..8..8...8.8...",
+    "conga_mute": "....8.......8...",
+    "conga_high": "......7.......7.",
+    "conga_low": "..........6.....",
+    "shaker": "7575757575757575"
+  },
+  "variation": {
+    "bongo_high": "..4...4...4...4."
+  },
+  "intense": {
+    "cowbell": "9...7...9...7..."
+  }
+}

@@ -10,6 +10,7 @@
 #include <string>
 #include <tuple>
 #include <state/StateModels.h>
+#include <state/AutomationResolver.h>
 #include <state/TranspositionAdmission.h>
 
 namespace MusiqueBox {
@@ -88,19 +89,17 @@ inline bool canonicalizeArrangementState(ProjectState& project, std::string& err
     for (const auto& chord : project.songAnalysis.detectedChords)
         if (!validBeat(chord.beat)) return refuse("an analysis chord has an invalid beat.");
 
-    auto pointLess = [](const AutomationPoint& a, const AutomationPoint& b) {
-        return std::tie(a.beat, a.id, a.value, a.curveShape)
-             < std::tie(b.beat, b.id, b.value, b.curveShape);
-    };
+    // Points on one beat are a step (arriving, then leaving): they keep their saved
+    // order. Sorting them by id put "ap_10" before "ap_9" and played the step backwards.
     for (auto& track : project.tracks) {
         std::sort(track.regions.begin(), track.regions.end(), [](const Region& a, const Region& b) {
             return std::tie(a.startBeat, a.id) < std::tie(b.startBeat, b.id);
         });
         for (auto& lane : track.automationLanes)
-            std::sort(lane.points.begin(), lane.points.end(), pointLess);
+            automation::sortPoints(lane.points);
     }
     for (auto& lane : project.masterAutomationLanes)
-        std::sort(lane.points.begin(), lane.points.end(), pointLess);
+        automation::sortPoints(lane.points);
     std::sort(project.sections.begin(), project.sections.end(), [](const ArrangementSection& a,
                                                                    const ArrangementSection& b) {
         return std::tie(a.startBeat, a.id) < std::tie(b.startBeat, b.id);

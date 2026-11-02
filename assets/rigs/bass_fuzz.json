@@ -1,0 +1,38 @@
+{
+  "schema": "tocco.rig/1",
+  "name": "Fuzz Bass",
+  "family": "bass",
+  "path": "bass_driven",
+  "description": "A fuzz pedal into the driven bass amp: buzzy and aggressive, lows still there.",
+  "stages": [
+    {
+      "stage": "drive",
+      "type": "Pedalboard",
+      "parameters": {
+        "fuzz_enable": 1.0,
+        "fuzz_fuzz": 5.0,
+        "fuzz_tone": -2.0,
+        "fuzz_level": 0.1
+      },
+      "enabled": true
+    },
+    {
+      "stage": "amp",
+      "type": "AmpSim",
+      "parameters": {
+        "amp_model": 6.0,
+        "input_gain": 0.0,
+        "gain": 3.0,
+        "bass": 2.0,
+        "mid": 2.0,
+        "treble": 0.0,
+        "presence": 0.0,
+        "master": 1.371,
+        "cab_model": 5.0,
+        "mic_position": 0.2,
+        "cab_sim": 1.0
+      },
+      "enabled": true
+    }
+  ]
+}

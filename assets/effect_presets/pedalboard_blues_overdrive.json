@@ -1,0 +1,31 @@
+{
+  "name": "Blues Overdrive Rig",
+  "effect_type": "Pedalboard",
+  "parameters": {
+    "overdrive_enable": 1.0,
+    "overdrive_drive": 0.55,
+    "overdrive_tone": 0.6,
+    "overdrive_level": 0.85,
+    "fuzz_enable": 0.0,
+    "fuzz_fuzz": 0.3,
+    "fuzz_tone": 0.5,
+    "fuzz_level": 0.7,
+    "phaser_enable": 0.0,
+    "phaser_rate": 0.6,
+    "phaser_depth": 0.4,
+    "phaser_feedback": 0.2,
+    "flanger_enable": 0.0,
+    "flanger_rate": 0.4,
+    "flanger_depth": 0.4,
+    "flanger_feedback": 0.2,
+    "tremolo_enable": 1.0,
+    "tremolo_rate": 3.8,
+    "tremolo_depth": 0.25,
+    "autowah_enable": 0.0,
+    "autowah_sens": 0.5,
+    "autowah_freq": 600.0,
+    "gate_enable": 1.0,
+    "gate_threshold": -52.0,
+    "gate_release": 90.0
+  }
+}

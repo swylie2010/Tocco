@@ -1,0 +1,2 @@
+# Fixture allowlist: the same entry with a reason nobody can dispute or check.
+tests/fixtures/bpm_arithmetic/accept_file_tempo.cpp | fileSeconds * fileBpm / 60.0 | SCALAR-IS-CORRECT | it is fine

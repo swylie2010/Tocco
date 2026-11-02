@@ -36,6 +36,7 @@
 
 #include <array>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 namespace {
@@ -175,6 +176,11 @@ TEST_CASE("R24: the manifest gate refuses a broken entry and an arrowless one", 
 
 TEST_CASE("R24: the runway row gate refuses a titled exemption and two unbacked counts", "[r24_gates]")
 {
+    // F76: these rows are checked against the maintainer's git history (their commit hashes)
+    // and milestone notes, which a public copy of Tocco does not have. There every row is
+    // refused for "commit does not exist", so the cases could prove nothing; skip, saying why.
+    if (!std::filesystem::exists("RUNWAY.md"))
+        SKIP("public copy: no maintainer records (RUNWAY.md, notes, history) for the row gate to check against");
     SECTION("forge_gate_in_title is refused: specifies no commit hash")
     {
         // A row claiming completion with no commit at all, waved through by the

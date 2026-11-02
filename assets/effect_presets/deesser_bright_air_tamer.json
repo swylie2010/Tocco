@@ -1,0 +1,9 @@
+{
+  "name": "Bright Air Tamer 8 kHz",
+  "effect_type": "DeEsser",
+  "parameters": {
+    "freq": 8200.0,
+    "threshold": -18.0,
+    "amount": 72.0
+  }
+}

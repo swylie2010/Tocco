@@ -75,17 +75,22 @@ TEST_CASE("F39 Sitting 1: Drummer Characters & Micro-timing", "[f39][f39_sitting
     }
 
     SECTION("Swing at 60% produces offbeats at computed position beat + 0.60") {
-        DrummerCharacter testChar;
-        testChar.id = "test_swing60";
-        testChar.displayName = "Test Swing 60";
-        testChar.swingAmount = 0.60f;
-        testChar.pushPull = 0.0f;
-
-        double beat = 0.5;
-        double swung = DrummerPatternEngine::applySwingAndMicrotiming(beat, 0.60f, 0.0f);
-
-        double expected = 0.5 + 0.60 * (2.0 / 3.0 - 0.5); // 0.5 + 0.1 = 0.6
-        REQUIRE(std::abs(swung - expected) < 1e-4);
+        // F65: swing is now a direction on the recipe, applied to a style's off-beat
+        // eighths; the old free function went with the hard-coded bars. Same promise.
+        DrummerRecipe r;
+        r.styleId = "swung_acoustic";
+        r.swing = 0.60f;
+        r.complexity = 1.0f;
+        r.fills = 0.0f;
+        int noteId = 1;
+        const auto notes = DrummerPatternEngine::generate(r, 4.0, 4, noteId).notes;
+        bool sawOffbeat = false;
+        for (const auto& n : notes) {
+            const double sub = std::fmod(n.startBeat, 1.0);
+            if (sub < 0.01) continue;
+            if (std::abs(sub - (0.5 + 0.60 * (2.0 / 3.0 - 0.5))) < 1e-4) sawOffbeat = true;   // 0.5 + 0.1 = 0.6
+        }
+        REQUIRE(sawOffbeat);
     }
 
     SECTION("SetDrummerCharacterCommand & GenerateDrummerPatternCommand with followTrack") {
@@ -105,6 +110,11 @@ TEST_CASE("F39 Sitting 1: Drummer Characters & Micro-timing", "[f39][f39_sitting
         guitarTrack.regions[0].midiNotes.push_back({ "n1", 60, 0.0, 0.5, 0.8f });
         guitarTrack.regions[0].midiNotes.push_back({ "n2", 60, 1.25, 0.5, 0.8f });
         guitarTrack.regions[0].midiNotes.push_back({ "n3", 60, 2.5, 0.5, 0.8f });
+        // F65 s2: the follower refuses fewer than four hits as "too few to follow"
+        // rather than guessing, so the same figure is played again in bar 2.
+        guitarTrack.regions[0].midiNotes.push_back({ "n4", 60, 4.0, 0.5, 0.8f });
+        guitarTrack.regions[0].midiNotes.push_back({ "n5", 60, 5.25, 0.5, 0.8f });
+        guitarTrack.regions[0].midiNotes.push_back({ "n6", 60, 6.5, 0.5, 0.8f });
 
         Track drumTrack;
         drumTrack.id = "track_drums";
@@ -120,7 +130,9 @@ TEST_CASE("F39 Sitting 1: Drummer Characters & Micro-timing", "[f39][f39_sitting
 
         auto* dt = findTrack(project, "track_drums");
         REQUIRE(dt != nullptr);
-        REQUIRE(dt->drummerStyle == "elvin_jazz");
+        // F65: retired persona ids are stored as the style that replaced them
+        // (assets/drummers/swung_acoustic.json lists elvin_jazz under "replaces").
+        REQUIRE(dt->drummerStyle == "swung_acoustic");
         REQUIRE(dt->drummerFollowTrackId == "track_guitar");
 
         REQUIRE(stack.executeCommand(std::make_unique<GenerateDrummerPatternCommand>("track_drums", "elvin_jazz", 16.0, "track_guitar"), project));

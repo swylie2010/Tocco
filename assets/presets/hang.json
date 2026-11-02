@@ -1,5 +1,14 @@
 {
     "name": "Hang D Minor",
     "type": "sfz",
-    "sfz_path": "assets/sounds/hang/Hang-D-minor 20220330.sfz"
+    "sfz_path": "assets/sounds/hang/Hang-D-minor 20220330.sfz",
+    "category": "Percussion",
+    "family": "tuned_percussion",
+    "tags": [
+        "handpan",
+        "hang",
+        "ambient",
+        "world"
+    ],
+    "insertion_trim_db": 2.5
 }

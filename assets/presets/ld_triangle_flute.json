@@ -1,0 +1,30 @@
+{
+    "name": "Soft Triangle Lead",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Synth Lead",
+    "family": "synth_lead",
+    "tags": [
+        "synth",
+        "lead",
+        "triangle",
+        "mellow"
+    ],
+    "type": "synth",
+    "wave_shape": 2,
+    "attack": 0.02,
+    "decay": 0.2,
+    "sustain": 0.8,
+    "release": 0.25,
+    "inserts": [
+        {
+            "type": "Chorus",
+            "parameters": {
+                "rate": 0.4,
+                "depth": 2.0,
+                "mix": 0.25
+            }
+        }
+    ],
+    "insertion_trim_db": -5.0
+}

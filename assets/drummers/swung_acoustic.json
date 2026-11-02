@@ -1,0 +1,30 @@
+{
+  "id": "swung_acoustic",
+  "version": 1,
+  "order": 4,
+  "displayName": "Swung ride",
+  "description": "Ride cymbal in swung eighths, closed hi-hat on 2 and 4 (this kit has no pedal hat), soft feathered kick, snare comping. Recorded acoustic kit.",
+  "kit": "acoustic",
+  "replaces": [
+    "elvin_jazz"
+  ],
+  "swing": 1.0,
+  "swingGrid": 8,
+  "pushPull": 0.0,
+  "velocityVar": 0.1,
+  "fill": "toms",
+  "groove": {
+    "ride": "9...9.6.9...9.6.",
+    "closed_hat": "....8.......8...",
+    "kick": "3...3...3...3...",
+    "snare": ".......5......4.",
+    "ghost": "..2.....2......."
+  },
+  "variation": {
+    "snare": ".....5....4....."
+  },
+  "intense": {
+    "kick": "5...5...5...5...",
+    "snare": ".....5.5......5."
+  }
+}

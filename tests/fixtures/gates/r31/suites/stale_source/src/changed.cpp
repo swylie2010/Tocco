@@ -1,0 +1,1 @@
+int changed_after_measurement;

@@ -1,0 +1,13 @@
+{
+  "loops": {
+    "synth_sine_0440hz.wav": {
+      "generator": "human",
+      "author": "A. Player",
+      "source": "Recorded in a room with a microphone.",
+      "license": "CC0 1.0 Universal",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "url": "https://example.org/where-this-came-from",
+      "date_retrieved": "2026-09-02"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+    "name": "Trombone Staccato",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Brass",
+    "family": "brass",
+    "tags": [
+        "brass",
+        "trombone",
+        "short"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/trombone/TromboneStac.sfz",
+    "insertion_trim_db": 8.5
+}

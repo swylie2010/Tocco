@@ -1,0 +1,15 @@
+{
+    "name": "Pipe Organ Soft",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Organ",
+    "family": "organ",
+    "tags": [
+        "organ",
+        "pipe",
+        "quiet"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/pipe_organ/OrganQuiet.sfz",
+    "insertion_trim_db": 12.0
+}

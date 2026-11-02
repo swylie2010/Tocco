@@ -1727,13 +1727,14 @@ TEST_CASE("Drummer track creation and parameter mutation", "[commands][drummer]"
     // Set parameters
     auto paramCmd = std::make_unique<SetDrummerTrackParamsCommand>(nullptr, "d1", "Pop", 0.8f, 0.2f);
     REQUIRE(stack.executeCommand(std::move(paramCmd), project));
-    REQUIRE(project.tracks[0].drummerStyle == "Pop");
+    // F65: "Pop" is stored as the style it resolves to; the default is straight_acoustic.
+    REQUIRE(project.tracks[0].drummerStyle == "pop_rock");
     REQUIRE(project.tracks[0].drummerIntensity == 0.8f);
     REQUIRE(project.tracks[0].drummerComplexity == 0.2f);
     
     // Undo parameter set
     REQUIRE(stack.undo(project));
-    REQUIRE(project.tracks[0].drummerStyle == "jack_rock");
+    REQUIRE(project.tracks[0].drummerStyle == "straight_acoustic");
 }
 
 TEST_CASE("Drummer pattern generation and undo", "[commands][drummer]") {
@@ -1766,7 +1767,7 @@ TEST_CASE("Drummer serialization and round-trip", "[commands][drummer]") {
     
     REQUIRE(destProject.tracks.size() == 1);
     REQUIRE(destProject.tracks[0].type == TrackType::Drummer);
-    REQUIRE(destProject.tracks[0].drummerStyle == "Electronic");
+    REQUIRE(destProject.tracks[0].drummerStyle == "electronic_dance");   // F65: stored resolved
     REQUIRE(destProject.tracks[0].drummerIntensity == 0.7f);
     REQUIRE(destProject.tracks[0].drummerComplexity == 0.6f);
     REQUIRE(destProject.tracks[0].regions.size() == 1);
@@ -2584,6 +2585,9 @@ TEST_CASE("LockFreeSnapshotHandler three-thread stress test (M2)", "[concurrency
     REQUIRE(latestPublished != nullptr);
     REQUIRE(finalState->value == latestPublished->value);
 
+    // F77/F76 carryover: the final audio adoption can retire snapshots AFTER the
+    // earlier drain. The main-thread cleanup must follow that last adoption.
+    handler.reclaim();
     REQUIRE(handler.getRetireQueueSize() == 0);
 }
 
@@ -3433,37 +3437,31 @@ TEST_CASE("RenderToFileCommand sample rate clamping and size caps (F15)", "[comm
     juce::File renderTarget = getTestTempFile("test_clamping_render.wav");
     if (renderTarget.existsAsFile()) renderTarget.deleteFile();
     
-    // 1. Invalid sample rate (should clamp to 44100)
+    // 1. An invalid sample rate. F72: refused with the rates that ARE offered; it used to be
+    //    quietly written at 44100 and reported as done (engine/ExportFormats.h).
     {
         RenderToFileCommand cmd(renderTarget.getFullPathName().toStdString(), 0.0, 4.0, 99999, 16);
-        REQUIRE(cmd.execute(project));
-        REQUIRE(renderTarget.existsAsFile());
-        
-        juce::WavAudioFormat wav;
-        std::unique_ptr<juce::AudioFormatReader> reader(wav.createReaderFor(renderTarget.createInputStream().release(), true));
-        REQUIRE(reader != nullptr);
-        // Assert it was clamped to 44100
-        REQUIRE(reader->sampleRate == 44100.0);
-        
-        renderTarget.deleteFile();
-    }
-    
-    // 2. Oversized duration (duration seconds > 1200.0)
-    {
-        // 120bpm -> 1 beat = 0.5 seconds. 3000 beats = 1500 seconds > 1200.0s.
-        RenderToFileCommand cmd(renderTarget.getFullPathName().toStdString(), 0.0, 3000.0, 44100, 16);
         REQUIRE_FALSE(cmd.execute(project));
-        REQUIRE(cmd.getErrorMessage().find("exceeds the maximum allowed limit of 1200s") != std::string::npos);
+        REQUIRE(cmd.getErrorMessage().find("does not offer 99999 Hz") != std::string::npos);
         REQUIRE_FALSE(renderTarget.existsAsFile());
     }
     
-    // 3. Oversized length in beats (beats > 4000)
+    // 2. Oversized duration. F73: the ceiling moved from 20 minutes to 3 hours, because a
+    //    60-minute song could not be exported at all. 3 h 1 min at 120 BPM = 21,720 beats.
     {
-        // High bpm (e.g. 500 bpm) so duration in seconds is low, but beats > 4000.
-        project.bpm = 500.0;
-        RenderToFileCommand cmd(renderTarget.getFullPathName().toStdString(), 0.0, 5000.0, 44100, 16);
+        RenderToFileCommand cmd(renderTarget.getFullPathName().toStdString(), 0.0, (180.0 + 1.0) * 120.0, 44100, 16);
         REQUIRE_FALSE(cmd.execute(project));
-        REQUIRE(cmd.getErrorMessage().find("exceeds the maximum allowed limit of 4000 beats") != std::string::npos);
+        REQUIRE(cmd.getErrorMessage().find("Tocco renders at most 3 hours at a time") != std::string::npos);
+        REQUIRE_FALSE(renderTarget.existsAsFile());
+    }
+    
+    // 3. Oversized length in beats. At 1000 BPM, 110,000 beats last 110 minutes (inside
+    //    3 hours) but run past the furthest beat Tocco handles (kMaxTimelineBeats, 108,000).
+    {
+        project.bpm = 1000.0;
+        RenderToFileCommand cmd(renderTarget.getFullPathName().toStdString(), 0.0, 110000.0, 44100, 16);
+        REQUIRE_FALSE(cmd.execute(project));
+        REQUIRE(cmd.getErrorMessage().find("Tocco renders at most 108000 beats at a time") != std::string::npos);
         REQUIRE_FALSE(renderTarget.existsAsFile());
     }
 }

@@ -1,0 +1,15 @@
+{
+    "name": "Ukulele",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Plucked Strings",
+    "family": "plucked_strings",
+    "tags": [
+        "ukulele",
+        "strummed",
+        "bright"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/ukulele/Ukulele 20260811.sfz",
+    "insertion_trim_db": 5.5
+}

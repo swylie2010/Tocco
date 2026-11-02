@@ -27,6 +27,19 @@ float velocityStdDev(const std::vector<MidiNote>& notes) {
     return static_cast<float>(std::sqrt(variance / static_cast<double>(notes.size())));
 }
 
+/** Mean distance of every note but `skipPitch` from its nearest sixteenth. */
+double meanSixteenthOffset(const std::vector<MidiNote>& notes, int skipPitch) {
+    double total = 0.0;
+    int count = 0;
+    for (const auto& note : notes) {
+        if (note.pitch == skipPitch) continue;
+        total += note.startBeat - std::round(note.startBeat * 4.0) / 4.0;
+        ++count;
+    }
+    REQUIRE(count > 0);
+    return total / count;
+}
+
 double meanHalfBeatOffset(const std::vector<MidiNote>& notes) {
     double total = 0.0;
     int count = 0;
@@ -46,7 +59,7 @@ ProjectState drummerProject(const std::string& characterId) {
     track.id = "drums";
     track.name = characterId;
     track.type = TrackType::Drummer;
-    track.drummerStyle = characterId;
+    drummer_cmd::applyStyle(track, characterId);   // F65: a style brings its kit
     Region region;
     region.id = "pattern";
     region.startBeat = 0.0;
@@ -66,59 +79,65 @@ void fillTone(juce::AudioBuffer<float>& buffer) {
 } // namespace
 
 TEST_CASE("F39c Sitting 3 - the eight shipped drummer characters are complete data", "[f39c][sitting3][drummer]") {
+    // F65: the eight files are drum charts now. "Eight kits" was eight labels over one
+    // pitched hum; the three real kits are DrumKits.h, and each file must name one.
     const auto dir = juce::File::getCurrentWorkingDirectory().getChildFile("assets").getChildFile("drummers");
     const auto files = dir.findChildFiles(juce::File::findFiles, false, "*.json");
     REQUIRE(files.size() == 8);
 
-    auto& registry = DrummerCharacterRegistry::getInstance();
-    registry.loadCharactersFromDirectory(dir);
     std::set<std::string> ids;
-    std::set<std::string> kits;
     for (const auto& file : files) {
-        const auto json = juce::JSON::parse(file);
-        REQUIRE(json.isObject());
-        const auto id = json["id"].toString().toStdString();
-        REQUIRE(registry.hasCharacter(id));
-        const auto character = registry.getCharacter(id);
+        DrummerCharacter character;
+        INFO(file.getFileName());
+        REQUIRE(DrummerCharacterRegistry::parseCharacter(juce::JSON::parse(file), character).empty());
         ids.insert(character.id);
-        kits.insert(character.kit);
-        REQUIRE_FALSE(character.genre.empty());
-        REQUIRE(character.ghostNoteProb >= 0.0f);
-        REQUIRE(character.accentBoost > 0.0f);
+        REQUIRE(findDrumKit(character.kit) != nullptr);
+        REQUIRE_FALSE(character.description.empty());
+        REQUIRE_FALSE(character.groove.empty());
         REQUIRE(character.velocityVar > 0.0f);
     }
     REQUIRE(ids.size() == 8);
-    REQUIRE(kits.size() == 8);
 }
 
 TEST_CASE("F39c Sitting 3 - declared feel controls change generated performance", "[f39c][sitting3][drummer]") {
+    // F65: the same four promises, stated on the styles that replaced Marcus and Chloe:
+    // the heavy style plays more, the looser style varies its velocity more, and
+    // push/pull and swing land the off-beats exactly where the style says.
     auto& registry = DrummerCharacterRegistry::getInstance();
-    const auto marcus = registry.getCharacter("marcus_metal");
-    const auto chloe = registry.getCharacter("chloe_indie");
-    int marcusId = 1, chloeId = 1;
-    const auto marcusNotes = DrummerPatternEngine::generate(marcus, .7f, .5f, 32.0, marcusId);
-    const auto chloeNotes = DrummerPatternEngine::generate(chloe, .7f, .5f, 32.0, chloeId);
+    const auto heavy = *registry.findCharacter("heavy_rock");
+    const auto sparse = *registry.findCharacter("sparse");
+    DrummerRecipe r; r.intensity = .7f; r.complexity = .5f; r.fills = 0.0f;
+    int heavyId = 1, sparseId = 1;
+    const auto heavyNotes = DrummerPatternEngine::generate(heavy, r, 32.0, 4, heavyId).notes;
+    const auto sparseNotes = DrummerPatternEngine::generate(sparse, r, 32.0, 4, sparseId).notes;
+    REQUIRE(heavyNotes.size() > sparseNotes.size());
+    // 2026-10-16: looseness is measured on ONE chart. Across two styles the spread is
+    // mostly their written accents (sparse 0.079 vs heavy 0.081 with sparse's looseness
+    // twice heavy's), which says nothing about the control.
+    REQUIRE(sparse.velocityVar > heavy.velocityVar);
+    auto loose = heavy; loose.velocityVar = sparse.velocityVar;
+    int looseId = 1;
+    REQUIRE(velocityStdDev(DrummerPatternEngine::generate(loose, r, 32.0, 4, looseId).notes) > velocityStdDev(heavyNotes));
 
-    REQUIRE(marcusNotes.size() > chloeNotes.size());
-    REQUIRE(velocityStdDev(chloeNotes) > velocityStdDev(marcusNotes));
-    REQUIRE(meanHalfBeatOffset(marcusNotes) == Catch::Approx(marcus.pushPull).margin(.003));
-    REQUIRE(meanHalfBeatOffset(chloeNotes) == Catch::Approx(chloe.pushPull + chloe.swingAmount / 6.0f).margin(.003));
-
-    auto noGhosts = chloe;
-    auto allGhosts = chloe;
-    noGhosts.ghostNoteProb = 0.0f;
-    allGhosts.ghostNoteProb = 1.0f;
-    int noGhostId = 1, allGhostId = 1;
-    const auto without = DrummerPatternEngine::generate(noGhosts, .7f, .5f, 8.0, noGhostId);
-    const auto with = DrummerPatternEngine::generate(allGhosts, .7f, .5f, 8.0, allGhostId);
-    REQUIRE(with.size() == without.size() + 8);
+    auto late = heavy; late.pushPull = 0.03f; late.swingAmount = 0.0f;
+    auto swung = heavy; swung.pushPull = 0.0f; swung.swingAmount = 0.6f; swung.swingGrid = 8;
+    DrummerRecipe busy = r; busy.complexity = 1.0f;
+    int lateId = 1, swungId = 1;
+    // The kick holds the grid; push/pull moves the rest of the kit (DrummerPatternEngine::emit).
+    const int kick = findDrumKit(heavy.kit)->keyFor(DrumPiece::Kick);
+    const auto lateNotes = DrummerPatternEngine::generate(late, busy, 8.0, 4, lateId).notes;
+    REQUIRE(meanSixteenthOffset(lateNotes, kick) == Catch::Approx(0.03).margin(.003));
+    for (const auto& n : lateNotes) if (n.pitch == kick) CHECK(n.startBeat * 4.0 == Catch::Approx(std::round(n.startBeat * 4.0)).margin(1e-6));
+    REQUIRE(meanHalfBeatOffset(DrummerPatternEngine::generate(swung, busy, 8.0, 4, swungId).notes) == Catch::Approx(0.6 / 6.0).margin(.003));
 }
 
 TEST_CASE("F39c Sitting 3 - character override, follow track, and persistence reach one path", "[f39c][sitting3][drummer]") {
     ProjectState project;
     Track bass; bass.id = "bass"; bass.type = TrackType::Midi;
     Region bassRegion; bassRegion.id = "bass_r"; bassRegion.lengthBeats = 16.0;
-    bassRegion.midiNotes = {{"b1", 48, 1.25, .5, .8f}, {"b2", 48, 2.5, .5, .8f}};
+    // F65 s2: four or more hits, or the follower says "too few to follow" instead of guessing.
+    bassRegion.midiNotes = {{"b1", 48, 1.25, .5, .8f}, {"b2", 48, 2.5, .5, .8f},
+                            {"b3", 48, 5.25, .5, .8f}, {"b4", 48, 6.5, .5, .8f}};
     bass.regions.push_back(bassRegion);
     Track drums; drums.id = "drums"; drums.type = TrackType::Drummer; drums.drummerStyle = "jack_rock";
     project.tracks = {bass, drums};

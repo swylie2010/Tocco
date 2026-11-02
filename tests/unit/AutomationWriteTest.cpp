@@ -33,10 +33,10 @@ TEST_CASE("F19: Track Automation Mode Command and Serialization", "[automation][
         REQUIRE(project.tracks[0].automationMode == TrackAutomationMode::Touch);
         REQUIRE(trackAutomationModeToString(project.tracks[0].automationMode) == "Touch");
 
-        // Set to Write via string
-        ok = undoStack.executeCommand(std::make_unique<SetTrackAutomationModeCommand>("trk_1", "Write"), project);
+        // Set to Latch via string (F68 removed "Write": it acted as Latch; see test_f68_stage2)
+        ok = undoStack.executeCommand(std::make_unique<SetTrackAutomationModeCommand>("trk_1", "Latch"), project);
         REQUIRE(ok);
-        REQUIRE(project.tracks[0].automationMode == TrackAutomationMode::Write);
+        REQUIRE(project.tracks[0].automationMode == TrackAutomationMode::Latch);
 
         // Undo once -> back to Touch
         REQUIRE(undoStack.canUndo());

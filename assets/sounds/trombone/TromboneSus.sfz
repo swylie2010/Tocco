@@ -5,6 +5,7 @@
 //   https://github.com/sgossner/VSCO-2-CE -- licence CC0 1.0 (Versilian Studios / Sam Gossner)
 // Changes: samples converted WAV -> FLAC losslessly; default_path folded into each
 //   sample= path so the instrument names only files inside assets/sounds/trombone/.
+// Changes (F64 corpus check): soft layers' volume= rebalanced for Tocco's velocity curve by tools/f64_content/balance_velocity_layers.py
 
 <control>
 
@@ -44,7 +45,7 @@ hikey=35
 pitch_keycenter=34
 lovel=0
 hivel=62
-volume=23
+volume=9.7
 
 
 <region>
@@ -64,7 +65,7 @@ hikey=37
 pitch_keycenter=37
 lovel=0
 hivel=62
-volume=23
+volume=7.7
 
 
 <region>
@@ -74,7 +75,7 @@ hikey=61
 pitch_keycenter=61
 lovel=0
 hivel=41
-volume=25
+volume=18.5
 
 
 <region>
@@ -84,7 +85,7 @@ hikey=60
 pitch_keycenter=60
 lovel=0
 hivel=41
-volume=25
+volume=19.1
 
 
 <region>
@@ -94,7 +95,7 @@ hikey=39
 pitch_keycenter=39
 lovel=0
 hivel=41
-volume=25
+volume=15.5
 
 
 <region>
@@ -104,7 +105,7 @@ hikey=63
 pitch_keycenter=63
 lovel=0
 hivel=41
-volume=25
+volume=20.7
 
 
 <region>
@@ -124,7 +125,7 @@ hikey=43
 pitch_keycenter=41
 lovel=0
 hivel=41
-volume=25
+volume=19.1
 
 
 <region>
@@ -144,7 +145,7 @@ hikey=65
 pitch_keycenter=65
 lovel=0
 hivel=41
-volume=25
+volume=17.7
 
 
 <region>
@@ -194,7 +195,7 @@ hikey=60
 pitch_keycenter=60
 lovel=42
 hivel=83
-volume=15
+volume=10
 
 
 <region>
@@ -224,7 +225,7 @@ hikey=51
 pitch_keycenter=50
 lovel=42
 hivel=83
-volume=15
+volume=17.4
 
 
 <region>
@@ -254,7 +255,7 @@ hikey=65
 pitch_keycenter=65
 lovel=42
 hivel=83
-volume=15
+volume=9.9
 
 
 <region>

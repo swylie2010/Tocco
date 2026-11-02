@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "id": "guitar-08",
+  "version": 1,
+  "task_id": "main",
+  "title": "A small string melody",
+  "instrument": "guitar",
+  "order": 8,
+  "explanation": "Play this sixteen-beat melody on string 1: open, fret 1, fret 3, fret 1; open, fret 3, fret 1, open. Repeat. One pluck per beat.",
+  "practice_hint": "Practise each four-note group first, then join the whole part. Keep other strings quiet.",
+  "assessment": "monophonic_audio",
+  "assessment_note": "Pitch and note starts only. Timing target is +/-80 ms after input compensation. Quiet input, unavailable input and uncertain pitch are not a poor-performance score.",
+  "tempo_bpm": 60,
+  "practice_start_beat": 0,
+  "practice_end_beat": 16,
+  "license": "CC0-1.0",
+  "author": "Tocco",
+  "media": [],
+  "chord_reference": "String 1: 0 1 3 1 | 0 3 1 0 | 0 1 3 1 | 0 3 1 0",
+  "events": [
+    {
+      "beat": 0,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 1,
+      "duration_beats": 0.8,
+      "note": 65,
+      "velocity": 0.63
+    },
+    {
+      "beat": 2,
+      "duration_beats": 0.8,
+      "note": 67,
+      "velocity": 0.63
+    },
+    {
+      "beat": 3,
+      "duration_beats": 0.8,
+      "note": 65,
+      "velocity": 0.63
+    },
+    {
+      "beat": 4,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 5,
+      "duration_beats": 0.8,
+      "note": 67,
+      "velocity": 0.63
+    },
+    {
+      "beat": 6,
+      "duration_beats": 0.8,
+      "note": 65,
+      "velocity": 0.63
+    },
+    {
+      "beat": 7,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 8,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 9,
+      "duration_beats": 0.8,
+      "note": 65,
+      "velocity": 0.63
+    },
+    {
+      "beat": 10,
+      "duration_beats": 0.8,
+      "note": 67,
+      "velocity": 0.63
+    },
+    {
+      "beat": 11,
+      "duration_beats": 0.8,
+      "note": 65,
+      "velocity": 0.63
+    },
+    {
+      "beat": 12,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 13,
+      "duration_beats": 0.8,
+      "note": 67,
+      "velocity": 0.63
+    },
+    {
+      "beat": 14,
+      "duration_beats": 0.8,
+      "note": 65,
+      "velocity": 0.63
+    },
+    {
+      "beat": 15,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    }
+  ]
+}
+

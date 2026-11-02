@@ -1,0 +1,15 @@
+{
+    "name": "Upright Piano",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Acoustic Piano",
+    "family": "piano",
+    "tags": [
+        "acoustic",
+        "piano",
+        "upright"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/upright_piano/UprightPianoKW-20220221.sfz",
+    "insertion_trim_db": 3.5
+}

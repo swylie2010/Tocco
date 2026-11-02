@@ -611,7 +611,7 @@ juce::var stylePackSchemaSummary() {
     root->setProperty("limits", "parameters <= 6 (2-8 named choices each), alternatives 1-3, steps <= 12 each, "
         "fan-out <= 2, notes <= 512, files <= 64 (.json .md .txt only, 1 MiB each, 4 MiB total)");
     root->setProperty("data_only", "Packs are data. No code, script, plug-in, model or network address is accepted.");
-    root->setProperty("guide", "docs/style-packs/AUTHORING.md");
+    root->setProperty("guide", "developer/style-packs/AUTHORING.md");
     return juce::var(root.get());
 }
 

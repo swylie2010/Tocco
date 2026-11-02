@@ -210,7 +210,16 @@ bool listVoicings(ChordGroup& g, const VoicingLimits& lim, OperationOutcome& out
     std::stable_sort(g.states.begin(), g.states.end(), [&](const Voicing& a, const Voicing& b) {
         return movement(g.original, a) < movement(g.original, b); });
     if (g.states.size() > kMaxVoicingsPerChord) g.states.resize(kMaxVoicingsPerChord);
-    if (g.states.empty()) { out.refusal = "No voicing of the chord at " + beatText(g.start) + " fits the declared limits."; return false; }
+    if (g.states.empty()) {
+        // F75 blind-author finding: name the limits, or an author cannot tell which one to change.
+        out.refusal = "No voicing of the chord at " + beatText(g.start) + " fits the declared limits: register "
+            + pitchName(lim.low, 0.0) + " to " + pitchName(lim.high, 0.0)
+            + (lim.keepBass ? ", the lowest voice keeps the chord's bass pitch class (keep_bass_pitch_class, default true)" : "")
+            + (lim.keepTop ? ", the top voice stays fixed (keep_top_voice)" : "")
+            + (lim.maxMove >= 0 ? ", each voice moves at most " + std::to_string(lim.maxMove) + " semitones" : "")
+            + ". Widen the register or relax one of these.";
+        return false;
+    }
     return true;
 }
 

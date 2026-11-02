@@ -78,6 +78,12 @@ struct SongCard {
     std::string derivationType;
     std::string derivationTimestamp;
 
+    // F72 stage 3: what Finish Song handed over and what the song's sounds are. Plain facts;
+    // the card never names an author or writes anything about the song the person did not.
+    std::vector<std::string> deliveredFiles;   // file names in the delivery folder
+    std::vector<std::string> soundsAndRights;  // one sentence per source of sound
+    bool hasSongNotes{false};                  // NOTES.txt was delivered
+
     static SongCard createFromProject(const ProjectState& project, const AudioMeasurements& measurements,
                                       const std::string& projectTitle = "Untitled", int renderedSampleRate = 44100);
     juce::var toVar() const;

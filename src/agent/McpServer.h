@@ -176,10 +176,10 @@ private:
     void executeSetLoopFavorite(const juce::var& reqId, const juce::var& args);
     juce::var buildLoopRow(const LoopAsset& asset) const;
     juce::var buildListLoopsResult(const LoopLibrary& library, bool includeFixtures,
-                                   int offset, int limit, const juce::String& view) const;
+                                   int offset, int limit, const juce::String& view, const juce::String& query = {}) const;
     juce::var listLoopsForExplicitFolder(const juce::File& folder, bool includeFixtures,
-                                         int offset, int limit, const juce::String& view) const;
-    juce::var listLoopsAggregate(bool includeFixtures, int offset, int limit, const juce::String& view) const;
+                                         int offset, int limit, const juce::String& view, const juce::String& query = {}) const;
+    juce::var listLoopsAggregate(bool includeFixtures, int offset, int limit, const juce::String& view, const juce::String& query = {}) const;
     void executeListTimingAnchors(const juce::var& reqId, const juce::var& args);
     void executeDetectTransients(const juce::var& reqId, const juce::var& args);
     void sendDetectTransientsQueued(const juce::var& reqId, const TimingEditorTarget& target,
@@ -198,6 +198,8 @@ private:
     };
     std::vector<CommandInfo> mRegistry;
     void initializeRegistry();
+    /** F68: compare_freeze as a bounded job (see McpServer.cpp). */
+    bool queueFreezeComparison(const juce::var& args, ProjectState& proj, AudioEngine& eng, std::string& outResult);
     /** F48 s3: quantize, listen, accept/discard, restore, anchor-in-place and groove tools. */
     void registerTimingQuantizeTools();
     void registerTimingProposalTools();
@@ -218,6 +220,7 @@ private:
 
     uint64_t mLastSerializedVersion{0};
     std::string mCachedShadowState;
+    std::string mLastPluginScanSnapshot;
     std::string mSessionToken;
     std::string mStartedAtIso;
     juce::File mIpcDir;

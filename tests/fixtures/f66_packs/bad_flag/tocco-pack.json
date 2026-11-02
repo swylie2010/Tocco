@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "kind": "loops",
+  "id": "f66-bad-flag",
+  "title": "F52 validator fixture",
+  "files": [
+    {
+      "path": "loops/pulse.wav",
+      "sha256": "62d8bf9fc5d1894094bb4e090987e15812c0b6ce64f13961df464bca8267a451"
+    },
+    {
+      "path": "loops/loops_index.json",
+      "sha256": "168bd4ecf6df1ad179bbe69c6085c49243205051910c61721274cbb83e041ad5"
+    },
+    {
+      "path": "PROVENANCE.json",
+      "sha256": "f79986ce4f7890b1b24563ee7dd5df6a0b283a8d4798ebe311fa2334e5de4fed"
+    }
+  ]
+}

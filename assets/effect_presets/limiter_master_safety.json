@@ -1,0 +1,8 @@
+{
+  "name": "Master Safety Ceiling",
+  "effect_type": "Limiter",
+  "parameters": {
+    "ceiling": -1.0,
+    "release": 80.0
+  }
+}

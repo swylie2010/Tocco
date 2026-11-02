@@ -1,0 +1,15 @@
+# Reviewed exceptions to the tautology sweep (R26 sitting 2).
+#
+# Format:  file:line | shape | reason
+#   file:line  the finding's location as the sweep prints it (a suffix match,
+#              so `test_x.cpp:42` is enough)
+#   shape      one of the seven shape names the sweep reports
+#   reason     why this one is not a defect, or which milestone owns closing
+#              it. REQUIRED -- check_tautologies.py refuses an entry with no
+#              reason, because an allowlist that does not say why is a
+#              switched-off check wearing a check's name.
+#
+# As of R26 sitting 2 this file is empty on purpose. The sweep reports 53
+# findings in tests/unit and is NOT a preflight gate yet; the decision to
+# make it one (which means either fixing each finding or writing its reason
+# here) belongs to a planning session. See the sitting-2 notes, section 2.

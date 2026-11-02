@@ -1,0 +1,8 @@
+{
+  "name": "Loud Bus Brickwall",
+  "effect_type": "Limiter",
+  "parameters": {
+    "ceiling": -3.0,
+    "release": 45.0
+  }
+}

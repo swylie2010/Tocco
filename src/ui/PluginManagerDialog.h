@@ -96,7 +96,7 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PluginManagerHeading)
 };
 
-class PluginManagerDialog : public juce::Component {
+class PluginManagerDialog : public juce::Component, private juce::Timer {
 public:
     static constexpr int kRowHeight = 26;
 
@@ -110,6 +110,7 @@ public:
         mListViewport.setScrollBarsShown(true, false);
         refreshList();
         setSize(680, 480);
+        startTimerHz(4);
     }
 
     /** Rebuild all three bands from the engine's current state. Side effects:
@@ -121,6 +122,7 @@ public:
         int y = 0;
         y = addFolderBand(y);
         y = addFoundBand(y);
+        y = addQuarantinedBand(y);
         y = addRemovedBand(y);
         mListContent.setSize(juce::jmax(1, mListViewport.getWidth() - 12), juce::jmax(1, y));
         mStatusLabel.setText(summaryLine(), juce::dontSendNotification);
@@ -153,6 +155,15 @@ public:
     juce::TextButton& addFolderButtonForTest() { return mAddFolderButton; }
 
 private:
+    /** Refresh asynchronous scan status on the message thread. */
+    void timerCallback() override {
+        mEngine.pollPluginScan();
+        const bool scanning = mEngine.getPluginScanStatus() == "scanning";
+        mScanButton.setButtonText(scanning ? "Cancel Scan" : "Scan All Plugins");
+        if (mWasScanning && !scanning) refreshList();
+        mWasScanning = scanning;
+    }
+    bool mWasScanning = false;
     void buildHeader() {
         mTitleLabel.setText("Tocco Plugin Manager", juce::dontSendNotification);
         mTitleLabel.setFont(juce::Font(17.0f, juce::Font::bold));
@@ -173,7 +184,9 @@ private:
         mScanButton.setButtonText("Scan All Plugins");
         mScanButton.setTooltip("Search the standard plugin folders, plus any folder you added below.");
         mScanButton.onClick = [this] {
-            mUndoStack.executeDirect(std::make_unique<ScanPluginsCommand>(mEngine), mProject);
+            if (mEngine.getPluginScanStatus() == "scanning")
+                mUndoStack.executeDirect(std::make_unique<CancelPluginScanCommand>(mEngine), mProject);
+            else mUndoStack.executeDirect(std::make_unique<ScanPluginsCommand>(mEngine), mProject);
             refreshList();
         };
         addAndMakeVisible(mScanButton);
@@ -276,6 +289,20 @@ private:
             addRow(text, "Remove",
                    quarantined ? juce::Colour(0xffffb86b) : juce::Colours::white,
                    [this, id] { runAndReport(std::make_unique<ExcludePluginCommand>(mEngine, id)); }, y);
+            y += kRowHeight;
+        }
+        return y;
+    }
+
+    /** Failed first scans have no descriptor; retain their paths and an explicit retry. */
+    int addQuarantinedBand(int y) {
+        const auto paths = mEngine.getQuarantinedPluginsList();
+        if (paths.empty()) return y;
+        y = addHeading("Quarantined paths -- failed or timed out while loading", y);
+        for (const auto& path : paths) {
+            addRow(juce::String(path), "Retry", juce::Colour(0xffffb86b), [this, path] {
+                runAndReport(std::make_unique<RescanPluginCommand>(mEngine, path));
+            }, y);
             y += kRowHeight;
         }
         return y;

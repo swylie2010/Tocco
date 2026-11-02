@@ -1,0 +1,20 @@
+{
+    "name": "Chiptune Lead",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Synth Lead",
+    "family": "synth_lead",
+    "tags": [
+        "synth",
+        "lead",
+        "8-bit",
+        "game"
+    ],
+    "type": "synth",
+    "wave_shape": 1,
+    "attack": 0.001,
+    "decay": 0.05,
+    "sustain": 0.9,
+    "release": 0.02,
+    "insertion_trim_db": -12.0
+}

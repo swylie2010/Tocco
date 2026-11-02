@@ -1,0 +1,1 @@
+child->waitForProcessToFinish( - 10 );

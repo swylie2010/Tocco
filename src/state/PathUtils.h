@@ -219,7 +219,7 @@ bool isRefShapeUnsafe(const std::string& storedRef);
 bool isIngestableAssetKind(const juce::File& file);
 
 /** Which kind of stored reference a visited site is. */
-enum class AssetRefKind { Region, Take, SfzInstrument, FrozenRender, ReferenceTrack };
+enum class AssetRefKind { Region, Take, SfzInstrument, FrozenRender, ReferenceTrack, Movie };
 
 /** Where in the song a visited reference lives, in words a person can read. */
 struct AssetRefSite {
@@ -259,6 +259,7 @@ void forEachAssetRef(ProjectT& project, Fn&& fn) {
             }
         }
     }
+    fn(project.movie.path, AssetRefSite{AssetRefKind::Movie, 0, 0, 0, {}, {}});
     fn(project.referenceTrackPath,
        AssetRefSite{AssetRefKind::ReferenceTrack, 0, 0, 0, std::string(), std::string()});
 }

@@ -7,6 +7,7 @@
 #include <agent/CollaborationProposals.h>
 #include <agent/FocusedMusicalContext.h>
 #include <theory/MusicalOperations.h>
+#include <theory/OperationFamily.h>
 #include <packs/StylePackStore.h>
 #include <algorithm>
 #include <cmath>
@@ -66,12 +67,13 @@ bool readRoles(const juce::var& req, std::map<std::string, std::string>& roles, 
     return true;
 }
 
-/** Which roles an operation may edit. An unassigned track is editable by every operation. */
+/** Which roles an operation may edit (its family's onlyRole). An unassigned track is editable by every operation. */
 bool roleEditable(const std::string& operation, const std::map<std::string, std::string>& roles, const std::string& trackId) {
     const auto found = roles.find(trackId);
     if (found == roles.end()) return true;
     if (found->second == "fixed") return false;
-    return operation != "propose_voicings" || found->second == "harmony";
+    const auto* family = findMusicalOperationFamily(operation);
+    return family == nullptr || family->onlyRole.empty() || found->second == family->onlyRole;
 }
 
 bool trackCanPlayCents(const Track& track) {
@@ -83,7 +85,8 @@ bool trackCanPlayCents(const Track& track) {
 
 bool trackTypeFits(const std::string& operation, const Track& track) {
     if (track.type == TrackType::Midi) return true;
-    return track.type == TrackType::Drummer && operation == "propose_rhythm_variants";
+    const auto* family = findMusicalOperationFamily(operation);
+    return track.type == TrackType::Drummer && family != nullptr && family->editsDrummerTracks;
 }
 
 PassageNote passageNote(const Track& t, const Region& r, const MidiNote& n) {
@@ -323,7 +326,8 @@ MusicalOptionsResult MusicalOptionStore::request(const ProjectState& live, const
     if (str(req, "source_revision") != focusedSongRevision(live) || str(req, "selection_revision") != focusedSelectionRevision(live))
         return {{}, "The song or selection changed since the context was read; read it again (stale revision)."};
     OperationInput in; in.operation = str(req, "operation");
-    if (!isKnownMusicalOperation(in.operation)) return {{}, "Unsupported musical operation '" + in.operation + "'."};
+    if (!isKnownMusicalOperation(in.operation))
+        return {{}, "Unsupported musical operation '" + in.operation + "'. Known: " + musicalOperationNamesText() + "."};
     std::string error; std::vector<std::string> assumptions;
     if (!passageRange(live, req, in.startBeat, in.endBeat, error) || !readScalars(req, in, assumptions, error)
         || !gatherNotes(live, req, in, error)) return {{}, error};

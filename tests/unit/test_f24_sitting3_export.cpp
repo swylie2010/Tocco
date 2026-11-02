@@ -68,7 +68,7 @@ TEST_CASE("F24 Sitting 3 — Export Progress, Cancel & Cleanup Proof", "[f24]") 
         if (tempWavFile.existsAsFile()) tempWavFile.deleteFile();
     }
 
-    SECTION("Progress callback tracks render and clamps high MP3 sample rates") {
+    SECTION("Progress callback tracks render; an MP3 rate the encoder lacks is refused, not changed") {
         juce::File mp3ExportFile = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("test_f24_progress_export.mp3");
         if (mp3ExportFile.existsAsFile()) mp3ExportFile.deleteFile();
 
@@ -77,8 +77,13 @@ TEST_CASE("F24 Sitting 3 — Export Progress, Cancel & Cleanup Proof", "[f24]") 
             if (p > maxProgressSeen) maxProgressSeen = p;
         };
 
-        // Pass 96000 Hz for MP3; command should clamp to 44100 Hz safely
-        RenderToFileCommand cmd(mp3ExportFile.getFullPathName().toStdString(), 0.0, 4.0, 96000, 16, "mp3", 256, nullptr, onProgress);
+        // F72: 96000 Hz MP3 is refused by name (it used to be written at 44100 and called done).
+        RenderToFileCommand refused(mp3ExportFile.getFullPathName().toStdString(), 0.0, 4.0, 96000, 16, "mp3", 256, nullptr, onProgress);
+        REQUIRE_FALSE(refused.execute(project));
+        REQUIRE(refused.getErrorMessage().find("mp3 export does not offer 96000 Hz") != std::string::npos);
+        REQUIRE_FALSE(mp3ExportFile.existsAsFile());
+
+        RenderToFileCommand cmd(mp3ExportFile.getFullPathName().toStdString(), 0.0, 4.0, 48000, 16, "mp3", 256, nullptr, onProgress);
         bool ok = cmd.execute(project);
 
         REQUIRE(ok);

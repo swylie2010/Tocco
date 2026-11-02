@@ -232,11 +232,17 @@ bool dropNested(juce::var& data, const char* parent, const char* key) {
     put(data, parent, nested);
     return true;
 }
+/** F75: older comparisons may go, but the newest question and answer always stay in the handoff. */
+bool dropOlderComparison(juce::var& data) {
+    const auto rows = data.getProperty("conversation", {}).getProperty("recent_comparisons", {});
+    return rows.isArray() && rows.getArray()->size() > 1 && dropNested(data, "conversation", "recent_comparisons");
+}
 bool trimEnvelope(juce::var& data) {
     int refs = 0, tracks = 0, chords = 0, sections = 0, tempo = 0, signatures = 0;
     while (!fits(data)) {
         if (dropLast(data, "follow_up_references")) ++refs;
         else if (dropNested(data, "conversation", "recent_decisions")) put(data, "conversation_details_omitted", true);
+        else if (dropOlderComparison(data)) put(data, "conversation_details_omitted", true);
         else if (dropLast(data, "tracks")) ++tracks;
         else if (dropNested(data, "harmony", "detected_chords")) ++chords;
         else if (dropNested(data, "sections", "spans")) ++sections;

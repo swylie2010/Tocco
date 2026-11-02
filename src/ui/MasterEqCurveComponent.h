@@ -77,9 +77,9 @@ inline float eqClampToParamRange(const char* paramId, float value) {
 }
 
 /** Which node a click at (x, y) has hold of, if any.
-    Peak is checked first: it is the node that moves in both directions, and when
-    the two sit on top of each other the one with more to change wins. */
-enum class EqDragNode { None, Peak, HighPass };
+    Peak and Shelf bands are checked first: they move in both frequency and gain,
+    and when two handles sit on top of each other the 2D band wins over a 1D cut. */
+enum class EqDragNode { None, Peak, HighPass, LowShelf, HighShelf, LowPass };
 
 /** How near a click has to land to count as grabbing a node, in pixels.
     Big enough for a mouse on a 55-pixel-tall strip; small enough that the two
@@ -99,6 +99,25 @@ inline EqDragNode eqNodeAtPoint(float peakFreqHz, float peakGainDb, float highPa
     return EqDragNode::None;
 }
 
+inline EqDragNode eqNodeAtPoint(const InsertEffect& eqFx, float x, float y, float width, float height) {
+    if (width <= 0.0f || height <= 0.0f) return EqDragNode::None;
+    auto rd = [&](const char* id, float def) {
+        auto it = eqFx.parameters.find(id);
+        return it != eqFx.parameters.end() ? it->second : def;
+    };
+    auto within2D = [&](float freqHz, float gainDb) {
+        const float dx = x - eqXForFrequency(freqHz, width);
+        const float dy = y - eqYForGainDb(gainDb, height);
+        return std::sqrt(dx * dx + dy * dy) <= kEqNodeGrabRadiusPx;
+    };
+    if (within2D(rd("peak_freq", 1000.0f), rd("peak_gain", 0.0f))) return EqDragNode::Peak;
+    if (within2D(rd("low_freq", 100.0f), rd("low_gain", eqFx.eqLowGain))) return EqDragNode::LowShelf;
+    if (within2D(rd("high_freq", 6000.0f), rd("high_gain", eqFx.eqHighGain))) return EqDragNode::HighShelf;
+    if (std::abs(x - eqXForFrequency(rd("hp_freq", 20.0f), width)) <= kEqNodeGrabRadiusPx) return EqDragNode::HighPass;
+    if (std::abs(x - eqXForFrequency(rd("lp_freq", 20000.0f), width)) <= kEqNodeGrabRadiusPx) return EqDragNode::LowPass;
+    return EqDragNode::None;
+}
+
 class MasterEqCurveComponent : public juce::Component {
 public:
     MasterEqCurveComponent() {
@@ -106,9 +125,12 @@ public:
     }
 
     void setEqEffect(const InsertEffect& eqFx) {
+        if (mDragging != EqDragNode::None) return;
         mEqFx = eqFx;
         repaint();
     }
+
+    const InsertEffect& eqEffect() const { return mEqFx; }
 
     void setMasterInserts(const std::vector<InsertEffect>& inserts) {
         // A refresh mid-drag would snap the node back to the stored value under
@@ -126,23 +148,20 @@ public:
     }
 
     /** Called on mouse-up with the parameters the drag changed, so MainComponent
-        can put them through SetInsertEffectParameterCommand and the drag lands on
-        the undo stack (rule S3: this component owns no commands). The first
-        argument is the EQ effect's id on the master chain. */
+        or BuiltInInsertEditorPanel can put them through SetInsertEffectParameterCommand
+        and the drag lands on the undo stack (rule S3: this component owns no commands). */
     std::function<void(const std::string& effectId,
                        const std::vector<std::pair<std::string, float>>& changed)> onBandDragged;
 
     void mouseDown(const juce::MouseEvent& e) override {
         if (mEqFx.type != EffectType::EQ) return;
         auto bounds = getLocalBounds().toFloat();
-        mDragging = eqNodeAtPoint(param("peak_freq", 1000.0f), param("peak_gain", 0.0f),
-                                  param("hp_freq", 20.0f),
-                                  static_cast<float>(e.x), static_cast<float>(e.y),
+        mDragging = eqNodeAtPoint(mEqFx, static_cast<float>(e.x), static_cast<float>(e.y),
                                   bounds.getWidth(), bounds.getHeight());
         if (mDragging != EqDragNode::None) {
-            mDragStartFreq = (mDragging == EqDragNode::Peak) ? param("peak_freq", 1000.0f)
-                                                             : param("hp_freq", 20.0f);
-            mDragStartGain = param("peak_gain", 0.0f);
+            mDragStartFreq = param(freqParamForNode(mDragging), defaultFreqForNode(mDragging));
+            const char* gainId = gainParamForNode(mDragging);
+            mDragStartGain = (gainId[0] != '\0') ? param(gainId, defaultGainForNode(mDragging)) : 0.0f;
             repaint();
         }
     }
@@ -150,53 +169,60 @@ public:
     void mouseDrag(const juce::MouseEvent& e) override {
         if (mDragging == EqDragNode::None) return;
         auto bounds = getLocalBounds().toFloat();
-        float freq = eqFrequencyForX(static_cast<float>(e.x), bounds.getWidth());
-        if (mDragging == EqDragNode::Peak) {
-            mEqFx.parameters["peak_freq"] = clampToParamRange("peak_freq", freq);
-            mEqFx.parameters["peak_gain"] = clampToParamRange("peak_gain", eqGainDbForY(static_cast<float>(e.y), bounds.getHeight()));
-        } else {
-            mEqFx.parameters["hp_freq"] = clampToParamRange("hp_freq", freq);
-        }
-        // The curve follows the finger. Without this the display only catches up
-        // when the command lands, and a drag that is doing something looks like a
-        // drag that is doing nothing.
+        const float freq = eqFrequencyForX(static_cast<float>(e.x), bounds.getWidth());
+        const char* freqId = freqParamForNode(mDragging);
+        if (freqId[0] != '\0')
+            writeInsertParameter(mEqFx, freqId, clampToParamRange(freqId, freq));
+        const char* gainId = gainParamForNode(mDragging);
+        if (gainId[0] != '\0')
+            writeInsertParameter(mEqFx, gainId, clampToParamRange(gainId, eqGainDbForY(static_cast<float>(e.y), bounds.getHeight())));
         repaint();
     }
 
     void mouseUp(const juce::MouseEvent&) override {
         if (mDragging == EqDragNode::None) return;
         std::vector<std::pair<std::string, float>> changed;
-        if (mDragging == EqDragNode::Peak) {
-            if (param("peak_freq", 1000.0f) != mDragStartFreq) changed.emplace_back("peak_freq", param("peak_freq", 1000.0f));
-            if (param("peak_gain", 0.0f) != mDragStartGain) changed.emplace_back("peak_gain", param("peak_gain", 0.0f));
-        } else {
-            if (param("hp_freq", 20.0f) != mDragStartFreq) changed.emplace_back("hp_freq", param("hp_freq", 20.0f));
+        const char* freqId = freqParamForNode(mDragging);
+        if (freqId[0] != '\0') {
+            const float curFreq = param(freqId, defaultFreqForNode(mDragging));
+            if (curFreq != mDragStartFreq) changed.emplace_back(freqId, curFreq);
+        }
+        const char* gainId = gainParamForNode(mDragging);
+        if (gainId[0] != '\0') {
+            const float curGain = param(gainId, defaultGainForNode(mDragging));
+            if (curGain != mDragStartGain) changed.emplace_back(gainId, curGain);
         }
         mDragging = EqDragNode::None;
-        // A click that moved nothing issues nothing: an undo step for a gesture
-        // that changed no sound is an undo step that hides a real one.
         if (!changed.empty() && onBandDragged) onBandDragged(mEqFx.id, changed);
         repaint();
     }
 
     float getGainDbAtFrequency(float freqHz, double sampleRate = 44100.0) const {
-        if (mEqFx.type != EffectType::EQ || mEqFx.isBypassed) {
-            return 0.0f;
+        if (mEqFx.type != EffectType::EQ || mEqFx.isBypassed) return 0.0f;
+        const float hpFreq = param("hp_freq", 20.0f);
+        const float hpQ = param("hp_q", 0.707f);
+        const float lowFreq = param("low_freq", 100.0f);
+        const float lowGain = param("low_gain", mEqFx.eqLowGain);
+        const float peakFreq = param("peak_freq", 1000.0f);
+        const float peakQ = param("peak_q", 0.707f);
+        const float peakGain = param("peak_gain", 0.0f);
+        const float highFreq = param("high_freq", 8000.0f);
+        const float highGain = param("high_gain", mEqFx.eqHighGain);
+        const float lpFreq = param("lp_freq", 20000.0f);
+        const float lpQ = param("lp_q", 0.707f);
+
+        auto hp = juce::dsp::IIR::Coefficients<float>::makeHighPass(sampleRate, hpFreq, hpQ);
+        auto low = juce::dsp::IIR::Coefficients<float>::makeLowShelf(sampleRate, lowFreq, 0.707f, std::pow(10.0f, lowGain / 20.0f));
+        auto peak = juce::dsp::IIR::Coefficients<float>::makePeakFilter(sampleRate, peakFreq, peakQ, std::pow(10.0f, peakGain / 20.0f));
+        auto high = juce::dsp::IIR::Coefficients<float>::makeHighShelf(sampleRate, highFreq, 0.707f, std::pow(10.0f, highGain / 20.0f));
+        float totalMag = (hp ? static_cast<float>(hp->getMagnitudeForFrequency(freqHz, sampleRate)) : 1.0f)
+                       * (low ? static_cast<float>(low->getMagnitudeForFrequency(freqHz, sampleRate)) : 1.0f)
+                       * (peak ? static_cast<float>(peak->getMagnitudeForFrequency(freqHz, sampleRate)) : 1.0f)
+                       * (high ? static_cast<float>(high->getMagnitudeForFrequency(freqHz, sampleRate)) : 1.0f);
+        if (lpFreq < 19999.0f) {
+            auto lp = juce::dsp::IIR::Coefficients<float>::makeLowPass(sampleRate, lpFreq, lpQ);
+            if (lp) totalMag *= static_cast<float>(lp->getMagnitudeForFrequency(freqHz, sampleRate));
         }
-
-        float hpFreq = mEqFx.parameters.count("hp_freq") ? mEqFx.parameters.at("hp_freq") : 20.0f;
-        float hpQ = mEqFx.parameters.count("hp_q") ? mEqFx.parameters.at("hp_q") : 0.707f;
-        float peakFreq = mEqFx.parameters.count("peak_freq") ? mEqFx.parameters.at("peak_freq") : 1000.0f;
-        float peakQ = mEqFx.parameters.count("peak_q") ? mEqFx.parameters.at("peak_q") : 0.707f;
-        float peakGain = mEqFx.parameters.count("peak_gain") ? mEqFx.parameters.at("peak_gain") : 0.0f;
-
-        auto hpCoeffs = juce::dsp::IIR::Coefficients<float>::makeHighPass(sampleRate, hpFreq, hpQ);
-        auto peakCoeffs = juce::dsp::IIR::Coefficients<float>::makePeakFilter(sampleRate, peakFreq, peakQ, std::pow(10.0f, peakGain / 20.0f));
-
-        float magHp = hpCoeffs ? hpCoeffs->getMagnitudeForFrequency(freqHz, sampleRate) : 1.0f;
-        float magPeak = peakCoeffs ? peakCoeffs->getMagnitudeForFrequency(freqHz, sampleRate) : 1.0f;
-
-        float totalMag = magHp * magPeak;
         return (totalMag > 1e-6f) ? (20.0f * std::log10(totalMag)) : -120.0f;
     }
 
@@ -254,14 +280,9 @@ public:
         g.setColour(juce::Colour(0xff00e5ff)); // Vibrant cyan
         g.strokePath(curvePath, juce::PathStrokeType(2.0f));
 
-        // The two handles. Until F33c s3 the curve had none: it was a drawing of
-        // an EQ nobody could touch, and nothing on screen said the numbers came
-        // from somewhere else. A control the user cannot see is not a control.
+        // The five band handles (F33c s3 + F69): HighPass, LowShelf, Peak, HighShelf, LowPass.
         if (mEqFx.type == EffectType::EQ) {
-            drawNode(g, freqToX(param("peak_freq", 1000.0f), width),
-                     dbToY(param("peak_gain", 0.0f), height), mDragging == EqDragNode::Peak);
-            drawNode(g, freqToX(param("hp_freq", 20.0f), width),
-                     dbToY(0.0f, height), mDragging == EqDragNode::HighPass);
+            drawEqHandles(g, width, height);
         }
     }
 
@@ -270,6 +291,51 @@ private:
     EqDragNode mDragging{EqDragNode::None};
     float mDragStartFreq{0.0f};
     float mDragStartGain{0.0f};
+
+    void drawEqHandles(juce::Graphics& g, float width, float height) const {
+        drawNode(g, freqToX(param("hp_freq", 20.0f), width), dbToY(0.0f, height), mDragging == EqDragNode::HighPass);
+        drawNode(g, freqToX(param("low_freq", 100.0f), width), dbToY(param("low_gain", mEqFx.eqLowGain), height), mDragging == EqDragNode::LowShelf);
+        drawNode(g, freqToX(param("peak_freq", 1000.0f), width), dbToY(param("peak_gain", 0.0f), height), mDragging == EqDragNode::Peak);
+        drawNode(g, freqToX(param("high_freq", 6000.0f), width), dbToY(param("high_gain", mEqFx.eqHighGain), height), mDragging == EqDragNode::HighShelf);
+        drawNode(g, freqToX(param("lp_freq", 20000.0f), width), dbToY(0.0f, height), mDragging == EqDragNode::LowPass);
+    }
+
+    static const char* freqParamForNode(EqDragNode node) {
+        switch (node) {
+            case EqDragNode::Peak: return "peak_freq";
+            case EqDragNode::LowShelf: return "low_freq";
+            case EqDragNode::HighShelf: return "high_freq";
+            case EqDragNode::HighPass: return "hp_freq";
+            case EqDragNode::LowPass: return "lp_freq";
+            default: return "";
+        }
+    }
+
+    static const char* gainParamForNode(EqDragNode node) {
+        switch (node) {
+            case EqDragNode::Peak: return "peak_gain";
+            case EqDragNode::LowShelf: return "low_gain";
+            case EqDragNode::HighShelf: return "high_gain";
+            default: return "";
+        }
+    }
+
+    static float defaultFreqForNode(EqDragNode node) {
+        switch (node) {
+            case EqDragNode::Peak: return 1000.0f;
+            case EqDragNode::LowShelf: return 100.0f;
+            case EqDragNode::HighShelf: return 6000.0f;
+            case EqDragNode::HighPass: return 20.0f;
+            case EqDragNode::LowPass: return 20000.0f;
+            default: return 1000.0f;
+        }
+    }
+
+    float defaultGainForNode(EqDragNode node) const {
+        if (node == EqDragNode::LowShelf) return mEqFx.eqLowGain;
+        if (node == EqDragNode::HighShelf) return mEqFx.eqHighGain;
+        return 0.0f;
+    }
 
     /** A grab handle: filled while it is being dragged, hollow the rest of the
         time, so the user can tell which one they have hold of. */

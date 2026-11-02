@@ -1,0 +1,11 @@
+{
+  "name": "Vocal Leveler",
+  "effect_type": "Compressor",
+  "parameters": {
+    "threshold": -18.0,
+    "ratio": 3.5,
+    "attack": 12.0,
+    "release": 120.0,
+    "makeup_gain": 3.5
+  }
+}

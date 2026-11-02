@@ -244,11 +244,15 @@ TEST_CASE("F24 Sitting 1: Placeholder Loop Generator Stamp", "[f24][sitting1]") 
 
     int placeholders = 0;
     int starters = 0;
+    int rangeLoops = 0;
     for (int i = 0; i < loopsArr->size(); ++i) {
         auto* loopObj = loopsArr->getReference(i).getDynamicObject();
         REQUIRE(loopObj != nullptr);
         if (static_cast<bool>(loopObj->getProperty("starter_pack"))) {
             ++starters;
+            REQUIRE_FALSE(static_cast<bool>(loopObj->getProperty("placeholder")));
+        } else if (static_cast<bool>(loopObj->getProperty("range_pack"))) {
+            ++rangeLoops;
             REQUIRE_FALSE(static_cast<bool>(loopObj->getProperty("placeholder")));
         } else {
             ++placeholders;
@@ -257,4 +261,5 @@ TEST_CASE("F24 Sitting 1: Placeholder Loop Generator Stamp", "[f24][sitting1]") 
     }
     REQUIRE(placeholders >= 128);
     REQUIRE(starters == 48);
+    REQUIRE(rangeLoops == 192);
 }

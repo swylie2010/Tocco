@@ -446,7 +446,7 @@ bool isIngestableAssetKind(const juce::File& file) {
     // this program, plus the two instrument/score kinds a track can reference.
     return ext == ".wav" || ext == ".aiff" || ext == ".aif" || ext == ".flac"
         || ext == ".ogg" || ext == ".mp3"  || ext == ".wma" || ext == ".m4a"
-        || ext == ".sfz" || ext == ".mid"  || ext == ".midi";
+        || ext == ".mp4" || ext == ".sfz" || ext == ".mid"  || ext == ".midi";
 }
 
 

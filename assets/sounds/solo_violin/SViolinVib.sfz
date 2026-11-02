@@ -5,6 +5,7 @@
 //   https://github.com/sgossner/VSCO-2-CE -- licence CC0 1.0 (Versilian Studios / Sam Gossner)
 // Changes: samples converted WAV -> FLAC losslessly; default_path folded into each
 //   sample= path so the instrument names only files inside assets/sounds/solo_violin/.
+// Changes (F64 corpus check): soft layers' volume= rebalanced for Tocco's velocity curve by tools/f64_content/balance_velocity_layers.py
 
 <control>
 
@@ -64,7 +65,7 @@ hikey=82
 pitch_keycenter=81
 lovel=0
 hivel=62
-volume=21
+volume=27.5
 
 
 <region>
@@ -74,7 +75,7 @@ hikey=94
 pitch_keycenter=93
 lovel=0
 hivel=62
-volume=21
+volume=42.5
 
 
 <region>
@@ -85,7 +86,7 @@ hikey=61
 pitch_keycenter=60
 lovel=0
 hivel=62
-volume=21
+volume=29.8
 
 
 <region>
@@ -115,7 +116,7 @@ hikey=96
 pitch_keycenter=96
 lovel=0
 hivel=62
-volume=21
+volume=12.2
 
 
 <region>
@@ -135,7 +136,7 @@ hikey=77
 pitch_keycenter=76
 lovel=0
 hivel=62
-volume=21
+volume=30.5
 
 
 <region>
@@ -145,7 +146,7 @@ hikey=89
 pitch_keycenter=88
 lovel=0
 hivel=62
-volume=21
+volume=25.4
 
 
 <region>
@@ -165,7 +166,7 @@ hikey=67
 pitch_keycenter=67
 lovel=0
 hivel=62
-volume=21
+volume=28
 
 
 <region>
@@ -175,7 +176,7 @@ hikey=79
 pitch_keycenter=79
 lovel=0
 hivel=62
-volume=21
+volume=31.9
 
 
 <region>
@@ -185,7 +186,7 @@ hikey=91
 pitch_keycenter=91
 lovel=0
 hivel=62
-volume=21
+volume=41
 
 
 <region>

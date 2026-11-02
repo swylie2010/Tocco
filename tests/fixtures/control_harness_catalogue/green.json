@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "manifest_count": 1,
+  "cases": [
+    {
+      "id": "fixture.md|GUI|src/Fake.cpp|\"Play\"|TransportPlayCommand",
+      "spec": "fixture.md",
+      "surface": "GUI",
+      "source": "src/Fake.cpp",
+      "symbol": "Play",
+      "command": "TransportPlayCommand",
+      "manifest": "- Fixture play: GUI src/Fake.cpp:\"Play\" -> TransportPlayCommand",
+      "coverage": "control",
+      "geometry_key": "play_btn",
+      "limit": ""
+    }
+  ]
+}

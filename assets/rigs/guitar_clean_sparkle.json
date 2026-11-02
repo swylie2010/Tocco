@@ -1,0 +1,51 @@
+{
+  "schema": "tocco.rig/1",
+  "name": "Clean Sparkle",
+  "family": "guitar",
+  "path": "guitar_clean",
+  "description": "A bright, open clean sound for chords and arpeggios, lightly evened out, with a small room.",
+  "stages": [
+    {
+      "stage": "comp",
+      "type": "Compressor",
+      "parameters": {
+        "threshold": -24.0,
+        "ratio": 3.0,
+        "attack": 15.0,
+        "release": 150.0,
+        "makeup_gain": 3.0
+      },
+      "enabled": true
+    },
+    {
+      "stage": "amp",
+      "type": "AmpSim",
+      "parameters": {
+        "amp_model": 1.0,
+        "input_gain": 0.0,
+        "gain": 3.0,
+        "bass": 1.0,
+        "mid": 0.0,
+        "treble": 3.0,
+        "presence": 2.0,
+        "master": 1.195,
+        "cab_model": 1.0,
+        "mic_position": 0.1,
+        "cab_sim": 1.0
+      },
+      "enabled": true
+    },
+    {
+      "stage": "reverb",
+      "type": "Reverb",
+      "parameters": {
+        "room_size": 0.45,
+        "damping": 0.5,
+        "wet_level": 0.108,
+        "dry_level": 0.5,
+        "width": 1.0
+      },
+      "enabled": true
+    }
+  ]
+}

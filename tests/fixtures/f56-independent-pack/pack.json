@@ -1,0 +1,186 @@
+{
+  "schema": "tocco.style-pack.1",
+  "id": "codex.sparse-offbeat-support",
+  "version": "1.0.0",
+  "name": "Sparse Offbeat Support",
+  "description": "Late chord responses that leave the beginning of each bar open for a vocal.",
+  "creator": "Codex — independent F55 authoring exercise, 2026-10-04",
+  "license": "CC0-1.0",
+  "source": "Original explicit onset patterns; no corpus or authenticity claim.",
+  "operation_api": {
+    "min": 1,
+    "below": 2
+  },
+  "tuning": {
+    "system": "12-tet",
+    "period": "2:1"
+  },
+  "meter": [
+    4,
+    4
+  ],
+  "sounds_for": [
+    "acoustic_piano"
+  ],
+  "roles": {
+    "accompaniment": {
+      "song_roles": [
+        "harmony"
+      ],
+      "edits": true,
+      "required": true
+    },
+    "lead": {
+      "song_roles": [
+        "melody"
+      ],
+      "edits": false,
+      "required": false
+    }
+  },
+  "limits": {
+    "max_notes": 128,
+    "max_onsets_per_bar": 2,
+    "max_range_beats": 64
+  },
+  "seed": 11,
+  "parameters": [
+    {
+      "id": "length",
+      "question": "How long the response rings",
+      "measures": "mean_length",
+      "default": "brief",
+      "choices": [
+        {
+          "id": "brief",
+          "label": "Brief",
+          "value": 0.2
+        },
+        {
+          "id": "held",
+          "label": "Held a little longer",
+          "value": 0.35
+        }
+      ]
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "A",
+      "label": "Two late dyads",
+      "differences": {
+        "role": "Accompaniment; lead remains unchanged",
+        "density": "2 strikes per bar, 2 notes per strike",
+        "register": "Keeps source register",
+        "rhythm": "Quarter-note beat positions [1.5, 3.5]",
+        "voicing": "Lowest and highest chord tones"
+      },
+      "steps": [
+        {
+          "id": "thin",
+          "op": "keep_voices",
+          "input": "passage",
+          "args": {
+            "count": 2
+          }
+        },
+        {
+          "id": "answer",
+          "op": "strike_pattern",
+          "input": "thin",
+          "args": {
+            "onsets": [
+              1.5,
+              3.5
+            ],
+            "gate": {
+              "param": "length"
+            },
+            "accents": [
+              0.6
+            ]
+          }
+        }
+      ],
+      "output": "answer",
+      "checks": [
+        {
+          "check": "max_notes_per_onset",
+          "count": 2
+        },
+        {
+          "check": "onsets_on_grid",
+          "grid": 0.5
+        },
+        {
+          "check": "onsets_per_bar_between",
+          "min": 2,
+          "max": 2
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "label": "One low pickup",
+      "differences": {
+        "role": "Accompaniment; lead remains unchanged",
+        "density": "1 strikes per bar, 1 notes per strike",
+        "register": "Keeps source register",
+        "rhythm": "Quarter-note beat positions [2.5]",
+        "voicing": "Lowest chord tone only"
+      },
+      "steps": [
+        {
+          "id": "thin",
+          "op": "keep_voices",
+          "input": "passage",
+          "args": {
+            "count": 1
+          }
+        },
+        {
+          "id": "answer",
+          "op": "strike_pattern",
+          "input": "thin",
+          "args": {
+            "onsets": [
+              2.5
+            ],
+            "gate": {
+              "param": "length"
+            },
+            "accents": [
+              0.6
+            ]
+          }
+        }
+      ],
+      "output": "answer",
+      "checks": [
+        {
+          "check": "max_notes_per_onset",
+          "count": 1
+        },
+        {
+          "check": "onsets_on_grid",
+          "grid": 0.5
+        },
+        {
+          "check": "onsets_per_bar_between",
+          "min": 1,
+          "max": 1
+        }
+      ]
+    }
+  ],
+  "guidance": "guidance.md",
+  "demonstration": {
+    "input": "demo_input.json",
+    "expected": "demo_expected.json"
+  },
+  "files": {
+    "demo_expected.json": "cf97a0defa2dbb03f9effecac9139fb171430fa036280b62704ecadb8e05d561",
+    "demo_input.json": "aceda972d7a1e704127c9a24f92669aa732011f7d75b7408e10b9d222eda5b74",
+    "guidance.md": "700e912d4f1e6a459ad4c4203cfe3f50f0932bba3ba02444b20c075e4a283e96"
+  }
+}

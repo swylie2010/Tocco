@@ -18,6 +18,7 @@
 #include <cmath>
 #include <iomanip>
 #include <memory>
+#include <set>
 #include <sstream>
 
 using namespace MusiqueBox;
@@ -45,11 +46,19 @@ std::pair<float, int> rawPeakAndCentre(AudioEngine& engine, const juce::File& sf
     std::vector<SampledInstrumentSound> sounds; std::string error;
     REQUIRE(engine.validateAndParseSFZ(sfz.getFullPathName().toStdString(), sounds, error));
     float peak = 0.0f; int lo = 127, hi = 0;
+    std::set<int> mapped;
     for (const auto& s : sounds) {
         peak = std::max(peak, s.buffer->getMagnitude(0, s.buffer->getNumSamples()));
         lo = std::min(lo, s.loNote); hi = std::max(hi, s.hiNote);
+        for (int k = std::max(0, s.loNote); k <= std::min(115, s.hiNote); ++k) mapped.insert(k);
     }
-    return {peak, std::clamp((lo + hi) / 2, std::max(lo, 0), std::min(hi, 115))};
+    // The mapped key nearest the middle: a drum kit's middle key may have no drum, and
+    // since F64 an unanswered key is silent (it used to play a sine, which this test
+    // then measured as "the drum kit"). 2026-10-13.
+    const int middle = std::clamp((lo + hi) / 2, std::max(lo, 0), std::min(hi, 115));
+    if (mapped.empty()) return {peak, middle};
+    return {peak, *std::min_element(mapped.begin(), mapped.end(),
+                                    [middle](int a, int b) { return std::abs(a - middle) < std::abs(b - middle); })};
 }
 
 ProjectState phraseSong(const juce::File& sfz, int root) {

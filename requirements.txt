@@ -1,0 +1,12 @@
+# Python packages Tocco's checks and tests use, at the versions they were last run with
+# (F76, 2026-10-29, Python 3.14.2). Install with:  python -m pip install -r requirements.txt
+#
+# numpy is REQUIRED to build: preflight's asset gate measures shipped audio with it.
+# The rest are used only by the end-to-end tests named beside them.
+numpy==2.5.1    # preflight asset gate; tests/e2e/test_f52_installed.py, test_f61_quality.py
+psutil==7.2.2   # tests/e2e/test_guest_protocol.py, test_guest_footprint.py
+pypdf==6.13.2   # tests/e2e/test_f60_portable_score.py, test_f60_read_play_edit.py
+pytest==9.0.3   # two e2e files are pytest tests (test_guest_footprint, test_open_when_ready);
+                # every other one runs alone with `python <file>`
+# Optional, not installed by this file: onnxruntime lets guest/stub_guest.py load a local
+# voice model. Without it the singing helper uses its built-in placeholder voice.

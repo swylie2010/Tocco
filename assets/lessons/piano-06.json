@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "id": "piano-06",
+  "version": 1,
+  "task_id": "main",
+  "title": "A broken C chord",
+  "instrument": "piano",
+  "order": 6,
+  "explanation": "A C major chord contains C, E and G. Play these separately with right-hand fingers 1, 3 and 5: C-E-G-E, twice.",
+  "practice_hint": "Listen to how three notes belong together. Do not hold them together in this task.",
+  "assessment": "midi_notes",
+  "assessment_note": "Pitch and note starts only. Timing target is +/-80 ms after input compensation. Quiet input, unavailable input and uncertain pitch are not a poor-performance score.",
+  "tempo_bpm": 60,
+  "practice_start_beat": 0,
+  "practice_end_beat": 8,
+  "license": "CC0-1.0",
+  "author": "Tocco",
+  "media": [],
+  "chord_reference": "C major: C4 E4 G4; fingers 1 3 5",
+  "events": [
+    {
+      "beat": 0,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 1,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 2,
+      "duration_beats": 0.8,
+      "note": 67,
+      "velocity": 0.63
+    },
+    {
+      "beat": 3,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 4,
+      "duration_beats": 0.8,
+      "note": 60,
+      "velocity": 0.63
+    },
+    {
+      "beat": 5,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    },
+    {
+      "beat": 6,
+      "duration_beats": 0.8,
+      "note": 67,
+      "velocity": 0.63
+    },
+    {
+      "beat": 7,
+      "duration_beats": 0.8,
+      "note": 64,
+      "velocity": 0.63
+    }
+  ]
+}
+

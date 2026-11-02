@@ -1,0 +1,339 @@
+{
+  "$comment": "A Tocco style pack: data only, written by an outside author from the published AUTHORING.md alone.",
+  "schema": "tocco.style-pack.1",
+  "id": "blindauthor.offbeat-skank",
+  "version": "1.0.0",
+  "name": "Offbeat Skank",
+  "description": "Re-plays a chords part as short, thin chords that stay off the downbeat, kept below the melody. Option A chops on beats 2 and 4 (once or twice each); option B plays one fuller chord per bar on beat 3 for a sparse half-time feel. One simple offbeat-chop idea; it does not claim to capture reggae or any whole tradition.",
+  "creator": "F75 blind author (Claude, outside-author exercise)",
+  "license": "CC0-1.0",
+  "source": "Written on 2026-10-28 from general offbeat-chop rhythms (chords on 2 and 4, a double chop, a single chord on beat 3); no recording, score or corpus was used.",
+  "operation_api": {
+    "min": 1,
+    "below": 2
+  },
+  "tuning": {
+    "system": "12-tet",
+    "period": "2:1"
+  },
+  "meter": [
+    4,
+    4
+  ],
+  "sounds_for": [
+    "electric_piano",
+    "acoustic_piano"
+  ],
+  "roles": {
+    "accompaniment": {
+      "song_roles": [
+        "harmony"
+      ],
+      "edits": true,
+      "required": true
+    },
+    "lead": {
+      "song_roles": [
+        "melody"
+      ],
+      "edits": false,
+      "required": false
+    }
+  },
+  "limits": {
+    "max_notes": 512,
+    "max_onsets_per_bar": 8,
+    "max_range_beats": 64
+  },
+  "seed": 23,
+  "parameters": [
+    {
+      "id": "chop",
+      "question": "How many chops on beats 2 and 4 (option A)",
+      "measures": "onset_count",
+      "default": "single",
+      "help": "A double chop adds a quick second hit just after each one.",
+      "choices": [
+        {
+          "id": "single",
+          "label": "One chop on 2 and on 4",
+          "value": [
+            1,
+            3
+          ]
+        },
+        {
+          "id": "double",
+          "label": "Double chop (two quick hits on 2 and on 4)",
+          "value": [
+            1,
+            1.25,
+            3,
+            3.25
+          ]
+        }
+      ]
+    },
+    {
+      "id": "voices",
+      "question": "How full each chop is (option A)",
+      "measures": "notes_per_onset",
+      "default": "three",
+      "help": "Two notes is the thinnest and leaves the most room.",
+      "choices": [
+        {
+          "id": "two",
+          "label": "Two notes",
+          "value": 2
+        },
+        {
+          "id": "three",
+          "label": "Three notes",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": "register",
+      "question": "Where the chords sit",
+      "measures": "mean_pitch",
+      "default": "middle",
+      "help": "Lower is rounder; middle is brighter and cuts through.",
+      "choices": [
+        {
+          "id": "low",
+          "label": "Low",
+          "value": {
+            "low": 40,
+            "high": 62
+          }
+        },
+        {
+          "id": "middle",
+          "label": "Middle",
+          "value": {
+            "low": 45,
+            "high": 69
+          }
+        }
+      ]
+    },
+    {
+      "id": "length",
+      "question": "How long each chord rings",
+      "measures": "mean_length",
+      "default": "short",
+      "help": "Short is the choppy sound; ringing lets the chord hang.",
+      "choices": [
+        {
+          "id": "short",
+          "label": "Short and choppy",
+          "value": 0.25
+        },
+        {
+          "id": "ringing",
+          "label": "Ringing",
+          "value": 0.8
+        }
+      ]
+    },
+    {
+      "id": "accent",
+      "question": "Loud and soft chops (option A)",
+      "measures": "velocity_contrast",
+      "default": "even",
+      "help": "Uneven makes every second chop softer.",
+      "choices": [
+        {
+          "id": "even",
+          "label": "All the same",
+          "value": [
+            0.75
+          ]
+        },
+        {
+          "id": "uneven",
+          "label": "Loud then soft",
+          "value": [
+            0.9,
+            0.5
+          ]
+        }
+      ]
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "A",
+      "label": "Skank: short, thin chords on beats 2 and 4, nothing on 1 and 3. Usually light and bouncy.",
+      "differences": {
+        "role": "accompaniment that stays off the downbeat and leaves it to bass and drums",
+        "density": "sparse: two chops a bar, or four with the double chop",
+        "register": "the register you choose, kept below the melody",
+        "rhythm": "straight, on beats 2 and 4 only (with an optional quick second hit)",
+        "voicing": "close chords thinned to two or three notes"
+      },
+      "steps": [
+        {
+          "id": "voiced",
+          "op": "voice_chords",
+          "input": "passage",
+          "args": {
+            "strategy": "close_position",
+            "register": {
+              "param": "register"
+            }
+          }
+        },
+        {
+          "id": "thinned",
+          "op": "keep_voices",
+          "input": "voiced",
+          "args": {
+            "count": {
+              "param": "voices"
+            }
+          }
+        },
+        {
+          "id": "chopped",
+          "op": "strike_pattern",
+          "input": "thinned",
+          "args": {
+            "onsets": {
+              "param": "chop"
+            },
+            "gate": {
+              "param": "length"
+            },
+            "accents": {
+              "param": "accent"
+            }
+          }
+        },
+        {
+          "id": "under",
+          "op": "stay_below_role",
+          "input": "chopped",
+          "args": {
+            "role": "lead"
+          }
+        }
+      ],
+      "output": "under",
+      "checks": [
+        {
+          "check": "onsets_on_grid",
+          "grid": 0.25
+        },
+        {
+          "check": "register_within",
+          "register": {
+            "param": "register"
+          }
+        },
+        {
+          "check": "stay_below_role",
+          "role": "lead"
+        },
+        {
+          "check": "max_notes_per_onset",
+          "count": 3
+        },
+        {
+          "check": "onsets_per_bar_between",
+          "min": 2,
+          "max": 4
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "label": "Drop on three: one fuller chord per bar, on beat 3 only. Usually the sparsest, a half-time feel.",
+      "differences": {
+        "role": "accompaniment that marks only the middle of each bar",
+        "density": "sparsest: one chord a bar",
+        "register": "the register you choose, kept below the melody",
+        "rhythm": "a single hit on beat 3, beats 1, 2 and 4 left empty",
+        "voicing": "open (spread) four-note chords, moved by whole octaves into the register you choose"
+      },
+      "steps": [
+        {
+          "id": "spread",
+          "op": "voice_chords",
+          "input": "passage",
+          "args": {
+            "strategy": "open_position"
+          }
+        },
+        {
+          "id": "placed",
+          "op": "fold_into_register",
+          "input": "spread",
+          "args": {
+            "register": {
+              "param": "register"
+            }
+          }
+        },
+        {
+          "id": "dropped",
+          "op": "strike_pattern",
+          "input": "placed",
+          "args": {
+            "onsets": [
+              2
+            ],
+            "gate": {
+              "param": "length"
+            }
+          }
+        },
+        {
+          "id": "under",
+          "op": "stay_below_role",
+          "input": "dropped",
+          "args": {
+            "role": "lead"
+          }
+        }
+      ],
+      "output": "under",
+      "checks": [
+        {
+          "check": "onsets_on_grid",
+          "grid": 1
+        },
+        {
+          "check": "register_within",
+          "register": {
+            "param": "register"
+          }
+        },
+        {
+          "check": "stay_below_role",
+          "role": "lead"
+        },
+        {
+          "check": "max_notes_per_onset",
+          "count": 4
+        },
+        {
+          "check": "onsets_per_bar_between",
+          "min": 1,
+          "max": 1
+        }
+      ]
+    }
+  ],
+  "guidance": "guidance.md",
+  "demonstration": {
+    "input": "demo_input.json",
+    "expected": "demo_expected.json"
+  },
+  "files": {
+    "demo_expected.json": "9e467697815f2d26299c474fed2ecdd66d5b2e81eba828f0df3812e846e76bc4",
+    "demo_input.json": "22d8b43cce6902ca6596858c8333ba3bf8040dfc2745c93ae66572f091c214cc",
+    "guidance.md": "5a74c3d0ebca449e876cfe491c3327b1aaefe77ebda7d3671abd5edab4885abb"
+  }
+}

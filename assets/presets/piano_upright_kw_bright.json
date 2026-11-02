@@ -1,0 +1,16 @@
+{
+    "name": "Bright Upright",
+    "generated_by": "tools/f64_content/generate_shelf_presets.py",
+    "schema": "tocco.patch/1",
+    "category": "Acoustic Piano",
+    "family": "piano",
+    "tags": [
+        "acoustic",
+        "piano",
+        "upright",
+        "bright"
+    ],
+    "type": "sfz",
+    "sfz_path": "assets/sounds/upright_piano_bright/UprightPianoKW-small-bright-20190703.sfz",
+    "insertion_trim_db": 2.5
+}

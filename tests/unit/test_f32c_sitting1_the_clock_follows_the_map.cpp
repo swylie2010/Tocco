@@ -339,35 +339,36 @@ TEST_CASE("F32c s1: a song with no tempo map renders exactly as a song at one te
 
 TEST_CASE("F32c s1: the twenty-minute render ceiling is measured on the map, not on the scalar",
           "[f32c][f32c_sitting1][tempo][render]") {
-    // 2,200 beats of a song whose tempo drops to 55 BPM at beat 200, by hand:
-    //   beats    0 ->  200 at 120 BPM =  200 * 60/120 =   100.000 s
-    //   beats  200 -> 2200 at  55 BPM = 2000 * 60/55  = 2181.818 s
+    // F73 moved the ceiling from 20 minutes to 3 hours (10,800 s); the rule this case
+    // guards -- the ceiling is judged on the tempo map -- is unchanged. Its title keeps
+    // the old name so its history can be followed. 8,000 beats of a song whose tempo
+    // drops to 30 BPM at beat 200, by hand:
+    //   beats    0 ->  200 at 120 BPM =  200 * 60/120 =    100 s
+    //   beats  200 -> 8000 at  30 BPM = 7800 * 60/30  = 15,600 s
     //                                                   ----------
-    //                                                   2281.818 s
-    // The scalar answer -- 2200 beats at the project's 120 BPM -- is 1100 s, and
-    // 1100 is under the 1200-second ceiling while 2281 is over it. Before this
-    // sitting the guard was handed the scalar, so it waved through a render more
-    // than twice as long as it is allowed to be.
+    //                                                   15,700 s = 261.7 minutes
+    // The scalar answer -- 8000 beats at the project's 120 BPM -- is 4,000 s, under the
+    // 10,800-second ceiling, while 15,700 is over it.
     ProjectState project;
     project.bpm = 120.0;
     project.tempoMap.events.push_back(TempoEvent{"tmp_1", 0.0, 120.0, TempoCurveType::Step});
-    project.tempoMap.events.push_back(TempoEvent{"tmp_2", 200.0, 55.0, TempoCurveType::Step});
+    project.tempoMap.events.push_back(TempoEvent{"tmp_2", 200.0, 30.0, TempoCurveType::Step});
     project.tempoMap.sortEvents();
 
     // The two facts that make this case mean anything, stated separately so a
     // future edit to either number cannot quietly make the case vacuous.
-    REQUIRE(2200.0 * (60.0 / 120.0) < 1200.0);
-    REQUIRE(project.tempoMap.beatsToSecondsSpan(0.0, 2200.0, 120.0) > 1200.0);
+    REQUIRE(8000.0 * (60.0 / 120.0) < 10800.0);
+    REQUIRE(project.tempoMap.beatsToSecondsSpan(0.0, 8000.0, 120.0) > 10800.0);
 
     OfflineRenderParams params;
     params.startBeat = 0.0;
-    params.endBeat = 2200.0;
+    params.endBeat = 8000.0;
     params.sampleRate = kSampleRate;
 
     OfflineRenderResult res = OfflineRenderService::renderToBuffer(project, params);
     REQUIRE_FALSE(res.success);
-    REQUIRE(res.errorMessage.find("1200") != std::string::npos);
-    REQUIRE(res.errorMessage.find("2281") != std::string::npos);
+    REQUIRE(res.errorMessage.find("at most 3 hours") != std::string::npos);
+    REQUIRE(res.errorMessage.find("261.7 minutes") != std::string::npos);
 }
 
 TEST_CASE("F32c s1: a position moved backwards by a number of seconds stays on the map",

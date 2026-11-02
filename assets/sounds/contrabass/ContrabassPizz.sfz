@@ -5,6 +5,7 @@
 //   https://github.com/sgossner/VSCO-2-CE -- licence CC0 1.0 (Versilian Studios / Sam Gossner)
 // Changes: samples converted WAV -> FLAC losslessly; default_path folded into each
 //   sample= path so the instrument names only files inside assets/sounds/contrabass/.
+// Changes (F64 corpus check): soft layers' volume= rebalanced for Tocco's velocity curve by tools/f64_content/balance_velocity_layers.py
 
 <control>
 
@@ -54,7 +55,7 @@ hikey=34
 pitch_keycenter=34
 lovel=0
 hivel=62
-volume=24
+volume=11.5
 
 
 <region>
@@ -94,7 +95,7 @@ hikey=36
 pitch_keycenter=36
 lovel=0
 hivel=62
-volume=24
+volume=7.5
 
 
 <region>
@@ -114,7 +115,7 @@ hikey=28
 pitch_keycenter=28
 lovel=0
 hivel=62
-volume=24
+volume=21
 
 
 <region>
@@ -124,7 +125,7 @@ hikey=40
 pitch_keycenter=40
 lovel=0
 hivel=62
-volume=24
+volume=13.6
 
 
 <region>
@@ -144,7 +145,7 @@ hikey=30
 pitch_keycenter=30
 lovel=0
 hivel=62
-volume=24
+volume=18.8
 
 
 <region>
@@ -184,7 +185,7 @@ hikey=32
 pitch_keycenter=31
 lovel=0
 hivel=62
-volume=24
+volume=17.3
 
 
 <region>
@@ -194,7 +195,7 @@ hikey=34
 pitch_keycenter=34
 lovel=63
 hivel=127
-volume=5
+volume=2.8
 
 
 <region>
@@ -269,7 +270,7 @@ hikey=34
 pitch_keycenter=34
 lovel=0
 hivel=62
-volume=24
+volume=9.2
 
 
 <region>
@@ -309,7 +310,7 @@ hikey=36
 pitch_keycenter=36
 lovel=0
 hivel=62
-volume=24
+volume=2.9
 
 
 <region>
@@ -329,7 +330,7 @@ hikey=28
 pitch_keycenter=28
 lovel=0
 hivel=62
-volume=24
+volume=17
 
 
 <region>
@@ -339,7 +340,7 @@ hikey=40
 pitch_keycenter=40
 lovel=0
 hivel=62
-volume=24
+volume=10.6
 
 
 <region>
@@ -359,7 +360,7 @@ hikey=30
 pitch_keycenter=30
 lovel=0
 hivel=62
-volume=24
+volume=16.6
 
 
 <region>
@@ -399,7 +400,7 @@ hikey=32
 pitch_keycenter=31
 lovel=0
 hivel=62
-volume=24
+volume=12.9
 
 
 <region>
@@ -409,7 +410,7 @@ hikey=34
 pitch_keycenter=34
 lovel=63
 hivel=127
-volume=5
+volume=7.2
 
 
 <region>
