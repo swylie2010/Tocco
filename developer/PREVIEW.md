@@ -6,6 +6,8 @@ Try it with disposable projects or copies. Keep separate backups of original rec
 
 ## Install and remove
 
+Open [Windows downloads](https://github.com/swylie2010/Tocco/releases), then download **Tocco-0.1.0-preview.1-Windows-Setup.exe** from the preview entry's Assets. Sign in to view the private repository. The candidate is a draft for owner review until its release checks are complete. GitHub's **Code > Download ZIP** and **Source code** links contain source, not an installer.
+
 The Windows setup executable installs Tocco Preview and registers it under **Settings > Apps > Installed apps**. Choose **Tocco Preview (experimental) > Uninstall** to remove application files and shortcuts. Close Tocco first. Windows may ask for administrator permission.
 
 Uninstall leaves your songs, recordings and per-user settings/recovery data alone. Save songs in Documents or another folder you own, outside the installation directory. Back up your music before an upgrade or uninstall.

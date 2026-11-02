@@ -53,7 +53,7 @@ records exactly that way.
 - [ ] Mark the GitHub release **pre-release**, use an **experimental preview** title,
       and put the crash/data-loss/backup warning from `developer/PREVIEW.md` above the downloads.
 - [ ] Open the extracted `Tocco.exe` once on a profile with no Tocco settings and press F1.
-- [ ] Bump `CPACK_PACKAGE_VERSION` in `CMakeLists.txt` (currently `0.1.0-mvp`) for a
+- [ ] Bump `CPACK_PACKAGE_VERSION` in `CMakeLists.txt` (currently `0.1.0-preview.1`) for a
       release that leaves the machine.
 
 ## 5. Independent review, then the tag

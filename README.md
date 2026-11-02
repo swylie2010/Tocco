@@ -8,7 +8,19 @@ Tocco is a highly optimized, real-time, AI-native C++ Digital Audio Workstation 
 
 ---
 
-## Start with the installed app
+## Download and install on Windows
+
+**[Open Windows downloads](https://github.com/swylie2010/Tocco/releases)** and download **Tocco-0.1.0-preview.1-Windows-Setup.exe** from the preview entry's **Assets** section. While this repository is private, sign in with your GitHub account; the installer candidate is kept as a draft for owner review.
+
+1. Double-click **Tocco-0.1.0-preview.1-Windows-Setup.exe** and follow the setup wizard. Windows will request administrator permission.
+2. Open **Tocco** from the Start menu. No compiler or developer tools are needed to run the DAW.
+3. To remove it, open **Settings > Apps > Installed apps > Tocco Preview (experimental) > Uninstall**. Keep your songs outside the installation folder; uninstall leaves songs and per-user recovery/settings data alone.
+
+**GitHub's green Code > Download ZIP button and its Source code downloads contain the developer project. They are not an installable app.** Use the Setup `.exe` above. The large download includes the offline sound library.
+
+This is an unsigned experimental installer. Check the preview entry for its verification status before installing. Do not disable Windows security protections to install it.
+
+## Start making music
 
 Use the Windows setup executable for an installation you can remove through **Settings > Apps > Installed apps > Tocco Preview (experimental) > Uninstall**. The optional portable ZIP does not register an uninstaller: extract the whole ZIP and open **Tocco.exe**. See [installation and removal](developer/PREVIEW.md#install-and-remove), including how to remove an older ZIP copy without losing songs.
 

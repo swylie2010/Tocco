@@ -54,6 +54,8 @@ FetchContent_Declare(
     GIT_TAG f8f8864172464b9adf9eba6101e1f784838d1597
 )
 FetchContent_MakeAvailable(JUCE)
+# Build linked JUCE targets, but do not ship its developer SDK with the app.
+set_property(DIRECTORY "${juce_SOURCE_DIR}" PROPERTY EXCLUDE_FROM_ALL YES)
 
 # 1a. Local JUCE patch: ClearType text rendering on Windows.
 #
@@ -103,6 +105,7 @@ FetchContent_Declare(
     GIT_TAG f90e8f50a6e76e3492ee9aadfe1014677c4807d2
 )
 FetchContent_MakeAvailable(Catch2)
+set_property(DIRECTORY "${catch2_SOURCE_DIR}" PROPERTY EXCLUDE_FROM_ALL YES)
 
 # 2a. Vendor Verovio (in-app sheet music engraving engine under LGPL)
 set(BUILD_AS_LIBRARY ON CACHE BOOL "Build Verovio as library" FORCE)
@@ -118,7 +121,7 @@ set(NO_RUNTIME ON CACHE BOOL "Disable runtime clock support" FORCE)
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
 # Add Verovio's cmake subdirectory
-add_subdirectory(thirdparty/verovio/cmake)
+add_subdirectory(thirdparty/verovio/cmake EXCLUDE_FROM_ALL)
 
 # Enable CTest integration
 enable_testing()
@@ -762,6 +765,7 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets"
     DESTINATION .
     PATTERN "*.rc" EXCLUDE
     PATTERN "mock_*.json" EXCLUDE
+    PATTERN "*.versions" EXCLUDE
 )
 
 install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/thirdparty/verovio/data"
@@ -808,8 +812,8 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "AI-Native Digital Audio Workstation")
 set(CPACK_PACKAGE_VERSION_MAJOR 0)
 set(CPACK_PACKAGE_VERSION_MINOR 1)
 set(CPACK_PACKAGE_VERSION_PATCH 0)
-set(CPACK_PACKAGE_VERSION "0.1.0-mvp")
-set(CPACK_PACKAGE_FILE_NAME "Tocco-0.1.0-mvp-win64")
+set(CPACK_PACKAGE_VERSION "0.1.0-preview.1")
+set(CPACK_PACKAGE_FILE_NAME "Tocco-0.1.0-preview.1-win64")
 
 # Portable builds are explicit; release packaging requires a Windows installer.
 option(TOCCO_BUILD_INSTALLER "Build the Windows installer as well as the portable ZIP" OFF)
@@ -839,7 +843,7 @@ set(CPACK_NSIS_CREATE_ICONS_EXTRA
     [=[CreateShortCut "$SMPROGRAMS\$STARTMENU_FOLDER\Tocco.lnk" "$INSTDIR\Tocco.exe"]=]
 )
 set(CPACK_NSIS_DELETE_ICONS_EXTRA
-    [=[Delete "$SMPROGRAMS\$STARTMENU_FOLDER\Tocco.lnk"]=]
+    [=[Delete "$SMPROGRAMS\$MUI_TEMP\Tocco.lnk"]=]
 )
 set(CPACK_NSIS_MODIFY_PATH OFF)
 

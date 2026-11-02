@@ -64,6 +64,7 @@ foreach ($required in @('mcp_gui_bridge.py', 'developer/PREVIEW.md')) {
 foreach ($source in Get-ChildItem -LiteralPath (Join-Path $repo 'assets') -Recurse -File) {
     if ($source.Extension -eq '.rc' -or $source.Name -like 'mock_*.json') { continue }
     $relative = [IO.Path]::GetRelativePath($repo, $source.FullName).Replace('\','/')
+    if ($relative -match '\.versions/') { continue }
     if (!$seen.Contains($relative)) { throw "Source asset omitted: $relative" }
     if ((Get-FileHash -LiteralPath $source.FullName).Hash -ne (Get-FileHash -LiteralPath (Join-Path $installed $relative)).Hash) { throw "Source asset changed in package: $relative" }
 }
