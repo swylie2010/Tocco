@@ -57,7 +57,7 @@ foreach ($binary in @('Tocco.exe','verovio.dll','ToccoMovieWorker.exe')) {
         throw "Packaged binary differs from the Release build: $binary"
     }
 }
-foreach ($required in @('mcp_gui_bridge.py', 'developer/PREVIEW.md')) {
+foreach ($required in @('mcp_gui_bridge.py', 'developer/PREVIEW.md', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
     if (!$seen.Contains($required)) { throw "Required collaboration/preview file missing: $required" }
 }
 # Compare to source assets too: a self-consistent manifest cannot excuse an omission.

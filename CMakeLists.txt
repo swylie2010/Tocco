@@ -800,7 +800,27 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/developer/loop-pack-format.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/developer/RELEASING.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/developer/REMOTE.md" DESTINATION developer)
 
-# The manifest describes actual installed bytes, including both runtime binaries.
+# Put the compiler's redistributable DLLs beside the app: a clean PC must not
+# depend on some other program having installed the Visual C++ runtime first.
+if(MSVC)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ".")
+    include(InstallRequiredSystemLibraries)
+    foreach(required_runtime msvcp140.dll vcruntime140.dll vcruntime140_1.dll)
+        set(runtime_found FALSE)
+        foreach(runtime_file IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+            get_filename_component(runtime_name "${runtime_file}" NAME)
+            string(TOLOWER "${runtime_name}" runtime_name)
+            if(runtime_name STREQUAL required_runtime AND EXISTS "${runtime_file}")
+                set(runtime_found TRUE)
+            endif()
+        endforeach()
+        if(NOT runtime_found)
+            message(FATAL_ERROR "Required redistributable missing: ${required_runtime}. Repair the Visual C++ build tools before packaging.")
+        endif()
+    endforeach()
+endif()
+
+# The manifest describes actual installed bytes, including runtime DLLs.
 configure_file(tools/WritePackageManifest.cmake.in WritePackageManifest.cmake @ONLY)
 install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/WritePackageManifest.cmake")
 
@@ -812,8 +832,8 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "AI-Native Digital Audio Workstation")
 set(CPACK_PACKAGE_VERSION_MAJOR 0)
 set(CPACK_PACKAGE_VERSION_MINOR 1)
 set(CPACK_PACKAGE_VERSION_PATCH 0)
-set(CPACK_PACKAGE_VERSION "0.1.0-preview.1")
-set(CPACK_PACKAGE_FILE_NAME "Tocco-0.1.0-preview.1-win64")
+set(CPACK_PACKAGE_VERSION "0.1.0-preview.2")
+set(CPACK_PACKAGE_FILE_NAME "Tocco-0.1.0-preview.2-win64")
 
 # Portable builds are explicit; release packaging requires a Windows installer.
 option(TOCCO_BUILD_INSTALLER "Build the Windows installer as well as the portable ZIP" OFF)

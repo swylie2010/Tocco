@@ -23,6 +23,9 @@ function Run-Setup {
     if (!$process.WaitForExit(300000)) { throw 'Installer exceeded five minutes; inspect the retained test folder.' }
     if ($process.ExitCode -ne 0) { throw "Installer failed: $($process.ExitCode)" }
     if (!(Test-Path -LiteralPath (Join-Path $application 'Tocco.exe'))) { throw 'Application was not installed.' }
+    foreach ($runtimeDll in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
+        if (!(Test-Path -LiteralPath (Join-Path $application $runtimeDll))) { throw "Required runtime was not installed: $runtimeDll" }
+    }
     $script:registered = @($keys | Where-Object { Test-Path -LiteralPath $_ })
     if ($script:registered.Count -ne 1) { throw 'Expected exactly one Installed apps entry.' }
     $entry = Get-ItemProperty -LiteralPath $script:registered[0]
@@ -49,6 +52,9 @@ if ($process.ExitCode -ne 0) { throw "Uninstaller failed: $($process.ExitCode)" 
 foreach ($key in $keys) { if (Test-Path -LiteralPath $key) { throw 'Installed apps entry survived uninstall.' } }
 if (Get-ToccoUninstaller) { throw 'The setup window still reports an uninstaller after removal.' }
 if (Test-Path -LiteralPath (Join-Path $application 'Tocco.exe')) { throw 'Application survived uninstall.' }
+foreach ($runtimeDll in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
+    if (Test-Path -LiteralPath (Join-Path $application $runtimeDll)) { throw "Application runtime survived uninstall: $runtimeDll" }
+}
 if (!(Test-Path -LiteralPath $unowned) -or (Get-FileHash -LiteralPath $song).Hash -ne $songHash) { throw 'Uninstall damaged a user file.' }
 if (!(Test-Path -LiteralPath $settingsSentinel) -or (Get-FileHash -LiteralPath $settingsSentinel).Hash -ne $settingsHash) { throw 'Uninstall damaged application data.' }
 foreach ($shortcut in $shortcuts) { if (Test-Path -LiteralPath $shortcut.FullName) { throw 'Start menu shortcut survived uninstall.' } }

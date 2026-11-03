@@ -19,6 +19,15 @@ differ from what Tocco compiles.
 
 ## Vendored in `thirdparty/` (in the repository)
 
+Windows packages also include the build compiler's Microsoft Visual C++ release
+runtime DLLs, installed next to Tocco.exe using CMake's InstallRequiredSystemLibraries.
+Preview 0.1.0-preview.2 uses x64 runtime 14.29.30133 from the Visual Studio 2019
+redistributable directory. These are Microsoft-licensed binary dependencies;
+see THIRD-PARTY-NOTICES.txt and the package manifest for hashes. Windows 10/11
+supplies the Universal CRT. Packaging refuses to omit the three directly imported
+MSVC runtime DLLs. `tests/e2e/test_packaged_windows_runtime.ps1` checks that the
+packaged process actually loads its own copies, rather than a developer-machine copy.
+
 Windows setup packages are built with NSIS (3.11 used for preview verification).
 NSIS is a build tool, not an application dependency; its installer stub and zlib
 compression use the zlib/libpng licence. The build explicitly selects zlib.
