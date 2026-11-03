@@ -86,6 +86,15 @@ runner splits the suite into shards so one crashing case costs only its shard, a
 ends with a line comparing the number of cases *registered* with the number *executed*.
 A run that executed fewer than it registered is red whatever else it says.
 
+The guest-service tests also need a local Python runtime beside the test binary.
+This step creates it using the Python and packages installed above; it is test
+setup, not a requirement for someone installing Tocco to make music.
+
+<!-- proof-step: test-runtime -->
+```powershell
+pwsh -NoProfile -File run.ps1 python tools/prepare_test_runtime.py build/Release
+```
+
 <!-- proof-step: unit-tests -->
 ```powershell
 pwsh -NoProfile -File run.ps1 -TimeoutMinutes 240 pwsh -NoProfile -File tools/run_suite.ps1 -Config Release

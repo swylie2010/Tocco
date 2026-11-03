@@ -55,6 +55,8 @@ tests/test_r31_tools.py
 tools/__init__.py
 tools/RunLease.ps1
 tools/run_suite.ps1
+tools/prepare_test_runtime.py
+tools/make_install_bundle.ps1
 tools/suite_proof.py
 tools/WritePackageManifest.cmake.in
 tools/open_tocco_gui.ps1
@@ -104,6 +106,8 @@ tools/tag.ps1
 
 # --- What a newcomer reads -----------------------------------------------------
 README.md
+# A visible installation/removal entrance in GitHub's source ZIP.
+INSTALL
 MANUAL.md
 GUIDE.md
 CONVENTIONS.md

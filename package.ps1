@@ -79,5 +79,8 @@ $identity = [ordered]@{
     installer_validation = if ($installers.Count) { 'built; Windows install/uninstall cycle requires separate qualification' } else { 'not built' }
 }
 $identity | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $artifactRoot 'identity.json') -Encoding utf8
+if ($installers.Count) {
+    & (Join-Path $repo 'tools/make_install_bundle.ps1') -Installer $installers[0].FullName -OutputDirectory (Join-Path $artifactRoot 'installation-bundle')
+}
 Write-Host "PACKAGE VERIFIED: $($seen.Count) files; $($zips[0].FullName)"
 Write-Host "CLEAN RUNTIME: $installed"

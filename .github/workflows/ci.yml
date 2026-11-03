@@ -1,6 +1,6 @@
 # Tocco CI for the public repository (github.com/swylie2010/Tocco), on Windows.
 # F76 (2026-10-29): rewritten to use preflight.ps1 so it can pass in a public checkout.
-# NOT YET OBSERVED RUNNING on GitHub: written and checked locally only.
+# Preserve failed shard logs so every failure can be diagnosed.
 name: Tocco CI
 
 on:
@@ -57,7 +57,10 @@ jobs:
     # whatever the pass/fail figures beside it say (Rule 28).
     - name: Run Unit Tests (Debug)
       shell: pwsh
-      run: pwsh -File tools/run_suite.ps1 -Config Debug
+      run: |
+        python tools/prepare_test_runtime.py build/Debug
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        pwsh -File tools/run_suite.ps1 -Config Debug
 
     - name: Run Headless Control Harness Gate
       shell: pwsh
@@ -77,7 +80,10 @@ jobs:
 
     - name: Run Unit Tests (Release)
       shell: pwsh
-      run: pwsh -File tools/run_suite.ps1 -Config Release
+      run: |
+        python tools/prepare_test_runtime.py build/Release
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        pwsh -File tools/run_suite.ps1 -Config Release
 
     # Rule 27: the counter above is a gate, so CI watches it FAIL as well as pass.
     # Runs two hidden cases that break on purpose and asserts the count line reports
@@ -112,6 +118,13 @@ jobs:
         if ($failed) { exit 1 }
         Write-Host "Both shipped binaries are free of mock plugin scaffolding."
 
+    - name: Preserve test evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: normal-test-logs
+        path: logs/
+
   build-asan:
     runs-on: windows-latest
 
@@ -125,7 +138,10 @@ jobs:
         python-version: '3.14'   # the version requirements.txt was pinned with
 
     - name: Configure CMake with ASan
-      run: cmake -B build -DENABLE_ASAN=ON
+      run: |
+        python -m pip install -r requirements.txt
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cmake -B build -DENABLE_ASAN=ON
 
     - name: Build Project
       run: cmake --build build --config Debug
@@ -133,7 +149,12 @@ jobs:
     - name: Run Concurrency Tests with ASan (20 iterations)
       shell: pwsh
       run: |
-        1..20 | % { build/Debug/unit_tests.exe "[concurrency]" -w NoAssertions --rng-seed time }
+        python tools/prepare_test_runtime.py build/Debug
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        1..20 | % {
+          build/Debug/unit_tests.exe "[concurrency]" -w NoAssertions --rng-seed time
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        }
 
   build-rt-verify:
     runs-on: windows-latest
@@ -148,10 +169,23 @@ jobs:
         python-version: '3.14'   # the version requirements.txt was pinned with
 
     - name: Configure CMake with RT-Verify
-      run: cmake -B build-rt -DTOCCO_RT_VERIFY=ON
+      run: |
+        python -m pip install -r requirements.txt
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cmake -B build-rt -DTOCCO_RT_VERIFY=ON
 
     - name: Build Project
       run: cmake --build build-rt --config Release
 
     - name: Run Unit Tests with RT-Verify
-      run: build-rt/Release/unit_tests.exe -w NoAssertions
+      run: |
+        python tools/prepare_test_runtime.py build-rt/Release
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        pwsh -File tools/run_suite.ps1 -Config Release -Exe build-rt/Release/unit_tests.exe
+
+    - name: Preserve test evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: rt-test-logs
+        path: logs/

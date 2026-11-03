@@ -840,10 +840,12 @@ set(CPACK_NSIS_DEFINES [=[
 ]=])
 set(CPACK_NSIS_CONTACT "Sowily")
 set(CPACK_NSIS_CREATE_ICONS_EXTRA
-    [=[CreateShortCut "$SMPROGRAMS\$STARTMENU_FOLDER\Tocco.lnk" "$INSTDIR\Tocco.exe"]=]
+    [=[CreateShortCut "$SMPROGRAMS\$STARTMENU_FOLDER\Tocco.lnk" "$INSTDIR\Tocco.exe"
+CreateShortCut "$SMPROGRAMS\$STARTMENU_FOLDER\Uninstall Tocco.lnk" "$INSTDIR\Uninstall.exe"]=]
 )
 set(CPACK_NSIS_DELETE_ICONS_EXTRA
-    [=[Delete "$SMPROGRAMS\$MUI_TEMP\Tocco.lnk"]=]
+    [=[Delete "$SMPROGRAMS\$MUI_TEMP\Tocco.lnk"
+Delete "$SMPROGRAMS\$MUI_TEMP\Uninstall Tocco.lnk"]=]
 )
 set(CPACK_NSIS_MODIFY_PATH OFF)
 

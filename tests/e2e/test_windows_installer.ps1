@@ -29,10 +29,15 @@ function Run-Setup {
     if ($entry.DisplayName -ne 'Tocco Preview (experimental)' -or $entry.UninstallString -notlike '*Uninstall.exe*') { throw 'Incorrect Installed apps entry.' }
 }
 Run-Setup
+. "$PSScriptRoot/../../INSTALL/Setup.ps1" -CheckOnly
+if ((Get-ToccoUninstaller) -ne (Join-Path $application 'Uninstall.exe')) { throw 'The setup window cannot find the installed uninstaller.' }
 $shell = New-Object -ComObject WScript.Shell
 $programs = [Environment]::GetFolderPath('CommonPrograms')
 $shortcuts = @(Get-ChildItem -LiteralPath $programs -Filter Tocco.lnk -Recurse -ErrorAction SilentlyContinue | Where-Object { $shell.CreateShortcut($_.FullName).TargetPath -eq (Join-Path $application 'Tocco.exe') })
 if ($shortcuts.Count -ne 1) { throw 'Expected one working Start menu shortcut.' }
+$removalShortcuts = @(Get-ChildItem -LiteralPath $programs -Filter 'Uninstall Tocco.lnk' -Recurse -ErrorAction SilentlyContinue | Where-Object { $shell.CreateShortcut($_.FullName).TargetPath -eq (Join-Path $application 'Uninstall.exe') })
+if ($removalShortcuts.Count -ne 1) { throw 'Expected one clearly named Uninstall Tocco shortcut.' }
+$shortcuts += $removalShortcuts
 $unowned = Join-Path $application 'user-created-song-sentinel.txt'
 Set-Content -LiteralPath $unowned -Value 'Never remove files not installed by the application.'
 Run-Setup # Same-version replacement exercises the previous-install uninstall route.
@@ -42,6 +47,7 @@ $process = Start-Process -FilePath $uninstaller -ArgumentList "/S _?=$applicatio
 if (!$process.WaitForExit(300000)) { throw 'Uninstall exceeded five minutes; inspect the retained test folder.' }
 if ($process.ExitCode -ne 0) { throw "Uninstaller failed: $($process.ExitCode)" }
 foreach ($key in $keys) { if (Test-Path -LiteralPath $key) { throw 'Installed apps entry survived uninstall.' } }
+if (Get-ToccoUninstaller) { throw 'The setup window still reports an uninstaller after removal.' }
 if (Test-Path -LiteralPath (Join-Path $application 'Tocco.exe')) { throw 'Application survived uninstall.' }
 if (!(Test-Path -LiteralPath $unowned) -or (Get-FileHash -LiteralPath $song).Hash -ne $songHash) { throw 'Uninstall damaged a user file.' }
 if (!(Test-Path -LiteralPath $settingsSentinel) -or (Get-FileHash -LiteralPath $settingsSentinel).Hash -ne $settingsHash) { throw 'Uninstall damaged application data.' }

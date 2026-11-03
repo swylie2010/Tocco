@@ -42,6 +42,17 @@ records exactly that way.
 
 ## 4. Package
 
+- [ ] The main download is `Tocco-Windows-Install.zip`, with `Tocco/INSTALL/START HERE`
+      and the actual setup executable. Run `tests/e2e/test_install_bundle.py <zip>`.
+      The source ZIP must also contain `INSTALL`; its download button must reach
+      the matching installer. Update `INSTALL/release.json` to the tested installer hash.
+- [ ] Sowily can start at the GitHub repository, download, install, open and uninstall
+      without agent assistance. Record his actual verdict; automated tests do not
+      stand in for this acceptance. Do not make the repository public before it passes.
+- [ ] All GitHub checks pass on the exact source being offered. Before public launch,
+      replace private draft URLs with published release URLs in the README, preview
+      guide and `INSTALL/release.json`, rebuild the front-folder bundle, and verify
+      both download buttons while signed out. A draft release is not publicly accessible.
 - [ ] Install NSIS and put `makensis` on PATH. Run `pwsh -File run.ps1 -TimeoutMinutes 90 pwsh -File package.ps1`. It requires a Windows setup executable and builds the ZIP,
       extracts it outside the checkout and checks every installed file against
       `package-manifest.json`. Keep the `identity.json` it writes.

@@ -6,7 +6,9 @@ Try it with disposable projects or copies. Keep separate backups of original rec
 
 ## Install and remove
 
-Open [Windows downloads](https://github.com/swylie2010/Tocco/releases), then download **Tocco-0.1.0-preview.1-Windows-Setup.exe** from the preview entry's Assets. Sign in to view the private repository. The candidate is a draft for owner review until its release checks are complete. GitHub's **Code > Download ZIP** and **Source code** links contain source, not an installer.
+Open [Windows downloads](https://github.com/swylie2010/Tocco/releases/tag/untagged-83a653cc3994cc8b4f02), then download **Tocco-Windows-Install.zip**. Right-click the ZIP and choose **Extract All**. Open **Tocco > INSTALL > START HERE** and press **Push to begin installation**. The bundle contains the installer and offline sound library. During private review, the owner must sign in to see the draft download.
+
+To remove Tocco, open that same window and press **Uninstall Tocco**, or search the Windows Start menu for **Uninstall Tocco**. If you downloaded GitHub's source ZIP instead, its **INSTALL > START HERE** window helps you get the Windows Setup download; no compiler is required.
 
 The Windows setup executable installs Tocco Preview and registers it under **Settings > Apps > Installed apps**. Choose **Tocco Preview (experimental) > Uninstall** to remove application files and shortcuts. Close Tocco first. Windows may ask for administrator permission.
 
