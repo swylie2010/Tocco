@@ -8,6 +8,7 @@ Open the file you downloaded and click **Install**. When it finishes, Tocco open
 
 - Windows 10 or 11, 64-bit. The download includes all of Tocco's sounds (about 1 GB). There is nothing else to install.
 - The first time, Windows may say **"Windows protected your PC"**, because Tocco is new and not yet signed. Click **More info**, then **Run anyway**.
+- Downloaded the ZIP from GitHub's green **Code** button instead? Open it and double-click **Install Tocco**; it downloads the installer above.
 - To remove Tocco, use **Settings > Apps > Installed apps > Tocco > Uninstall**. Your songs stay.
 
 Tocco is young; if anything breaks, please [tell us](https://github.com/swylie2010/Tocco/issues).

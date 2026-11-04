@@ -33,6 +33,9 @@ generated/control_harness_catalogue.json
 # The GUI's MCP bridge (tests/e2e drive it) and the one-click launcher MANUAL.md names.
 mcp_gui_bridge.py
 Play Tocco.bat
+# R32: for people who used GitHub's green Code > Download ZIP button. The installer (~1 GB) can
+# never live in the code (GitHub's 100 MB file limit); this plain shortcut downloads it. No script.
+Install Tocco.url
 tools/Run The Suite.bat
 tools/Run The Suite (Debug).bat
 
