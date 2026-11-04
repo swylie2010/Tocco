@@ -15,7 +15,7 @@ NSIS is available at https://nsis.sourceforge.io/.
 Microsoft Visual C++ runtime libraries (Microsoft Corporation): Windows packages
 include the compiler-provided redistributable release DLLs beside Tocco.exe.
 These Microsoft components are governed by the applicable Visual Studio software
-license terms, not Tocco's source license. Preview 0.1.0-preview.2 uses the x64
+license terms, not Tocco's source license. Tocco 0.1.0 uses the x64
 Visual Studio 2019 14.29.30133 redistributable libraries supplied with the build tools.
 Deployment guidance: https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
 Runtime files are included in package-manifest.json with their exact hashes.

@@ -21,7 +21,7 @@ differ from what Tocco compiles.
 
 Windows packages also include the build compiler's Microsoft Visual C++ release
 runtime DLLs, installed next to Tocco.exe using CMake's InstallRequiredSystemLibraries.
-Preview 0.1.0-preview.2 uses x64 runtime 14.29.30133 from the Visual Studio 2019
+Tocco 0.1.0 uses x64 runtime 14.29.30133 from the Visual Studio 2019
 redistributable directory. These are Microsoft-licensed binary dependencies;
 see THIRD-PARTY-NOTICES.txt and the package manifest for hashes. Windows 10/11
 supplies the Universal CRT. Packaging refuses to omit the three directly imported

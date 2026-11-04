@@ -97,6 +97,8 @@ public:
         // F72 (2026-10-23): the musician's own notes about the song. Appended to preserve IDs.
         kFileSongNotes,
         kFileImportMovie, kViewMovie, kFileExportMovie, kLearnPractice, kViewRemote,
+        // R32 (2026-11-04): register Tocco with the AI apps on this PC. Appended to preserve IDs.
+        kOptionsConnectAi,
     };
 
     /** One callback per menu action, filled in by MainComponent. The state
@@ -193,6 +195,7 @@ public:
         std::function<bool()> finishButtonVisible;
         std::function<void()> checkAudioSafety;
         std::function<void()> showMemoryAndResources;
+        std::function<void()> showConnectAi;   // R32: Options > Connect an AI...
         std::function<void()> toggleGeneratedAudioCleanup;
         std::function<bool()> generatedAudioCleanupEnabled;
         std::function<void()> runControlHarness;

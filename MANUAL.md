@@ -528,7 +528,7 @@ Read each job's status and failure detail. Cancel requests cancellation; complet
 
 ## Part 20 — The agent interface
 
-Tocco runs a full agent control channel in the background — in normal GUI mode too, not just headless. An AI assistant can drive the app: it exposes over a hundred tools covering essentially every command in the program, plus live reference material for scales, chords, rhythms and tunings.
+Tocco runs a full agent control channel in the background — in normal GUI mode too, not just headless. An AI assistant can drive the app: it exposes hundreds of tools covering essentially every command in the program (the exact, current list is `tools-catalogue.json` beside Tocco, written by the build from the live catalogue), plus live reference material for scales, chords, rhythms and tunings.
 
 It also writes a live picture of the project to `.live\shadow_state.json` ten times a second, including where every control, track and region is on screen, so an assistant can see what you see.
 
@@ -761,6 +761,6 @@ import scratch audio ideas and portable project archives.
 See [Remote & Companion architecture and platform spike](developer/REMOTE.md) for
 supported mobile browsers, microphone permission handling, and protocol details.
 
-## Release Notes & Capabilities Matrix (`0.1.0-mvp`)
+## Release Notes & Capabilities Matrix (`0.1.0`)
 
-See [Capabilities & Limits](developer/CAPABILITIES.md) and [Release Notes (`0.1.0-mvp`)](developer/RELEASE-NOTES-0.1.0-mvp.md) for the full release candidate capability summary, supported hardware envelope, explicit exclusions, license notices, and extension examples.
+See [Capabilities & Limits](developer/CAPABILITIES.md) and [Release Notes (`0.1.0`)](developer/RELEASE-NOTES-0.1.0.md) for the full release candidate capability summary, supported hardware envelope, explicit exclusions, license notices, and extension examples.

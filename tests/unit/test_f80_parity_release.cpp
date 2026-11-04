@@ -204,7 +204,7 @@ TEST_CASE("F80 Stage 4: Release documents name their limits and retain bundled c
     REQUIRE(assetsDir.isDirectory());
     const juce::File repoRoot = assetsDir.getParentDirectory();
 
-    const juce::File releaseNotesFile = repoRoot.getChildFile("developer").getChildFile("RELEASE-NOTES-0.1.0-mvp.md");
+    const juce::File releaseNotesFile = repoRoot.getChildFile("developer").getChildFile("RELEASE-NOTES-0.1.0.md");
     const juce::File capabilitiesFile = repoRoot.getChildFile("developer").getChildFile("CAPABILITIES.md");
     const juce::File manualFile = repoRoot.getChildFile("MANUAL.md");
     const juce::File noticesFile = repoRoot.getChildFile("THIRD-PARTY-NOTICES.txt");

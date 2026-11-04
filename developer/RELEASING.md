@@ -42,30 +42,37 @@ records exactly that way.
 
 ## 4. Package
 
-- [ ] The main download is `Tocco-Windows-Install.zip`, with `Tocco/INSTALL/START HERE`
-      and the actual setup executable. Run `tests/e2e/test_install_bundle.py <zip>`.
-      The source ZIP must also contain `INSTALL`; its download button must reach
-      the matching installer. Update `INSTALL/release.json` to the tested installer hash.
-- [ ] Sowily can start at the GitHub repository, download, install, open and uninstall
-      without agent assistance. Record his actual verdict; automated tests do not
-      stand in for this acceptance. Do not make the repository public before it passes.
-- [ ] All GitHub checks pass on the exact source being offered. Before public launch,
-      replace private draft URLs with published release URLs in the README, preview
-      guide and `INSTALL/release.json`, rebuild the front-folder bundle, and verify
-      both download buttons while signed out. A draft release is not publicly accessible.
-- [ ] Install NSIS and put `makensis` on PATH. Run `pwsh -File run.ps1 -TimeoutMinutes 90 pwsh -File package.ps1`. It requires a Windows setup executable and builds the ZIP,
-      extracts it outside the checkout and checks every installed file against
-      `package-manifest.json`. Keep the `identity.json` it writes.
-- [ ] Install the setup on a disposable Windows profile, verify its Installed apps entry,
-      launch it, then uninstall. Verify shortcuts and application files are removed and
-      a test song and settings remain. Repeat with an upgrade. Do not publish an untested installer.
-      From an elevated PowerShell, `pwsh -File run.ps1 -TimeoutMinutes 20 pwsh -File tests/e2e/test_windows_installer.ps1 -Installer <setup-exe>` checks registration, replacement, removal and preservation of disposable user files. It refuses to replace an already registered Tocco Preview installation. A separate visual launch/settings check is still required.
+The person downloads ONE file, `Tocco-Setup.exe`, from the GitHub Releases page; there is no
+ZIP to extract and no second download (R32, Sowily 2026-11-04: *"if I downloaded it, I should
+just be able to install it"*). The installer asks nothing: Welcome, Install, Finish.
+
+- [ ] `python -I tools/check_plain_name.py` (and `--self-test`): nothing shipped still uses
+      the old product name or its labels (the script lists exactly what it refuses).
+- [ ] Install NSIS and put `makensis` on PATH. Configure with `-DTOCCO_BUILD_INSTALLER=ON`, then
+      `pwsh -File run.ps1 -TimeoutMinutes 90 pwsh -File package.ps1`. It builds `Tocco-Setup.exe`
+      and the portable ZIP, extracts the ZIP outside the checkout and checks every installed file
+      against `package-manifest.json`, including `tocco-mcp.exe` and `tools-catalogue.json`. Keep
+      the `identity.json` it writes. The release asset stays under GitHub's 2 GB limit.
+- [ ] `pwsh -File run.ps1 -TimeoutMinutes 20 pwsh -File tests/e2e/test_windows_installer.ps1 -Installer <Tocco-Setup.exe>`
+      on a disposable profile: silent install, one Settings > Apps entry named Tocco, one Start-menu
+      entry, the connector beside the app, uninstall, shortcuts and program files gone, a test song
+      and settings still there. Then the upgrade case: install the old 2026-11-03 test installer,
+      then the new one -- exactly one Tocco remains and songs open.
+- [ ] `python tests/e2e/test_r32_connector.py`: the connector answers at once with Tocco closed,
+      relays reads and writes, and serves two AI connections at once.
 - [ ] Use `-PortableOnly` only for an explicitly labelled portable ZIP; it has no Windows uninstaller.
-- [ ] Mark the GitHub release **pre-release**, use an **experimental preview** title,
-      and put the crash/data-loss/backup warning from `developer/PREVIEW.md` above the downloads.
-- [ ] Open the extracted `Tocco.exe` once on a profile with no Tocco settings and press F1.
-- [ ] Bump `CPACK_PACKAGE_VERSION` in `CMakeLists.txt` (currently `0.1.0-preview.2`) for a
-      release that leaves the machine.
+- [ ] Publish a real tagged release (`v0.1.0`), never an untagged draft, with `Tocco-Setup.exe` as
+      its asset, so `https://github.com/swylie2010/Tocco/releases/latest/download/Tocco-Setup.exe`
+      (the README's one link) works signed out. The release text carries the one ordinary caution
+      sentence, not a warning banner. The installer is unsigned: SmartScreen's "More info > Run
+      anyway" is expected and the README says so once.
+- [ ] Sowily's witness, done for him: on a second computer, the agent installs from the release
+      page, opens Tocco, uses Options > Connect an AI..., and has an AI add a short part while he
+      watches; then says in plain words what it did. Anything needing more than Install/Finish is
+      a finding. Do not make the repository public before this passes.
+- [ ] Open the installed Tocco once on a profile with no Tocco settings and press F1.
+- [ ] Bump `CPACK_PACKAGE_VERSION` in `CMakeLists.txt` (currently `0.1.0`) and `src/common/Version.h`
+      together for a release that leaves the machine.
 
 ## 5. Independent review, then the tag
 

@@ -12,7 +12,7 @@ mRegistry.push_back({"open_lesson", "Add a lesson as an editable track without r
     }});
 mRegistry.push_back({"assess_lesson", "Assess explicit MIDI/monophonic detected events. Onsets are seconds from practice start, not absolute song time. No automatic capture or storage. Polyphonic scoring is not assessed.", false,
     makeSchema({{"lesson_id",makeProp("string","Installed lesson ID")},{"tempo_bpm",makeProp("number","Performed tempo, 30–240")},
-        {"events",makeProp("array","Performed events: [{note:60,seconds:0,confidence:1,cents:0}]. Maximum4096.")},
+        {"events",makeArrayProp("object", "Performed events: [{note:60,seconds:0,confidence:1,cents:0}]. Maximum4096.")},
         {"device_available",makeProp("boolean","Explicit capture availability")},{"permission_granted",makeProp("boolean","Capture consent available")},
         {"signal_present",makeProp("boolean","False for quiet input; do not score silence")},{"polyphonic",makeProp("boolean","True for unsupported audio chords")},
         {"input_compensation_seconds",makeProp("number","Measured input delay, subtracted from observed onsets")},

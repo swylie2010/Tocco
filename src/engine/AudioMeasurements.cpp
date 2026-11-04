@@ -246,7 +246,8 @@ AudioMeasurements AudioMeasurementCalculator::compute(const juce::AudioBuffer<fl
 std::string AudioMeasurements::describe(double startBeat, double endBeat, const std::string& targetName) const {
     std::ostringstream ss;
     ss << std::fixed << std::setprecision(1);
-    ss << "bars " << startBeat << "-" << endBeat << " (" << targetName << "): ";
+    // R32 bug 4: these are quarter-note BEATS. Calling them "bars" told an AI an 8-bar part was 32 bars.
+    ss << "beats " << startBeat << "-" << endBeat << " (" << targetName << "): ";
     if (silent) {
         ss << "silent (peak " << peakDbFS << " dBFS)";
         return ss.str();

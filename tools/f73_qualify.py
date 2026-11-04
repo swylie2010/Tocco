@@ -195,7 +195,7 @@ class CapacityRun(f53.Run):
         if reply.get("error") or not result.get("success", False):
             raise RuntimeError(f"{name} refused: {json.dumps(reply)[:400]}")
         self.command_rows.append({"phase": self.sampler.phase, "command": name, "ms": trip,
-                                  "tocco_ms": reply.get("tocco_handled_ms")})
+                                  "tocco_ms": ((reply.get("result") or {}).get("_meta") or {}).get("tocco_handled_ms")})
         return result
 
     def engine(self, label):
@@ -323,7 +323,7 @@ def measure_playing_latency(run, n=40):
             trip = round((time.perf_counter() - t) * 1000.0, 2)
             if reply.get("error") or not reply.get("result", {}).get("success", False):
                 raise RuntimeError(f"toggle_mute refused: {json.dumps(reply)[:400]}")
-            rows.append({"i": i, "ms": trip, "tocco_ms": reply.get("tocco_handled_ms")})
+            rows.append({"i": i, "ms": trip, "tocco_ms": ((reply.get("result") or {}).get("_meta") or {}).get("tocco_handled_ms")})
     finally:
         run.app.command("stop")
     f53.write_csv(os.path.join(run.out, "latency.csv"), rows)
@@ -527,7 +527,7 @@ def measure_playing_latency_rows(run, n):
     for i in range(n):
         t = time.perf_counter()
         reply = run.app.call("dispatch_command", {"command_name": "toggle_mute", "arguments": {"track_id": "aud_1"}})
-        rows.append({"ms": round((time.perf_counter() - t) * 1000.0, 2), "tocco_ms": reply.get("tocco_handled_ms")})
+        rows.append({"ms": round((time.perf_counter() - t) * 1000.0, 2), "tocco_ms": ((reply.get("result") or {}).get("_meta") or {}).get("tocco_handled_ms")})
     return {"p95_ms": f53._percentiles(rows, "tocco_ms")["p95_ms"], "trip_p95_ms": f53._percentiles(rows, "ms")["p95_ms"]}
 
 

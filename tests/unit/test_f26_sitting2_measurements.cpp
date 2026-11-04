@@ -94,7 +94,7 @@ TEST_CASE("F26 Sitting 2 - AudioMeasurements peak, silence, clipping, duration, 
         AudioMeasurements m = AudioMeasurementCalculator::compute(buf, sampleRate, 4.0);
         std::string desc = m.describe(0.0, 4.0, "t_synth");
 
-        REQUIRE(desc.find("bars 0.0-4.0 (t_synth)") != std::string::npos);
+        REQUIRE(desc.find("beats 0.0-4.0 (t_synth)") != std::string::npos);
         REQUIRE(desc.find("peak -6.0 dBFS") != std::string::npos);
         REQUIRE(desc.find("0 clipped samples") != std::string::npos);
     }

@@ -5,6 +5,7 @@
  */
 #pragma once
 #include <algorithm>
+#include <set>
 #include <memory>
 #include <map>
 #include <mutex>
@@ -1798,18 +1799,44 @@ private:
     TrackType mType;
 };
 
+/**
+ * R32 bug 3 (found again on 2026-11-03): a deleted track stayed in the selection -- in the
+ * GUI it was still "selected" after a new track was added, and an AI read the dead id back.
+ * Removes the track, its regions, their notes and its automation points from the selection.
+ * Called inside the delete itself, so Undo/Redo (which restore whole song snapshots,
+ * selection included) stay consistent. Input: the selection and the track being removed.
+ */
+inline void pruneSelectionOfTrack(SelectionState& sel, const Track& track) {
+    std::set<std::string> gone{track.id};
+    for (const auto& region : track.regions) {
+        gone.insert(region.id);
+        for (const auto& note : region.midiNotes) gone.insert(note.id);
+    }
+    for (const auto& lane : track.automationLanes)
+        for (const auto& point : lane.points) gone.insert(point.id);
+    auto prune = [&gone](std::vector<std::string>& ids) {
+        ids.erase(std::remove_if(ids.begin(), ids.end(), [&gone](const std::string& id) { return gone.count(id) > 0; }),
+                  ids.end());
+    };
+    prune(sel.selectedTrackIds);
+    prune(sel.selectedRegionIds);
+    prune(sel.selectedNoteIds);
+    prune(sel.selectedAutomationPointIds);
+}
+
 class DeleteTrackCommand : public DescriptiveCommand {
 public:
     explicit DeleteTrackCommand(std::string id) : mId(id) {}
-    
+
     bool execute(ProjectState& project) override {
-        auto it = std::find_if(project.tracks.begin(), project.tracks.end(), 
+        auto it = std::find_if(project.tracks.begin(), project.tracks.end(),
             [this](const Track& t) { return t.id == mId; });
-            
+
         if (it != project.tracks.end()) {
             mOriginalIndex = std::distance(project.tracks.begin(), it);
             mDeletedTrack = *it; // Cache deep copy for undo path
             project.tracks.erase(it);
+            pruneSelectionOfTrack(project.selection, mDeletedTrack);  // R32 bug 3
             return true;
         }
         mErrorMsg = "Track with ID '" + mId + "' does not exist. Available track IDs: " + getTrackIdsList(project) + ".";

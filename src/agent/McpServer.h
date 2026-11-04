@@ -13,6 +13,7 @@
 #include <agent/GuestServiceClient.h>
 
 #include <engine/JobQueue.h>
+#include <agent/McpInitializeResult.h>
 
 namespace MusiqueBox {
 
@@ -20,7 +21,7 @@ struct TimingEditorTarget; // state/TimingCommands.h
 struct LoopAsset;          // state/LoopLibrary.h
 class LoopLibrary;         // state/LoopLibrary.h
 
-static constexpr const char* kServerName = "ToccoPairStudio";
+static constexpr const char* kServerName = mcp_handshake::kServerName;  // R32: one name, shared with tocco-mcp.exe
 
 inline std::string formatJobFailure(const std::string& jobId, const std::string& reason, const std::string& detail) {
     if (detail.empty()) {
@@ -124,8 +125,13 @@ private:
     void sendNotification(const juce::var& notificationObj);
     void sendErrorResponse(const juce::var& reqId, int errorCode, const std::string& message, const std::string& projectFilePath = "");
 
+    // --- File channel (R32 bug 5: one folder per AI connection, plus the shared one) ---
+    void serveIpcRequestFile(const juce::File& reqFile);
+    void serveConnectionRequests();
+    void sweepAbandonedConnectionFolders();
+
     // --- JSON-RPC Handlers ---
-    void handleInitialize(const juce::var& reqId);
+    void handleInitialize(const juce::var& reqId, const juce::var& params);
     void handleToolsList(const juce::var& reqId);
     void handleToolsCall(const juce::var& reqId, const juce::var& params);
     void handleResourcesList(const juce::var& reqId);

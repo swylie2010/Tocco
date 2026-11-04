@@ -4,6 +4,7 @@
  */
 #include <ui/MainComponent.h>
 #include <ui/HelpContentComponent.h>
+#include <ui/ConnectAiWindow.h>
 #include <ui/PluginDependenciesPanel.h>
 #include <shadow/ShadowStateWriter.h>
 #include <engine/PluginParameters.h>
@@ -966,6 +967,8 @@ void MainComponent::initMenuBar() {
         juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon, "Memory and Resources",
             juce::String::fromUTF8(resourceReportForPerson(mEngine.buildResourceReport()).c_str()), "OK");
     };
+    // R32: register Tocco with the AI apps on this PC (agent/AiConnections.h).
+    cb.showConnectAi = [] { openConnectAiWindow(); };
     cb.toggleGeneratedAudioCleanup = [this] {
         mUndoStack.executeCommand(std::make_unique<SetStoragePolicyCommand>(!mProject.enableStorageCleanup), mProject);
         repaint();

@@ -487,7 +487,7 @@ def measure_latency(run, n=40):
         trip = round((time.perf_counter() - t) * 1000.0, 2)
         if reply.get("error") or not reply.get("result", {}).get("success", False):
             raise RuntimeError(f"toggle_mute refused: {json.dumps(reply)[:400]}")
-        handled = reply.get("tocco_handled_ms")
+        handled = ((reply.get("result") or {}).get("_meta") or {}).get("tocco_handled_ms")
         if not isinstance(handled, (int, float)):
             raise RuntimeError("Tocco's reply has no tocco_handled_ms -- this build predates it; "
                                "the round trip alone cannot be judged (it includes the 100 ms polling).")

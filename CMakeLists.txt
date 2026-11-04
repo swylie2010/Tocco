@@ -204,6 +204,7 @@ set(TOCCO_CORE_SOURCES
     src/engine/ExportEncoders.cpp
     src/state/TakeRecovery.cpp
     src/agent/McpServer.cpp
+    src/agent/AiConnections.cpp
     src/agent/FocusedMusicalContext.cpp
     src/agent/CollaborationProposals.cpp
     src/agent/CollaborationHistory.cpp
@@ -238,6 +239,7 @@ set(TOCCO_CORE_SOURCES
     src/ui/ControlWorkflows.cpp
     src/ui/ControlCheckProcess.cpp
     src/ui/AppMenuBarModel.cpp
+    src/ui/ConnectAiWindow.cpp
     src/ui/PianoRollEditor.cpp
     src/ui/LoopBrowserPanel.cpp
     src/ui/MixerPanel.cpp
@@ -318,6 +320,15 @@ target_include_directories(ToccoMovieWorker PRIVATE src)
 target_link_libraries(ToccoMovieWorker PRIVATE juce::juce_core juce::juce_graphics
     juce::juce_audio_formats juce::juce_cryptography juce::juce_events)
 target_compile_definitions(ToccoMovieWorker PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+# R32: tocco-mcp.exe, the connector an AI app starts to reach Tocco. Native (no Python),
+# installed beside Tocco.exe, answers the handshake and tool list even before a window is open.
+add_executable(ToccoMcp src/bridge/ToccoMcpMain.cpp src/bridge/ConnectorChannel.cpp src/common/AppPaths.cpp)
+set_target_properties(ToccoMcp PROPERTIES OUTPUT_NAME tocco-mcp)
+target_include_directories(ToccoMcp PRIVATE src)
+target_link_libraries(ToccoMcp PRIVATE juce::juce_core)
+target_compile_definitions(ToccoMcp PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+
+
 # Deliberately faulty worker for deadline/malformed-reply proofs; never installed.
 add_executable(MovieFaultWorker tools/MovieFaultWorker.cpp)
 set_target_properties(MovieFaultWorker PROPERTIES OUTPUT_NAME ToccoMovieFaultWorker)
@@ -397,6 +408,16 @@ add_custom_command(TARGET Tocco POST_BUILD
 )
 add_dependencies(Tocco_testing Tocco)
 
+# R32: after Tocco links, ask it for its tool list and save it beside the app as
+# tools-catalogue.json (what tocco-mcp.exe answers with while Tocco is closed). The same
+# step REFUSES a list a strict AI client would reject, so that fails here, not on a user's PC.
+add_custom_command(TARGET Tocco POST_BUILD
+    COMMAND ${Python3_EXECUTABLE} -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/write_tool_catalogue.py"
+            "$<TARGET_FILE:Tocco>" "$<TARGET_FILE_DIR:Tocco>/tools-catalogue.json"
+    COMMENT "Saving and checking Tocco's MCP tool list (tools-catalogue.json)"
+    VERBATIM)
+add_dependencies(ToccoMcp Tocco)
+
 # 5. unit_tests: Standalone test runner target
 add_executable(unit_tests
     src/app/tocco_long_paths.manifest # F72: the tests save into the same long folders the app does
@@ -425,6 +446,10 @@ add_executable(unit_tests
     tests/unit/test_f79_away_from_the_desk.cpp
     tests/unit/test_f80_parity_release.cpp
     tests/unit/test_post_runway_repairs.cpp
+    tests/unit/test_r32_mcp_conformance.cpp
+    tests/unit/test_r32_ai_connections.cpp
+    tests/unit/test_r32_selection.cpp
+    tests/unit/test_r32_harmony.cpp
     tests/unit/test_f77_movie_clock.cpp
     tests/unit/test_f77_movie_state.cpp
     tests/unit/test_f77_movie_service.cpp
@@ -751,9 +776,11 @@ add_dependencies(Tocco control_harness_catalogue_check)
 include(GNUInstallDirs)
 
 # Install executable
-install(TARGETS Tocco ToccoMovieWorker
+install(TARGETS Tocco ToccoMovieWorker ToccoMcp
     RUNTIME DESTINATION .
 )
+# R32: the saved tool list tocco-mcp.exe answers with while the window is closed.
+install(FILES "$<TARGET_FILE_DIR:Tocco>/tools-catalogue.json" DESTINATION .)
 
 # Install required shared libraries (e.g. verovio.dll)
 install(FILES $<TARGET_FILE:verovio>
@@ -783,20 +810,18 @@ install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/guest"
 install(FILES
     "${CMAKE_CURRENT_SOURCE_DIR}/README.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/MANUAL.md"
-    "${CMAKE_CURRENT_SOURCE_DIR}/GUIDE.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
-    "${CMAKE_CURRENT_SOURCE_DIR}/mcp_gui_bridge.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/THIRD-PARTY-NOTICES.txt"
     DESTINATION .
 )
 
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/developer/loop-pack-format.md"
-    "${CMAKE_CURRENT_SOURCE_DIR}/developer/PREVIEW.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/developer/FIRST-SONG.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/developer/NSIS-LICENSE.txt"
     "${CMAKE_CURRENT_SOURCE_DIR}/developer/collaboration-history.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/developer/MOVIES.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/developer/CAPABILITIES.md"
-    "${CMAKE_CURRENT_SOURCE_DIR}/developer/RELEASE-NOTES-0.1.0-mvp.md"
+    "${CMAKE_CURRENT_SOURCE_DIR}/developer/RELEASE-NOTES-0.1.0.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/developer/RELEASING.md"
     "${CMAKE_CURRENT_SOURCE_DIR}/developer/REMOTE.md" DESTINATION developer)
 
@@ -832,8 +857,10 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "AI-Native Digital Audio Workstation")
 set(CPACK_PACKAGE_VERSION_MAJOR 0)
 set(CPACK_PACKAGE_VERSION_MINOR 1)
 set(CPACK_PACKAGE_VERSION_PATCH 0)
-set(CPACK_PACKAGE_VERSION "0.1.0-preview.2")
-set(CPACK_PACKAGE_FILE_NAME "Tocco-0.1.0-preview.2-win64")
+set(CPACK_PACKAGE_VERSION "0.1.0")
+# R32: the downloaded file is Tocco-Setup.exe; the portable ZIP is named apart from it
+# (cmake/CPackOptions.cmake decides per package).
+set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CPackOptions.cmake")
 
 # Portable builds are explicit; release packaging requires a Windows installer.
 option(TOCCO_BUILD_INSTALLER "Build the Windows installer as well as the portable ZIP" OFF)
@@ -843,30 +870,23 @@ if (TOCCO_BUILD_INSTALLER)
     list(APPEND CPACK_GENERATOR "NSIS")
 endif()
 
-# CPack's NSIS template requests administrator access and registers an uninstaller.
-# Keep application files separate from songs and per-user recovery/settings data.
-set(CPACK_PACKAGE_INSTALL_DIRECTORY "Tocco Preview")
-set(CPACK_PACKAGE_INSTALL_REGISTRY_KEY "Tocco Preview")
-set(CPACK_NSIS_INSTALL_ROOT "$PROGRAMFILES64")
-set(CPACK_NSIS_DISPLAY_NAME "Tocco Preview (experimental)")
-set(CPACK_NSIS_PACKAGE_NAME "Tocco Preview (experimental)")
+# R32 (Sowily, 2026-11-04: "so easy a 6 year old could install it ... there are choices in
+# there that don't make sense"): Tocco's own installer script, cmake/nsis/NSIS.template.in.
+# Welcome -> Install -> Finish ("Open Tocco" ticked); per-user, so no administrator box; an
+# older Tocco is replaced without asking; songs and settings are never touched.
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/nsis")
+set(CPACK_PACKAGE_INSTALL_DIRECTORY "Tocco")
+set(CPACK_PACKAGE_INSTALL_REGISTRY_KEY "Tocco")
+set(CPACK_NSIS_DISPLAY_NAME "Tocco")
+set(CPACK_NSIS_PACKAGE_NAME "Tocco")
 set(CPACK_NSIS_HELP_LINK "https://github.com/swylie2010/Tocco/issues")
 set(CPACK_NSIS_URL_INFO_ABOUT "https://github.com/swylie2010/Tocco")
-set(CPACK_NSIS_ENABLE_UNINSTALL_BEFORE_INSTALL ON)
 set(CPACK_NSIS_COMPRESSOR "zlib")
-set(CPACK_NSIS_BRANDING_TEXT "Experimental test version - keep separate backups of your music")
+# The honest caution, as one ordinary sentence -- not a banner, not in the name.
 set(CPACK_NSIS_DEFINES [=[
-!define MUI_WELCOMEPAGE_TEXT "Tocco is an experimental test version. It may crash, behave unexpectedly, or lose or damage your music.$\r$\n$\r$\nTest with copies and keep separate backups of recordings and complete project folders.$\r$\n$\r$\nUninstall removes the application, not your songs or per-user recovery data."
+!define MUI_WELCOMEPAGE_TITLE "Install Tocco"
+!define MUI_WELCOMEPAGE_TEXT "Tocco is a place to make music, on your own or with an AI.$\r$\n$\r$\nPress Install. When it finishes, Tocco opens, and you will find it in the Start menu.$\r$\n$\r$\nTocco is young; if anything breaks, please tell us at github.com/swylie2010/Tocco/issues."
 ]=])
 set(CPACK_NSIS_CONTACT "Sowily")
-set(CPACK_NSIS_CREATE_ICONS_EXTRA
-    [=[CreateShortCut "$SMPROGRAMS\$STARTMENU_FOLDER\Tocco.lnk" "$INSTDIR\Tocco.exe"
-CreateShortCut "$SMPROGRAMS\$STARTMENU_FOLDER\Uninstall Tocco.lnk" "$INSTDIR\Uninstall.exe"]=]
-)
-set(CPACK_NSIS_DELETE_ICONS_EXTRA
-    [=[Delete "$SMPROGRAMS\$MUI_TEMP\Tocco.lnk"
-Delete "$SMPROGRAMS\$MUI_TEMP\Uninstall Tocco.lnk"]=]
-)
-set(CPACK_NSIS_MODIFY_PATH OFF)
 
 include(CPack)

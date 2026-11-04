@@ -170,6 +170,9 @@ juce::PopupMenu AppMenuBarModel::buildPlaybackMenu() const {
 
 juce::PopupMenu AppMenuBarModel::buildOptionsMenu() const {
     juce::PopupMenu m;
+    // R32: first in Options, so a person looking for "how do I use this with an AI" finds it.
+    m.addItem(kOptionsConnectAi, "Connect an AI...");
+    m.addSeparator();
     m.addItem(kOptionsFinish, "Change Finish...");
     m.addItem(kOptionsAudioSettings, "Audio Settings...");
     m.addItem(kOptionsDriverTrim, "Driver Trim...");
@@ -283,6 +286,7 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
         case kOptionsShowFinishButton: invoke(mCallbacks.toggleFinishButton); break;
         case kOptionsCheckAudioSafety: invoke(mCallbacks.checkAudioSafety); break;
         case kOptionsMemoryAndResources: invoke(mCallbacks.showMemoryAndResources); break;
+        case kOptionsConnectAi: invoke(mCallbacks.showConnectAi); break;
         case kOptionsStylePacks:      invoke(mCallbacks.showStylePacks); break;
         case kOptionsGeneratedAudioCleanup: invoke(mCallbacks.toggleGeneratedAudioCleanup); break;
         case kOptionsRunControlHarness: invoke(mCallbacks.runControlHarness); break;
@@ -321,6 +325,7 @@ bool AppMenuBarModel::hasCallbackFor(int menuItemId) const {
         case kOptionsShowControlHarnessReport: return static_cast<bool>(mCallbacks.showControlHarnessReport);
         case kOptionsDriverTrim:      return static_cast<bool>(mCallbacks.adjustDriverTrim);
         case kOptionsMemoryAndResources: return static_cast<bool>(mCallbacks.showMemoryAndResources);
+        case kOptionsConnectAi: return static_cast<bool>(mCallbacks.showConnectAi);
         case kOptionsStylePacks:      return static_cast<bool>(mCallbacks.showStylePacks);
         case kPlaybackToggleCycle:    return static_cast<bool>(mCallbacks.toggleCycle);
         case kPlaybackEditCycleRange: return static_cast<bool>(mCallbacks.editCycleRange);

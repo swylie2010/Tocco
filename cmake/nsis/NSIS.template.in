@@ -1,0 +1,143 @@
+; Tocco's Windows installer -- Tocco's own copy of CPack's NSIS template (R32, 2026-11-04).
+;
+; WHY TOCCO HAS ITS OWN COPY
+;   Sowily: "I want it to be so easy a 6 year old could install it. there are choices in there
+;   that don't make sense." CMake's stock template is written for every possible program and
+;   asks about all of it: a licence to accept, which folder, which Start-menu folder, whether
+;   to make shortcuts, whether to remove an old copy, and it asks Windows for administrator
+;   rights first. Tocco needs none of those answers. What is left:
+;
+;     Welcome (one plain paragraph, button says "Install")  ->  progress bar  ->  Finish,
+;     with "Open Tocco" already ticked.
+;
+;   - Installs for the person using the PC, in %LOCALAPPDATA%\Programs\Tocco, the way VS Code,
+;     Discord and Spotify do, so Windows shows no "allow this app to make changes?" box.
+;   - An older Tocco is replaced without asking. Songs, settings and recovery data live in the
+;     person's own folders and are never touched by installing or uninstalling.
+;   - The one exception that must ask: an old all-users "Tocco Preview" (2026-11-02/03 test
+;     builds) can only be removed with administrator rights, so Windows asks once, and a
+;     single sentence says why first.
+;
+;   CMake fills in every @...@ value below (file list, names, version) when it packages.
+
+  !define VERSION "@CPACK_PACKAGE_VERSION@"
+  !define INST_DIR "@CPACK_TEMPORARY_DIRECTORY@"
+  !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\@CPACK_PACKAGE_INSTALL_REGISTRY_KEY@"
+  !define OLD_PREVIEW_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Tocco Preview"
+
+  Unicode true
+  !include "MUI2.nsh"
+  !include "LogicLib.nsh"
+  !include "WinMessages.nsh"
+  !include "FileFunc.nsh"   ; GetParent
+
+  Name "@CPACK_NSIS_PACKAGE_NAME@"
+  OutFile "@CPACK_TOPLEVEL_DIRECTORY@/@CPACK_OUTPUT_FILE_NAME@"
+  SetCompressor @CPACK_NSIS_COMPRESSOR@
+  InstallDir "$LOCALAPPDATA\Programs\Tocco"
+  ; Per-user install: no administrator box before anything happens.
+  RequestExecutionLevel user
+  ; Hide the "Nullsoft Install System vX" line; nothing on screen the person has to read past.
+  BrandingText " "
+
+@CPACK_NSIS_DEFINES@
+@CPACK_NSIS_MANIFEST_DPI_AWARE_CODE@
+
+;--------------------------------
+; The three pages. Nothing to choose on any of them.
+
+  !define MUI_PAGE_CUSTOMFUNCTION_SHOW WelcomeShow
+  !insertmacro MUI_PAGE_WELCOME
+  !insertmacro MUI_PAGE_INSTFILES
+  !define MUI_FINISHPAGE_RUN "$INSTDIR\Tocco.exe"
+  !define MUI_FINISHPAGE_RUN_TEXT "Open Tocco"
+  !insertmacro MUI_PAGE_FINISH
+
+  !insertmacro MUI_UNPAGE_CONFIRM
+  !insertmacro MUI_UNPAGE_INSTFILES
+
+  !insertmacro MUI_LANGUAGE "English"
+
+; The Welcome page's button says what it does: "Install", not "Next".
+Function WelcomeShow
+  GetDlgItem $0 $HWNDPARENT 1
+  SendMessage $0 ${WM_SETTEXT} 0 "STR:Install"
+FunctionEnd
+
+;--------------------------------
+; Replace an older copy before installing, without asking.
+
+; Run an installed copy's own uninstaller silently and wait for it.
+; Input: $0 = its UninstallString (may be quoted). Uses $1, $2.
+Function RunOldUninstaller
+  StrCpy $1 $0 1 0
+  ${If} $1 == '"'
+    StrCpy $0 $0 "" 1
+    StrCpy $0 $0 -1
+  ${EndIf}
+  ${GetParent} $0 $2
+  ; _?= keeps the uninstaller in place so ExecWait really waits for it to finish.
+  ExecWait '"$0" /S _?=$2'
+  Delete "$0"
+  RMDir "$2"
+FunctionEnd
+
+Function .onInit
+  ; An earlier per-user Tocco: replace it silently (same folder, same Start-menu entry).
+  ReadRegStr $0 HKCU "${UNINST_KEY}" "UninstallString"
+  ${If} $0 != ""
+    Call RunOldUninstaller
+  ${EndIf}
+  ; An old all-users "Tocco Preview" test build: only an administrator can remove it.
+  ReadRegStr $0 HKLM "${OLD_PREVIEW_KEY}" "UninstallString"
+  ${If} $0 != ""
+    MessageBox MB_OK|MB_ICONINFORMATION "An older test copy called Tocco Preview is on this PC. Windows will ask once for permission to remove it. Your songs stay where they are." /SD IDOK
+    StrCpy $1 $0 1 0
+    ${If} $1 == '"'
+      StrCpy $0 $0 "" 1
+      StrCpy $0 $0 -1
+    ${EndIf}
+    ${GetParent} $0 $2
+    ExecShellWait "runas" "$0" "/S _?=$2"
+  ${EndIf}
+FunctionEnd
+
+;--------------------------------
+; Install
+
+Section "-Tocco"
+  SetOutPath "$INSTDIR"
+  @CPACK_NSIS_EXTRA_PREINSTALL_COMMANDS@
+  @CPACK_NSIS_FULL_INSTALL@
+
+  WriteUninstaller "$INSTDIR\@CPACK_NSIS_UNINSTALL_NAME@.exe"
+  ; Settings -> Apps lists it under its own name, with the ordinary Uninstall button.
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "@CPACK_NSIS_DISPLAY_NAME@"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "@CPACK_PACKAGE_VERSION@"
+  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "@CPACK_PACKAGE_VENDOR@"
+  WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\Tocco.exe"
+  WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\@CPACK_NSIS_UNINSTALL_NAME@.exe"'
+  WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" '"$INSTDIR\@CPACK_NSIS_UNINSTALL_NAME@.exe" /S'
+  WriteRegStr HKCU "${UNINST_KEY}" "HelpLink" "@CPACK_NSIS_HELP_LINK@"
+  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "@CPACK_NSIS_URL_INFO_ABOUT@"
+  WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+
+  ; One Start-menu entry, named Tocco. Uninstalling is the normal Windows way (Settings -> Apps).
+  CreateShortCut "$SMPROGRAMS\Tocco.lnk" "$INSTDIR\Tocco.exe"
+@CPACK_NSIS_EXTRA_INSTALL_COMMANDS@
+SectionEnd
+
+;--------------------------------
+; Uninstall: only what was installed. Songs and settings are elsewhere and stay.
+
+Section "Uninstall"
+@CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS@
+@CPACK_NSIS_DELETE_FILES@
+@CPACK_NSIS_DELETE_DIRECTORIES@
+  Delete "$INSTDIR\@CPACK_NSIS_UNINSTALL_NAME@.exe"
+  RMDir "$INSTDIR"
+  Delete "$SMPROGRAMS\Tocco.lnk"
+  DeleteRegKey HKCU "${UNINST_KEY}"
+SectionEnd

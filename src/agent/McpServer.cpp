@@ -7,6 +7,8 @@
 #include <engine/ScoreExport.h>
 #include <engine/PluginParameters.h>
 #include <state/ReverseRegionCommand.h>
+#include <agent/McpHandshake.h>
+#include <agent/McpInitializeResult.h>
 /**
  * McpServer implementation handling JSON-RPC 2.0 stdio stream processing
  * and routing incoming tool actions to core DAW commands.
@@ -98,6 +100,28 @@ static bool constantTimeCompare(const std::string& a, const std::string& b) {
 namespace {
 
 thread_local bool t_isProcessingFileIpc = false;
+
+// R32 bug 5: each AI connection has its own folder (ipc/conn/<id>/). While one of its
+// requests is being served, its reply must go back into that same folder, not the shared
+// one -- two connections sharing one reply file was why two Claude sessions timed out.
+// Empty means "the shared ipc folder" (older connectors).
+thread_local juce::String t_fileIpcReplyFolder;
+
+/** Sets the reply folder for the length of one request, then puts the old one back. */
+struct ScopedReplyFolder {
+    juce::String previous;
+    explicit ScopedReplyFolder(const juce::String& folder) : previous(t_fileIpcReplyFolder) {
+        t_fileIpcReplyFolder = folder;
+    }
+    ~ScopedReplyFolder() { t_fileIpcReplyFolder = previous; }
+};
+
+/** A connection folder's name: 1-64 letters, digits, '_' or '-' -- nothing that could
+    climb out of ipc/conn (no dots, slashes or drive letters). */
+bool isConnectionFolderName(const juce::String& name) {
+    return name.isNotEmpty() && name.length() <= 64
+        && name.containsOnly("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-");
+}
 
 /** F72: what an agent export job is handed: its own copy of the song, Cancel, progress,
     the error sentence and the JSON result get_job shows. */
@@ -195,13 +219,14 @@ bool readCharFromStdin(char& c) {
 juce::var makeSchema(const std::vector<std::pair<std::string, juce::var>>& properties, const std::vector<std::string>& requiredFields = {}) {
     juce::DynamicObject::Ptr obj = new juce::DynamicObject();
     obj->setProperty("type", "object");
-    if (!properties.empty()) {
-        juce::DynamicObject::Ptr propsObj = new juce::DynamicObject();
-        for (const auto& p : properties) {
-            propsObj->setProperty(juce::Identifier(p.first), p.second);
-        }
-        obj->setProperty("properties", juce::var(propsObj.get()));
+    // R32 bug 2: always say "properties", even when empty. MCP needs type "object"; some
+    // strict clients also refuse an object schema with no properties map, and one bad
+    // tool makes them reject the whole list of 325.
+    juce::DynamicObject::Ptr propsObj = new juce::DynamicObject();
+    for (const auto& p : properties) {
+        propsObj->setProperty(juce::Identifier(p.first), p.second);
     }
+    obj->setProperty("properties", juce::var(propsObj.get()));
     if (!requiredFields.empty()) {
         juce::Array<juce::var> reqArr;
         for (const auto& r : requiredFields) {
@@ -626,8 +651,10 @@ std::function<void()> McpServer::carryFileIpcContext(std::function<void()> work)
     // Reading it inside the lambda would read the destination thread's copy,
     // which is the bug this exists to close.
     const bool wasFileIpc = t_isProcessingFileIpc;
-    return [wasFileIpc, work = std::move(work)]() {
+    const juce::String replyFolder = t_fileIpcReplyFolder;  // R32: which connection to answer
+    return [wasFileIpc, replyFolder, work = std::move(work)]() {
         ScopedFileIpcContext ctx(wasFileIpc);
+        ScopedReplyFolder folder(replyFolder);
         work();
     };
 }
@@ -953,7 +980,7 @@ void addPatchControlMapTools(Registry& registry) {
         true,
         makeSchema({{"track_id", makeProp("string", "Track ID.")}, {"control_id", makeProp("string", "Control id.")},
                     {"axis", makeProp("string", "Pads: x or y. Default x.")},
-                    {"points", makeProp("array", "[{\"beat\": 0, \"value\": 0.2}, ...], up to 4096.")}},
+                    {"points", makeArrayProp("object", "[{\"beat\": 0, \"value\": 0.2}, ...], up to 4096.")}},
                    {"track_id", "control_id", "points"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
             std::vector<AutomationPoint> points;
@@ -1354,7 +1381,7 @@ void McpServer::registerTimingQuantizeTools() {
             {"grid_beats", makeProp("number", "Grid step in beats: 1 = quarter notes, 0.5 = eighths, 0.25 = sixteenths.")},
             {"strength_percent", makeProp("number", "0-100; 100 lands exactly on the grid, 50 goes halfway. Default 100.")},
             {"swing_percent", makeProp("number", "0-100; delays every second grid line, 100 = a triplet feel. Default 0.")},
-            {"anchor_ids", makeProp("array", "Optional anchor IDs to quantize; omitted = every anchor that is not a region edge.")}
+            {"anchor_ids", makeArrayProp("string", "Optional anchor IDs to quantize; omitted = every anchor that is not a region edge.")}
         }), {"region_id", "grid_beats"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
             auto* obj = args.getDynamicObject();
@@ -1423,7 +1450,7 @@ void McpServer::registerTimingProposalTools() {
         true,
         makeSchema({{"region_id", makeProp("string", "Audio region ID.")},
                     {"take_id", makeProp("string", "Optional take ID; defaults to the active take.")},
-                    {"source_seconds", makeProp("array", "Seconds into the recording FILE, one per note.")}}, {"region_id", "source_seconds"}),
+                    {"source_seconds", makeArrayProp("number", "Seconds into the recording FILE, one per note.")}}, {"region_id", "source_seconds"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
             auto* obj = args.getDynamicObject();
             if (!obj) return false;
@@ -1441,7 +1468,7 @@ void McpServer::registerTimingProposalTools() {
                     {"start_beat", makeProp("number", "Project beat where the reference range starts.")},
                     {"end_beat", makeProp("number", "Project beat where it ends.")},
                     {"grid_beats", makeProp("number", "Grid step in beats the feel is measured against (0.25 = sixteenths).")},
-                    {"source_seconds", makeProp("array", "Audio references only: recording moments of its onsets.")}},
+                    {"source_seconds", makeArrayProp("number", "Audio references only: recording moments of its onsets.")}},
                    {"region_id", "start_beat", "end_beat", "grid_beats"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& outCreatedId) {
             auto* obj = args.getDynamicObject();
@@ -1458,7 +1485,7 @@ void McpServer::registerTimingProposalTools() {
                     {"take_id", makeProp("string", "Optional take ID; defaults to the active take.")},
                     {"groove_id", makeProp("string", "Groove id from take_timing_groove.")},
                     {"strength_percent", makeProp("number", "0-100. Default 100.")},
-                    {"anchor_ids", makeProp("array", "Optional anchor IDs; omitted = every anchor that is not a region edge.")}},
+                    {"anchor_ids", makeArrayProp("string", "Optional anchor IDs; omitted = every anchor that is not a region edge.")}},
                    {"region_id", "groove_id"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
             auto* obj = args.getDynamicObject();
@@ -4324,7 +4351,7 @@ void McpServer::initializeRegistry() {
         makeSchema({
             {"track_id", makeProp("string", "Target track ID.")},
             {"parameter_id", makeProp("string", "Parameter ID (e.g. 'volume', 'pan').")},
-            {"points", makeProp("array", "Array of objects with 'beat' and 'value' fields.")}
+            {"points", makeArrayProp("object", "Array of objects with 'beat' and 'value' fields.")}
         }, {"track_id", "parameter_id", "points"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
             auto* obj = args.getDynamicObject();
@@ -4416,7 +4443,7 @@ void McpServer::initializeRegistry() {
         makeSchema({
             {"track_id", makeProp("string", "Target track ID, or 'master'.")},
             {"parameter_id", makeProp("string", "Lane parameter ID ('volume', 'pan', 'fx_N:param', 'control:<id>').")},
-            {"points", makeProp("array", "Objects with 'beat' and 'value'; beats are relative (only their spacing matters).")},
+            {"points", makeArrayProp("object", "Objects with 'beat' and 'value'; beats are relative (only their spacing matters).")},
             {"at_beat", makeProp("number", "Where the first pasted point lands.")}
         }, {"track_id", "parameter_id", "points", "at_beat"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
@@ -4981,9 +5008,9 @@ void McpServer::initializeRegistry() {
         makeSchema({
             {"track_id", makeProp("string", "Selected track ID.")},
             {"region_id", makeProp("string", "Selected region ID.")},
-            {"track_ids", makeProp("array", "Selected track IDs.")},
-            {"region_ids", makeProp("array", "Selected region IDs.")},
-            {"automation_point_ids", makeProp("array", "Selected automation point IDs.")}
+            {"track_ids", makeArrayProp("string", "Selected track IDs.")},
+            {"region_ids", makeArrayProp("string", "Selected region IDs.")},
+            {"automation_point_ids", makeArrayProp("string", "Selected automation point IDs.")}
         }, {}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
             SelectionState sel;
@@ -4991,8 +5018,14 @@ void McpServer::initializeRegistry() {
             if (obj) {
                 if (obj->hasProperty("track_id")) sel.selectedTrackIds.push_back(obj->getProperty("track_id").toString().toStdString());
                 if (obj->hasProperty("region_id")) sel.selectedRegionIds.push_back(obj->getProperty("region_id").toString().toStdString());
+                // R32 bug 3: sending track_id AND track_ids with the same id stored it twice.
+                // Each id is kept once, in the order first given.
                 auto append = [](const juce::var& value, std::vector<std::string>& target) {
-                    if (auto* array = value.getArray()) for (const auto& item : *array) target.push_back(item.toString().toStdString());
+                    if (auto* array = value.getArray())
+                        for (const auto& item : *array) {
+                            const std::string id = item.toString().toStdString();
+                            if (std::find(target.begin(), target.end(), id) == target.end()) target.push_back(id);
+                        }
                 };
                 append(obj->getProperty("track_ids"), sel.selectedTrackIds);
                 append(obj->getProperty("region_ids"), sel.selectedRegionIds);
@@ -5114,7 +5147,7 @@ void McpServer::initializeRegistry() {
     });
     mRegistry.push_back({
         "batch_move_regions", "Move selected regions together as one undoable edit.", true,
-        makeSchema({{"region_ids", makeProp("array", "Region IDs to move.")},
+        makeSchema({{"region_ids", makeArrayProp("string", "Region IDs to move.")},
                     {"delta_beats", makeProp("number", "Beat delta applied to every region.")}},
                    {"region_ids", "delta_beats"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
@@ -5130,7 +5163,7 @@ void McpServer::initializeRegistry() {
         "set_automation_curve_shape", "Set the audible and drawn curve shape for automation points.", true,
         makeSchema({{"track_id", makeProp("string", "Track ID, or master.")},
                     {"parameter_id", makeProp("string", "Automation parameter ID.")},
-                    {"point_ids", makeProp("array", "Automation point IDs.")},
+                    {"point_ids", makeArrayProp("string", "Automation point IDs.")},
                     {"shape", makeProp("string", "linear, exponential, or scurve.")}},
                    {"track_id", "parameter_id", "point_ids", "shape"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
@@ -5986,7 +6019,7 @@ void McpServer::initializeRegistry() {
         true,
         makeSchema({
             {"track_id", makeProp("string", "The track ID containing the regions.")},
-            {"region_ids", makeProp("array", "List of region IDs to copy.")}
+            {"region_ids", makeArrayProp("string", "List of region IDs to copy.")}
         }, {"track_id", "region_ids"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
             auto* obj = args.getDynamicObject();
@@ -6755,8 +6788,16 @@ bool McpServer::validateAndCleanArgs(const CommandInfo& cmd, const juce::var& in
                                     }
                                 }
                             }
-                            juce::DynamicObject::Ptr cleanedItemObj = new juce::DynamicObject();
                             auto* itemsPropsObj = itemsDefObj->getProperty("properties").getDynamicObject();
+                            // R32: an item schema that names no fields (e.g. automation points,
+                            // "type": "object" only) says nothing about them, so the item passes
+                            // through exactly as sent. Rebuilding it from an empty field list would
+                            // silently drop every beat and value the caller wrote.
+                            if (itemsPropsObj == nullptr) {
+                                cleanedArr.add(item);
+                                continue;
+                            }
+                            juce::DynamicObject::Ptr cleanedItemObj = new juce::DynamicObject();
                             if (itemsPropsObj) {
                                 for (const auto& itemProp : itemsPropsObj->getProperties()) {
                                     juce::String itemPropName = itemProp.name.toString();
@@ -6833,6 +6874,69 @@ bool McpServer::validateAndCleanArgs(const CommandInfo& cmd, const juce::var& in
     return true;
 }
 
+/** Serve one request file (shared channel or one connection's folder): size, symlink and
+    token checks, then processLine. Side effect: deletes the request; writes the reply. */
+void McpServer::serveIpcRequestFile(const juce::File& reqFile) {
+    if (!reqFile.existsAsFile()) return;  // nothing waiting: the usual case, every 100 ms
+    if (reqFile.isSymbolicLink()) {
+        std::ostringstream oss; oss <<  "Security Violation: request.json is a symbolic link. Refusing to process.\n"; writeGlobalAppLog("App", oss.str());
+        std::error_code ec;
+        for (int i = 0; i < 10; ++i) {
+            if (std::filesystem::remove(reqFile.getFullPathName().toStdString(), ec)) {
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    } else {
+        if (reqFile.getSize() > JsonLimits::kMaxBytes) {
+            std::ostringstream oss; oss <<  "Abuse Violation: request.json size exceeds 10MB limit. Refusing to process.\n"; writeGlobalAppLog("App", oss.str());
+            reqFile.deleteFile();
+        } else {
+            juce::String content = reqFile.loadFileAsString();
+            reqFile.deleteFile(); // Delete immediately to avoid duplicate processing
+            
+            ScopedFileIpcContext fileCtx(true);
+            if (!isJsonDepthSafe(content)) {
+                std::ostringstream oss; oss <<  "Parse error: nesting limit exceeded in request.json.\n"; writeGlobalAppLog("App", oss.str());
+                sendErrorResponse(juce::var(), -32700, "Parse error: nesting limit exceeded");
+            } else {
+                auto reqParsed = juce::JSON::parse(content);
+                if (!reqParsed.isVoid() && reqParsed.getDynamicObject()) {
+                    auto* reqObj = reqParsed.getDynamicObject();
+                    std::string reqToken = reqObj->getProperty("token").toString().toStdString();
+                    if (!constantTimeCompare(reqToken, mSessionToken)) {
+                        std::ostringstream oss; oss <<  "Security Violation: File IPC request token mismatch.\n"; writeGlobalAppLog("App", oss.str());
+                        juce::var reqId = reqObj->getProperty("id");
+                        sendErrorResponse(reqId, -32000, "Security Violation: File IPC token mismatch");
+                    } else {
+                        std::string reqLine = content.trim().toStdString();
+                        if (!reqLine.empty()) {
+                            processLine(reqLine, true);
+                        } else {
+                            sendErrorResponse(juce::var(), -32600, "Invalid Request: empty content");
+                        }
+                    }
+                } else {
+                    std::ostringstream oss; oss <<  "[McpServer] Parse error: unparseable JSON in request.json: " << content.toStdString() << "\n"; writeGlobalAppLog("App", oss.str());
+                    sendErrorResponse(juce::var(), -32700, "Parse error: unparseable JSON");
+                }
+            }
+        }
+    }
+}
+
+/** R32 bug 5: serve the waiting request (if any) of every connection folder in ipc/conn.
+    A folder with an unsafe name, or that is a link, is skipped and never entered. */
+void McpServer::serveConnectionRequests() {
+    const juce::File connRoot = mIpcDir.getChildFile("conn");
+    if (!connRoot.isDirectory() || connRoot.isSymbolicLink()) return;
+    for (const auto& folder : connRoot.findChildFiles(juce::File::findDirectories, false)) {
+        if (folder.isSymbolicLink() || !isConnectionFolderName(folder.getFileName())) continue;
+        ScopedReplyFolder replyHere(folder.getFullPathName());
+        serveIpcRequestFile(folder.getChildFile("request.json"));
+    }
+}
+
 void McpServer::run() {
     std::string lineBuffer;
     
@@ -6881,54 +6985,8 @@ void McpServer::run() {
         // --- FILE-BASED IPC FALLBACK ---
         if (allowFileIpc && (now - lastIpcCheckTime >= 100)) {
             lastIpcCheckTime = now;
-            juce::File reqFile = mIpcDir.getChildFile("request.json");
-            if (reqFile.existsAsFile()) {
-                if (reqFile.isSymbolicLink()) {
-                    std::ostringstream oss; oss <<  "Security Violation: request.json is a symbolic link. Refusing to process.\n"; writeGlobalAppLog("App", oss.str());
-                    std::error_code ec;
-                    for (int i = 0; i < 10; ++i) {
-                        if (std::filesystem::remove(reqFile.getFullPathName().toStdString(), ec)) {
-                            break;
-                        }
-                        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                    }
-                } else {
-                    if (reqFile.getSize() > JsonLimits::kMaxBytes) {
-                        std::ostringstream oss; oss <<  "Abuse Violation: request.json size exceeds 10MB limit. Refusing to process.\n"; writeGlobalAppLog("App", oss.str());
-                        reqFile.deleteFile();
-                    } else {
-                        juce::String content = reqFile.loadFileAsString();
-                        reqFile.deleteFile(); // Delete immediately to avoid duplicate processing
-                        
-                        ScopedFileIpcContext fileCtx(true);
-                        if (!isJsonDepthSafe(content)) {
-                            std::ostringstream oss; oss <<  "Parse error: nesting limit exceeded in request.json.\n"; writeGlobalAppLog("App", oss.str());
-                            sendErrorResponse(juce::var(), -32700, "Parse error: nesting limit exceeded");
-                        } else {
-                            auto reqParsed = juce::JSON::parse(content);
-                            if (!reqParsed.isVoid() && reqParsed.getDynamicObject()) {
-                                auto* reqObj = reqParsed.getDynamicObject();
-                                std::string reqToken = reqObj->getProperty("token").toString().toStdString();
-                                if (!constantTimeCompare(reqToken, mSessionToken)) {
-                                    std::ostringstream oss; oss <<  "Security Violation: File IPC request token mismatch.\n"; writeGlobalAppLog("App", oss.str());
-                                    juce::var reqId = reqObj->getProperty("id");
-                                    sendErrorResponse(reqId, -32000, "Security Violation: File IPC token mismatch");
-                                } else {
-                                    std::string reqLine = content.trim().toStdString();
-                                    if (!reqLine.empty()) {
-                                        processLine(reqLine, true);
-                                    } else {
-                                        sendErrorResponse(juce::var(), -32600, "Invalid Request: empty content");
-                                    }
-                                }
-                            } else {
-                                std::ostringstream oss; oss <<  "[McpServer] Parse error: unparseable JSON in request.json: " << content.toStdString() << "\n"; writeGlobalAppLog("App", oss.str());
-                                sendErrorResponse(juce::var(), -32700, "Parse error: unparseable JSON");
-                            }
-                        }
-                    }
-                }
-            }
+            serveIpcRequestFile(mIpcDir.getChildFile("request.json"));
+            serveConnectionRequests();
         }
 
         if (!stdinClosed && isStdinReady()) {
@@ -6977,23 +7035,52 @@ void McpServer::run() {
     }
 }
 
+/** R32 bug 1: put Tocco's handling time INSIDE the reply, never beside it.
+    Inputs: the reply envelope, the milliseconds spent. Side effect: writes result._meta.tocco_handled_ms
+    (or error.data.tocco_handled_ms on an error reply). */
+static void stampHandledTime(juce::DynamicObject& root, double handledMs) {
+    // JSON-RPC allows only jsonrpc / id / result / error at the top of a reply. A strict
+    // client (Claude Code, 2026-11-03) throws away a message with anything else there, so
+    // the old top-level field made every connection time out after 30 s. MCP's own place
+    // for extra facts is result._meta; an error's is error.data.
+    const juce::var rounded = std::round(handledMs * 100.0) / 100.0;
+    if (auto* result = root.getProperty("result").getDynamicObject()) {
+        juce::var meta = result->getProperty("_meta");
+        if (meta.getDynamicObject() == nullptr) {
+            meta = juce::var(new juce::DynamicObject());
+            result->setProperty("_meta", meta);
+        }
+        meta.getDynamicObject()->setProperty("tocco_handled_ms", rounded);
+        return;
+    }
+    if (auto* error = root.getProperty("error").getDynamicObject()) {
+        juce::var data = error->getProperty("data");
+        if (data.isVoid()) {
+            data = juce::var(new juce::DynamicObject());
+            error->setProperty("data", data);
+        }
+        // A string or array already in data is left exactly as it is: the timing is optional.
+        if (auto* dataObj = data.getDynamicObject()) dataObj->setProperty("tocco_handled_ms", rounded);
+    }
+}
+
 void McpServer::sendResponse(const juce::var& responseObj, const std::string& projectFilePath) {
     const double startedMs = s_fileIpcRequestStartMs.load();
     if (t_isProcessingFileIpc && startedMs > 0.0) {
-        if (auto* root = responseObj.getDynamicObject()) {
-            const double handled = juce::Time::getMillisecondCounterHiRes() - startedMs;
-            root->setProperty("tocco_handled_ms", std::round(handled * 100.0) / 100.0);
-        }
+        if (auto* root = responseObj.getDynamicObject())
+            stampHandledTime(*root, juce::Time::getMillisecondCounterHiRes() - startedMs);
     }
     juce::String responseJson = juce::JSON::toString(responseObj, true);
     std::string responseStr = responseJson.toStdString() + "\n";
     
     if (t_isProcessingFileIpc) {
-        if (!mIpcDir.exists()) {
-            mIpcDir.createDirectory();
+        // R32: a request that came through a connection's own folder is answered there.
+        const juce::File replyDir = t_fileIpcReplyFolder.isEmpty() ? mIpcDir : juce::File(t_fileIpcReplyFolder);
+        if (!replyDir.exists()) {
+            replyDir.createDirectory();
         }
-        juce::File respFile = mIpcDir.getChildFile("response.json");
-        juce::File tmpRespFile = mIpcDir.getChildFile("response.json.tmp");
+        juce::File respFile = replyDir.getChildFile("response.json");
+        juce::File tmpRespFile = replyDir.getChildFile("response.json.tmp");
         
         if (respFile.isSymbolicLink() || tmpRespFile.isSymbolicLink()) {
             std::ostringstream oss; oss <<  "Security Violation: response.json is a symbolic link. Refusing to write.\n"; writeGlobalAppLog("App", oss.str());
@@ -7100,8 +7187,19 @@ void McpServer::processLine(const std::string& line, bool isFileIpc) {
         }
     }
     
+    // R32: a JSON-RPC notification (no "id") must never be answered. Clients send
+    // "notifications/initialized" right after the handshake; Tocco used to reply
+    // "Method not found" to it, a reply to a message that has no id, which a strict
+    // client may treat as a broken server.
+    if (!obj->hasProperty("id") && juce::String(method).startsWith("notifications/")) {
+        return;
+    }
+
     if (method == "initialize") {
-        handleInitialize(reqId);
+        handleInitialize(reqId, params);
+    } else if (method == "ping") {
+        // MCP: either side may ping; the answer is an empty result.
+        sendResultObject(reqId, juce::var(new juce::DynamicObject()));
     } else if (method == "tools/list") {
         handleToolsList(reqId);
     } else if (method == "tools/call") {
@@ -7115,27 +7213,15 @@ void McpServer::processLine(const std::string& line, bool isFileIpc) {
     }
 }
 
-void McpServer::handleInitialize(const juce::var& reqId) {
+void McpServer::handleInitialize(const juce::var& reqId, const juce::var& params) {
     juce::DynamicObject::Ptr root = new juce::DynamicObject();
     root->setProperty("jsonrpc", "2.0");
     root->setProperty("id", reqId);
-    
-    juce::DynamicObject::Ptr result = new juce::DynamicObject();
-    result->setProperty("protocolVersion", "2024-11-05");
-    
-    juce::DynamicObject::Ptr capabilities = new juce::DynamicObject();
-    juce::DynamicObject::Ptr toolsCap = new juce::DynamicObject();
-    capabilities->setProperty("tools", juce::var(toolsCap.get()));
-    juce::DynamicObject::Ptr resourcesCap = new juce::DynamicObject();
-    capabilities->setProperty("resources", juce::var(resourcesCap.get()));
-    result->setProperty("capabilities", juce::var(capabilities.get()));
-    
-    juce::DynamicObject::Ptr serverInfo = new juce::DynamicObject();
-    serverInfo->setProperty("name", kServerName);
-    serverInfo->setProperty("version", juce::String(getVersion()));
-    result->setProperty("serverInfo", juce::var(serverInfo.get()));
-    
-    root->setProperty("result", juce::var(result.get()));
+
+    // R32 items 6-7: one builder shared with tocco-mcp.exe, so the window and the connector
+    // can never greet an AI differently: negotiated protocol version, capabilities,
+    // serverInfo and the instructions text (see McpInitializeResult.h).
+    root->setProperty("result", mcp_handshake::makeInitializeResult(params["protocolVersion"].toString()));
     sendResponse(juce::var(root.get()));
 }
 
@@ -7182,7 +7268,7 @@ void addMusicalComparisonTool(juce::Array<juce::var>& tools) {
         {"question_source", makeProp("string", "ask: 'asked' (default) or 'reconstructed' when the wording is recovered from the person's later account.")},
         {"use_case", makeProp("string", "ask: what the answer is for, in the person's terms (optional).")},
         {"intention_id", makeProp("string", "ask: the concern this comparison serves (optional).")},
-        {"proposal_ids", makeProp("array", "ask: 1..8 option IDs offered beside the original.")},
+        {"proposal_ids", makeArrayProp("string", "ask: 1..8 option IDs offered beside the original.")},
         {"asked_by", makeProp("string", "ask: who asked.")},
         {"comparison_id", makeProp("string", "respond/clarify: the comparison.")},
         {"choice", makeProp("string", "respond: original, option, neither, no_preference or not_now.")},
@@ -7207,7 +7293,7 @@ void addMusicalOptionTools(juce::Array<juce::var>& tools) {
     add("list_musical_operations", "Read Tocco's versioned catalogue of bounded musical operations "
         "(every registered family: voicings, rhythm variants, tuning maps, style packs and any added since): "
         "their names, inputs, hard constraints and result shape.",
-        juce::var(new juce::DynamicObject()));
+        makeSchema({}));
     add("request_musical_options", "Run one catalogue operation on the selected passage. Returns at most 8 KiB: "
         "options with concrete edits, what stays fixed and calculated checks. Never changes the song. "
         "Stale revisions, NaN, empty grids and unsupported requests refuse by name.",
@@ -7218,7 +7304,7 @@ void addMusicalOptionTools(juce::Array<juce::var>& tools) {
             {"start_beat", makeProp("number", "Needed only when tracks, not regions, are selected.")},
             {"end_beat", makeProp("number", "Needed only when tracks, not regions, are selected.")},
             {"track_roles", makeProp("object", "Optional {track_id: harmony|melody|bass|rhythm|fixed}.")},
-            {"preserved_note_ids", makeProp("array", "Notes that must not change.")},
+            {"preserved_note_ids", makeArrayProp("string", "Notes that must not change.")},
             {"intention", makeProp("string", "The request in words; recorded, not enforced.")},
             {"hard_constraints", makeProp("object", "Enforced invariants; see list_musical_operations.")},
             {"preferences", makeProp("object", "Recorded and returned; never enforced.")},
@@ -7254,7 +7340,7 @@ void McpServer::handleToolsList(const juce::var& reqId) {
     juce::DynamicObject::Ptr tool1 = new juce::DynamicObject();
     tool1->setProperty("name", "get_shadow_state");
     tool1->setProperty("description", "Get the complete current project shadow state, including all tracks, regions, and playback parameters.");
-    tool1->setProperty("inputSchema", juce::var(new juce::DynamicObject()));
+    tool1->setProperty("inputSchema", makeSchema({}));
     tools.add(juce::var(tool1.get()));
 
     juce::DynamicObject::Ptr focused = new juce::DynamicObject();
@@ -7295,7 +7381,7 @@ void McpServer::handleToolsList(const juce::var& reqId) {
         {"allow_expanded_scope", makeProp("boolean", "Explicitly disclose track-wide scope for a gain operation.")},
         {"estimated_cost", makeProp("number", "Optional quoted provider cost; no charge is made here.")},
         {"estimated_seconds", makeProp("number", "Optional time estimate.")},
-        {"operations", makeProp("array", "1..32 existing command_name/arguments objects; currently update_midi_note or set_volume.")}
+        {"operations", makeArrayProp("object", "1..32 existing command_name/arguments objects; currently update_midi_note or set_volume.")}
     }, {"author", "source_revision", "selection_revision", "concern", "explanation", "range_start_beat", "range_end_beat", "operations"}));
     tools.add(juce::var(submitProposal.get()));
     for (const auto& name : {"get_musical_proposal", "render_musical_proposal",
@@ -7328,7 +7414,7 @@ void McpServer::handleToolsList(const juce::var& reqId) {
             {"intention_id", makeProp("string", "Existing intention ID for revise/archive/clear.")},
             {"wording", makeProp("string", "The person's own concern; never silently turn an interpretation into a constraint.")},
             {"author", makeProp("string", "Person or intelligence making this explicit request.")},
-            {"protected_ids", makeProp("array", "Explicit immutable track, region or note IDs.")},
+            {"protected_ids", makeArrayProp("string", "Explicit immutable track, region or note IDs.")},
             {"start_beat", makeProp("number", "Intended range start.")},
             {"end_beat", makeProp("number", "Intended range end.")},
             {"collection", makeProp("string", "intentions or candidates")},
@@ -7344,7 +7430,7 @@ void McpServer::handleToolsList(const juce::var& reqId) {
     juce::DynamicObject::Ptr toolGuiStatus = new juce::DynamicObject();
     toolGuiStatus->setProperty("name", "get_gui_status");
     toolGuiStatus->setProperty("description", "Get live GUI visibility sentinel state, session metadata, window bounds, and IPC directory path.");
-    toolGuiStatus->setProperty("inputSchema", juce::var(new juce::DynamicObject()));
+    toolGuiStatus->setProperty("inputSchema", makeSchema({}));
     tools.add(juce::var(toolGuiStatus.get()));
     
     // dispatch_command
@@ -8611,6 +8697,12 @@ std::string McpServer::generateCommandReference() const {
 std::string McpServer::generateCompositionGuide() const {
     std::string guide = "# Tocco Composition Guide for AI Agents\n\n";
     guide += "This guide outlines the optimal workflow for composing music inside Tocco to maximize token economy and engine performance.\n\n";
+    // R32 item 7: sections 0 and 6 are the text drafted and checked against this build's
+    // catalogue on 2026-11-03 (docs/superpowers/specs/2026-11-04-plain-install/mcp-connection-bugs-source.md).
+    guide += "## 0. Read the Song Cheaply\n";
+    guide += "- Start with `get_selected_musical_context`: an 8 KB summary of the selection (tempo, meter, tracks, recent edits, past Keep/Reject decisions). Select regions with `set_selection` first, or pass `start_beat`/`end_beat`.\n";
+    guide += "- After that, call `get_state_delta` with your last `since_version` to see only what changed.\n";
+    guide += "- Reserve `get_shadow_state` for when `get_state_delta` returns `full_state_required: true`; it is the largest read.\n\n";
     guide += "## 1. The Region-First Rule\n";
     guide += "To place MIDI notes or automation, a track must contain a MIDI Region.\n";
     guide += "- **Add Track first:** Use `add_track` with type `midi` to create a MIDI track.\n";
@@ -8633,7 +8725,12 @@ std::string McpServer::generateCompositionGuide() const {
     guide += "## 5. How the Pairing Sounds (Co-writer Guide)\n";
     guide += "- **Describe before you change:** Explain musical intent before executing large transformations or re-harmonizations.\n";
     guide += "- **Propose Take Options:** Utilize take stacks (`takes` + `activeTakeId`) to offer 2 or 3 distinct variations without replacing human ideas.\n";
-    guide += "- **Preserve Human Source Material:** Treat human-placed notes, melodies, and rhythms as original source material to develop.\n";
+    guide += "- **Preserve Human Source Material:** Treat human-placed notes, melodies, and rhythms as original source material to develop.\n\n";
+    guide += "## 6. Theory, Checking and Listening\n";
+    guide += "- **Reference data:** `tocco://theory/scales`, `/chords`, `/rhythms` and `/tunings` hold step intervals, semitone offsets, rhythm patterns and exact tuning ratios.\n";
+    guide += "- **Check your work:** `request_musical_options` never changes the song. Its options come with measured checks (total and largest voice movement, parallel fifths and octaves, register, harmony kept). Run `propose_voicings` on a part you wrote to see whether smoother voice leading exists.\n";
+    guide += "- **Offer, don't overwrite:** `submit_musical_option` then `render_musical_proposal` lets the person hear Original and Option side by side. Call `accept_musical_proposal` with `approved_by_user: true` only after they choose Keep.\n";
+    guide += "- **Listen for level, read for harmony:** `listen` measures loudness, true peak, clipping and brightness of a rendered range. It does not yet identify chords or key in polyphonic audio, so judge harmony from the notes.\n";
     return guide;
 }
 
@@ -9948,6 +10045,23 @@ void McpServer::sweepIpcLitter() {
         if (name.startsWith(".gui_alive_temp_") || name.startsWith(".token_temp")) {
             f.deleteFile();
         }
+    }
+    sweepAbandonedConnectionFolders();
+}
+
+/** R32: remove connection folders left by an AI app that was killed instead of closing.
+    Only folders untouched for a day, only the connector's own files, never a recursive
+    delete; a connector that is still alive simply recreates its folder on its next write. */
+void McpServer::sweepAbandonedConnectionFolders() {
+    const juce::File connRoot = mIpcDir.getChildFile("conn");
+    if (!connRoot.isDirectory() || connRoot.isSymbolicLink()) return;
+    const auto dayAgo = juce::Time::getCurrentTime() - juce::RelativeTime::days(1.0);
+    for (const auto& folder : connRoot.findChildFiles(juce::File::findDirectories, false)) {
+        if (folder.isSymbolicLink() || !isConnectionFolderName(folder.getFileName())
+            || folder.getLastModificationTime() > dayAgo) continue;
+        for (const char* own : {"request.json", "request.json.tmp", "response.json", "response.json.tmp"})
+            folder.getChildFile(own).deleteFile();
+        folder.deleteFile();  // only succeeds if the folder is now empty: anything else stays
     }
 }
 

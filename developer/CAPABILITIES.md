@@ -12,7 +12,7 @@ This is an early functional DAW intended for people to try and give feedback on.
 Its purpose is to record, arrange, collaborate with an AI, and export a song.
 Commercial polish and universal hardware support are not prerequisites for this preview.
 
-Read the [experimental preview warning and known limits](PREVIEW.md) before using
+Read the [first-song guide and known limits](FIRST-SONG.md) before using
 your own music. The requirement counts below preserve the historical F80 record;
 they do not supersede current findings or pending human/device acceptance.
 
@@ -80,7 +80,7 @@ they do not supersede current findings or pending human/device acceptance.
 | Practice and lessons (F78): 16 bundled starter lessons (8 piano + 8 guitar) with CC0 scores/backing audio, speed control (`50%..100%`), A/B loop, count-in, timing/pitch assessment, plain-language coaching, local progress, and JSON lesson authoring (`assets/lessons/AUTHORING.md`) | no wait-for-note mode; guitar audio pitch assessment is monophonic only; live MIDI hardware keyboard and live acoustic guitar input await physical hardware | automated MIDI + mono audio assessment verified; live hardware session pending |
 | Away from the desk (F79): opt-in paired Web Companion (`assets/remote/`, `developer/REMOTE.md`) over local HTTP/LAN with single-use pairing code + desktop confirmation, instant revocation, transport/mix/sound/XY/arpeggiator/pad/keyboard control, disconnect note-off cleanup, quarantined scratch audio upload + preview/audition/one-Undo import, and conflict-aware project archive handoff (`keep_both`) | remote starts disabled by default; mobile browsers on plain `http://<lan-ip>` use the native OS mic capture sheet unless accessed via `localhost` or TLS | automated loopback + HTTP E2E verified; physical phone/tablet Wi-Fi pass pending |
 
-## Release qualification & requirement ledger (`0.1.0-mvp`, F80)
+## Release qualification & requirement ledger (`0.1.0`, F80)
 
  Per `docs/superpowers/specs/2026-10-05-virtual-parity/coverage.md`, requirement counts are reported separately from the historical 8-category baseline score (`80.90 +- 5` core / `83.75` harness from `docs/superpowers/specs/2026-10-05-virtual-parity/baseline-audit.md`):
 
@@ -92,7 +92,7 @@ they do not supersede current findings or pending human/device acceptance.
 | Repair (`R01-R04`) | 4 | 4 | 4 (Technical) | Starting-line repair & carryover reconciliation obligations closed in R31 and maintained through F80 |
 | Release (`Q01-Q03`) | 3 | 3 | 3 (Technical) | Five integrated installed workflows, Release/Debug suites, corrupted-package refusal, and honest release reporting completed in F80 |
 
-See [release notes](RELEASE-NOTES-0.1.0-mvp.md) for corrected boundaries and links to
+See [release notes](RELEASE-NOTES-0.1.0.md) for corrected boundaries and links to
 the maintained manifest and authoring guides.
 
 ## Things a newcomer should know
@@ -100,7 +100,7 @@ the maintained manifest and authoring guides.
 - **Getting it.** As of 2026-10-29 the source repository (github.com/swylie2010/Tocco) is
   private, so the route to a copy is the owner. Making it public is the owner's decision.
 - **Installation and removal.** The setup edition registers a Windows uninstaller;
-  the portable ZIP does not. See [the preview guide](PREVIEW.md#install-and-remove).
+  the portable ZIP does not. See [the first-song guide](FIRST-SONG.md#install-and-remove).
   Keep separate backups; do not delete application data to uninstall the program.
 - **Windows only.** Nothing has been tried on macOS or Linux.
 - **The singing voice is a placeholder.** `guest/stub_guest.py` makes a vowel-formant

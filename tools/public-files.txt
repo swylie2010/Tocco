@@ -25,6 +25,8 @@ src
 assets
 thirdparty
 guest
+# R32: Tocco's own installer script (no choices) and per-package names (Tocco-Setup.exe).
+cmake
 .github
 # The build checks this generated catalogue against the GUI's reachability promises (F44).
 generated/control_harness_catalogue.json
@@ -56,7 +58,8 @@ tools/__init__.py
 tools/RunLease.ps1
 tools/run_suite.ps1
 tools/prepare_test_runtime.py
-tools/make_install_bundle.ps1
+# R32: writes tools-catalogue.json beside the app and refuses a list strict AI clients reject.
+tools/write_tool_catalogue.py
 tools/suite_proof.py
 tools/WritePackageManifest.cmake.in
 tools/open_tocco_gui.ps1
@@ -106,8 +109,6 @@ tools/tag.ps1
 
 # --- What a newcomer reads -----------------------------------------------------
 README.md
-# A visible installation/removal entrance in GitHub's source ZIP.
-INSTALL
 MANUAL.md
 GUIDE.md
 CONVENTIONS.md

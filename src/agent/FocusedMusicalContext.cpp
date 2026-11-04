@@ -5,6 +5,7 @@
  */
 #include <agent/FocusedMusicalContext.h>
 #include <shadow/ShadowState.h>
+#include <theory/MusicTheory.h>   // detectChord: the same namer request_musical_options uses
 #include <juce_cryptography/juce_cryptography.h>
 #include <algorithm>
 #include <cmath>
@@ -186,9 +187,65 @@ juce::var namedSection(const ProjectState& project, double lo, double hi) {
     auto context = object(); put(context, "spans", sections); put(context, "total", total);
     return context;
 }
-juce::var harmony(const ProjectState& project, double lo, double hi) {
+/** Pitches of selected, pitched MIDI notes sounding in [from, to); `onsetOnly` keeps only
+    the notes struck together at the earliest onset in that span (a chord under a melody). */
+std::vector<int> pitchesIn(const ProjectState& project, const std::set<std::string>& tracks,
+                           double from, double to, bool onsetOnly) {
+    std::vector<std::pair<double, int>> sounding;   // (absolute start beat, pitch)
+    for (const auto& track : project.tracks) {
+        if (track.type != TrackType::Midi) continue;   // drums are not harmony
+        for (const auto& region : track.regions) {
+            if (region.type != RegionType::Midi || !chosenRegion(project, track, region, tracks, from, to)) continue;
+            for (const auto& note : region.midiNotes)
+                if (overlaps(region.startBeat + note.startBeat, note.lengthBeats, from, to))
+                    sounding.push_back({region.startBeat + note.startBeat, note.pitch});
+        }
+    }
+    double first = std::numeric_limits<double>::infinity();
+    for (const auto& s : sounding) first = std::min(first, std::max(s.first, from));
+    std::vector<int> pitches;
+    for (const auto& s : sounding)
+        if (!onsetOnly || std::abs(std::max(s.first, from) - first) < 0.05) pitches.push_back(s.second);
+    return pitches;
+}
+
+/**
+ * R32 bug 4: chords read from the selected MIDI notes, one row per bar. On 2026-11-03 an
+ * 8-bar piano part C-G-Am-F-C-G-F-C came back with "detected_chords: []" (only audio
+ * analysis filled it) while request_musical_options named all eight. This uses the same
+ * namer (detectChord, the chord table in assets/theory/chords.json): first the notes struck
+ * together at the bar's first onset, then -- if that is no chord -- every note in the bar.
+ * Bars follow the time-signature map; beats are quarter-note beats.
+ */
+void addMidiChords(const ProjectState& project, const std::set<std::string>& tracks, double lo, double hi,
+                   juce::Array<juce::var>& chords, int& total) {
+    double barStart = lo;
+    for (int bar = 1; barStart < hi && bar <= 64; ++bar) {
+        const auto sig = project.timeSignatureMap.valueAtBeat(barStart, project.timeSignatureNumerator,
+                                                              project.timeSignatureDenominator);
+        const double barLength = sig.numerator * 4.0 / std::max(1, sig.denominator);
+        const double barEnd = std::min(hi, barStart + barLength);
+        // A chord struck together wins (a melody note on top must not turn F into Dm7);
+        // the whole bar's notes are the fallback, for broken chords and arpeggios.
+        std::string label = detectChord(pitchesIn(project, tracks, barStart, barEnd, true));
+        if (label.empty()) label = detectChord(pitchesIn(project, tracks, barStart, barEnd, false));
+        if (!label.empty()) {
+            ++total;
+            if (chords.size() < 16) {
+                auto row = object(); put(row, "bar", bar); put(row, "beat", barStart);
+                put(row, "label", juce::String(label)); put(row, "source", "midi_notes");
+                put(row, "confidence", juce::var());   // exact table match, not a measured likelihood
+                chords.add(row);
+            }
+        }
+        barStart += barLength;
+    }
+}
+
+juce::var harmony(const ProjectState& project, const std::set<std::string>& tracks, double lo, double hi) {
     juce::Array<juce::var> chords;
     int total = 0;
+    addMidiChords(project, tracks, lo, hi, chords, total);
     for (const auto& c : project.songAnalysis.detectedChords) if (c.beat >= lo && c.beat < hi) {
         ++total; if (chords.size() >= 12) continue;
         auto row = object(); put(row, "beat", c.beat); put(row, "label", juce::String(c.chord));
@@ -198,7 +255,9 @@ juce::var harmony(const ProjectState& project, double lo, double hi) {
         chords.add(row);
     }
     auto context = object(); put(context, "detected_chords", chords);
-    put(context, "total", total); put(context, "method", "analysis_chord_template");
+    put(context, "total", total);
+    put(context, "method", "midi_notes_chord_table_per_bar,analysis_chord_template");
+    put(context, "timebase", "bars_from_range_start,quarter_note_beats");
     return context;
 }
 juce::var recentEdits(const UndoStack& history) {
@@ -284,7 +343,7 @@ FocusedContextResult makeFocusedMusicalContext(const ProjectState& project,
     put(data, "sections", namedSection(project, lo, hi));
     put(data, "tempo", tempoContext(project, lo, hi));
     put(data, "time_signature", signatureContext(project, lo, hi));
-    put(data, "harmony", harmony(project, lo, hi));
+    put(data, "harmony", harmony(project, tracks, lo, hi));
     put(data, "recent_local_edits", recentEdits(history));
     put(data, "conversation", collaborationHandoff(project));
     auto missing = object(); put(missing, "measured_audio_summary", "not_measured_for_this_range");

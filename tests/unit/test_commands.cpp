@@ -4731,8 +4731,11 @@ TEST_CASE("File-channel replies say how long Tocco itself spent (F53 s4)", "[f53
     auto* root = reply.getDynamicObject();
     REQUIRE(root != nullptr);
     REQUIRE(root->hasProperty("result"));
-    REQUIRE(root->hasProperty("tocco_handled_ms"));
-    const double handled = static_cast<double>(root->getProperty("tocco_handled_ms"));
+    // R32: the time lives in result._meta -- a top-level extra key broke strict clients.
+    CHECK_FALSE(root->hasProperty("tocco_handled_ms"));
+    const juce::var meta = reply["result"]["_meta"];
+    REQUIRE(meta.hasProperty("tocco_handled_ms"));
+    const double handled = static_cast<double>(meta["tocco_handled_ms"]);
     INFO("handled " << handled << " ms, processLine took " << span << " ms");
     CHECK(handled >= 0.0);
     CHECK(handled <= span + 0.5);

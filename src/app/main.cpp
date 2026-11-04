@@ -33,6 +33,7 @@ static void sehTranslator(unsigned int u, EXCEPTION_POINTERS*) {
 
 #include <common/AppLogger.h>
 #include <common/AppPaths.h>
+#include <common/Version.h>
 #include <state/GeneratedAudioCleanup.h>
 #include <state/ProjectFilePolicy.h>
 #include <state/ProjectPersistence.h>
@@ -217,13 +218,13 @@ public:
         }
 
         if (headless) {
-            std::cerr << "Tocco Version 0.1.0-mvp - Running in HEADLESS MCP Agent mode.\n";
+            std::cerr << "Tocco Version " << MusiqueBox::getVersion() << " - Running in HEADLESS MCP Agent mode.\n";
             logMessage("Starting Headless MCP Server...");
             mMcpServer = std::make_unique<MusiqueBox::McpServer>(*mProject, *mEngine, *mUndoStack, *mShadowBuffer, true, enableFileIpc);
             mEngine->prepareToPlay(44100.0, 512);
             mMcpServer->startServer();
         } else {
-            std::cerr << "Tocco Version 0.1.0-mvp - Launching GUI window...\n";
+            std::cerr << "Tocco Version " << MusiqueBox::getVersion() << " - Launching GUI window...\n";
             logMessage("Initializing GUI McpServer and AudioEngine...");
             
             try {

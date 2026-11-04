@@ -1555,7 +1555,7 @@ def test_stateless_routing_and_metadata(process):
     assert "result" in res
     assert "_meta" in res["result"]
     # Mirrors C++ constant MusiqueBox::kServerName in McpServer.h
-    assert res["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "ToccoPairStudio"
+    assert res["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "Tocco"
 
 def test_delete_track_confirmation_flow(process):
     # Add track

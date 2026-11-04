@@ -1,34 +1,20 @@
 # Tocco
 
-**Experimental test version — not a stable release. Tocco may crash, behave unexpectedly, or lose or damage your music. Keep separate backups of recordings and complete project folders. Test with copies, never your only copy.**
+Tocco is a place to make music on your Windows PC, on your own or with an AI helping.
 
-## Install Tocco — start here
+### [Download Tocco for Windows](https://github.com/swylie2010/Tocco/releases/latest/download/Tocco-Setup.exe)
 
-### [⬇ DOWNLOAD TOCCO FOR WINDOWS](https://github.com/swylie2010/Tocco/releases/download/untagged-83a653cc3994cc8b4f02/Tocco-Windows-Install.zip)
+Open the file you downloaded and click **Install**. When it finishes, Tocco opens, and from then on it is in your Start menu.
 
-The button downloads **Tocco-Windows-Install.zip**. Right-click the downloaded ZIP and choose **Extract All**. Open **Tocco → INSTALL → START HERE**, then press:
+- Windows 10 or 11, 64-bit. The download includes all of Tocco's sounds (about 1 GB). There is nothing else to install.
+- The first time, Windows may say **"Windows protected your PC"**, because Tocco is new and not yet signed. Click **More info**, then **Run anyway**.
+- To remove Tocco, use **Settings > Apps > Installed apps > Tocco > Uninstall**. Your songs stay.
 
-**PUSH TO BEGIN INSTALLATION**
-
-Follow the setup wizard. Then open **Tocco** from your Windows Start menu. Windows 10/11, 64-bit PC. No programming tools needed. The download includes the sound library (about 1 GB).
-
-### Uninstall just as easily
-
-Open **INSTALL → START HERE** again and press **Uninstall Tocco**. You can also search the Windows Start menu for **Uninstall Tocco**, or use **Settings → Apps → Installed apps → Tocco Preview (experimental) → Uninstall**. Close Tocco and save your work first. Your songs and personal settings stay.
-
-**Already used GitHub's green Code → Download ZIP button?** Extract that ZIP, open the **[INSTALL](INSTALL)** folder and open **START HERE**. Its setup window helps you get the Windows installer. You do not need to understand or build the source code.
-
-**Private review in progress:** the download is currently an owner-review draft, requiring the owner's GitHub login. Public availability and an unassisted install/uninstall trial are still release requirements. The installer is unsigned; do not turn off Windows security to run it.
-
-Tocco is an early functional DAW for recording, arranging, collaborating with an external AI assistant, and exporting music. Feedback from people trying it is welcome. Start with the [preview guide](developer/PREVIEW.md), [capabilities and limits](developer/CAPABILITIES.md), and [release notes](developer/RELEASE-NOTES-0.1.0-mvp.md). Developers start at [developer/](developer/README.md).
-
-Tocco is a highly optimized, real-time, AI-native C++ Digital Audio Workstation (DAW) framework built on JUCE. It features multitrack audio/MIDI playback, a C++ soft-synth engine, piano roll editing, live hardware recording, input latency calibration, and a Model Context Protocol (MCP) JSON-RPC bridge allowing Large Language Model (LLM) agents to observe and drive DAW state mutations.
+Tocco is young; if anything breaks, please [tell us](https://github.com/swylie2010/Tocco/issues).
 
 ---
 
 ## Start making music
-
-Use the Windows setup executable for an installation you can remove through **Settings > Apps > Installed apps > Tocco Preview (experimental) > Uninstall**. The optional portable ZIP does not register an uninstaller: extract the whole ZIP and open **Tocco.exe**. See [installation and removal](developer/PREVIEW.md#install-and-remove), including how to remove an older ZIP copy without losing songs.
 
 Press **F1** for searchable offline help. Choose **File > New from Template** (Ctrl+Shift+N): Acoustic Song, Electronic Groove or Band Arrangement. Use Options > Audio Settings if you hear nothing. Save your copy in Documents; import with Ctrl+I, save with Ctrl+S and export with Ctrl+E. Bundled sounds need no download or AI provider. See the [manual](MANUAL.md).
 
@@ -36,7 +22,9 @@ Press **F1** for searchable offline help. Choose **File > New from Template** (C
 
 Open **Loops** to search and audition 240 non-placeholder loops, including eight new collections, or add your own folder. **Packs…** installs, updates, validates or removes an optional loop pack and offers **Create Loop from Selection**. Drag a loop into a song to keep a project-owned copy. In a track's instrument menu, preview a patch before choosing **Use on track**. Preview level has reset and bypass controls and does not change the inserted mix.
 
-The setup and portable ZIP include the manual, AI bridge and `package-manifest.json`. With NSIS installed and `makensis` on PATH, build and verify fresh artifacts with `pwsh -File run.ps1 -TimeoutMinutes 90 pwsh -File package.ps1`. Use `-PortableOnly` explicitly if you only need the ZIP. The script retains the extracted runtime and an `identity.json` with artifact hashes. See [the manual](MANUAL.md) for normal use and [loop pack format](developer/loop-pack-format.md) for optional pack authors.
+For what Tocco can and cannot do yet, see [capabilities and limits](developer/CAPABILITIES.md) and the [release notes](developer/RELEASE-NOTES-0.1.0.md). Developers start at [developer/](developer/README.md).
+
+Tocco is a real-time, AI-native C++ Digital Audio Workstation (DAW) built on JUCE: multitrack audio/MIDI playback, a C++ soft-synth engine, piano roll editing, live recording, input latency calibration, and a Model Context Protocol (MCP) bridge that lets AI assistants read and change the song.
 
 ## Key Features
 
@@ -86,7 +74,7 @@ All mutations to track, region, note, or parameter states are reified as `Comman
 
 ## Model Context Protocol (MCP) Tools
 
-When launched in `--headless` mode, Tocco executes an MCP server over stdio. Use `tools/list` to discover the installed build's current tool catalogue. Two core operations are:
+An AI app reaches Tocco through `tocco-mcp.exe`, installed beside Tocco: it speaks MCP over stdio, answers the handshake and `tools/list` even while Tocco is closed, and drives the same open window, song and Undo history the person is using (**Options > Connect an AI...** sets this up). `Tocco.exe --headless` also runs an MCP server over stdio, for automation without a window. Use `tools/list` for the current catalogue. Two core operations are:
 
 ### 1. `get_shadow_state`
 Retrieves a JSON representation of the entire DAW project:
@@ -139,6 +127,8 @@ packaged app: Windows, Visual Studio 2019 Build Tools, CMake, PowerShell 7 and P
 (`python -m pip install -r requirements.txt`; numpy is needed to build). Its steps are run
 by `tools/prove_clean_checkout.ps1` in a clean copy, so the guide is tested, not just written.
 The first configure downloads JUCE and Catch2 at pinned commits; after that no network is needed.
+
+**Packaging.** `Tocco-Setup.exe` (the one file people download) and the portable ZIP both carry the manual, the AI connector `tocco-mcp.exe` with its saved tool list, and `package-manifest.json`. With NSIS installed and `makensis` on PATH, build and verify fresh artifacts with `pwsh -File run.ps1 -TimeoutMinutes 90 pwsh -File package.ps1`. Use `-PortableOnly` explicitly if you only need the ZIP. The script retains the extracted runtime and an `identity.json` with artifact hashes. See [loop pack format](developer/loop-pack-format.md) for optional pack authors.
 
 The short form, from the folder holding `CMakeLists.txt`:
 

@@ -1,0 +1,228 @@
+/*
+ * ToccoMcpMain.cpp -- tocco-mcp.exe, the program an AI app starts to reach Tocco.
+ *
+ * WHY THIS EXISTS (R32, 2026-11-04)
+ *   On Sowily's second computer (2026-11-03) Claude needed a hand-made workaround and ChatGPT
+ *   never connected. The old connector was a Python script: it needed Python on the machine
+ *   (and picked up an unrelated app's Python from PATH), and it refused even the AI's first
+ *   "hello" unless the Tocco window was already open and visible. Sowily's rule: "The MCP
+ *   should be accessible and usable at the earliest moment", and no AI should have to do
+ *   "something special and local to fix our mistakes".
+ *
+ * WHAT IT DOES
+ *   - Speaks MCP over stdin/stdout, one JSON message per line, as every AI app expects.
+ *   - Answers `initialize`, `ping` and `tools/list` itself, at once, window or no window:
+ *     the hello comes from the same builder the window uses (McpInitializeResult.h) and the
+ *     tool list from tools-catalogue.json, which the build wrote from the real window code
+ *     and checked against strict-client rules.
+ *   - Everything else (doing things to the song) goes to the open Tocco window through this
+ *     connection's own folder (ConnectorChannel). If no window is open it opens Tocco --
+ *     the Tocco.exe beside this file, never one found on PATH -- and waits for it.
+ *   - `tocco-mcp.exe --check` walks the whole connection and prints each step in plain words.
+ *
+ *   Nothing here guesses from the machine: Tocco is found beside this program, the data
+ *   folder by the same function the window uses (AppPaths).
+ */
+#include "ConnectorChannel.h"
+
+#include <agent/McpInitializeResult.h>
+#include <common/AppPaths.h>
+#include <common/Version.h>
+
+#include <iostream>
+#include <string>
+#include <thread>
+#include <chrono>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+using namespace MusiqueBox;
+
+namespace {
+
+constexpr int kOpenToccoWaitMs = 60000;   // a cold start reads the sound library index
+constexpr int kReplyWaitMs = 120000;      // offline renders and plugin scans can be slow
+constexpr int kNotOpenErrorCode = -32001; // JSON-RPC "server error" range
+
+/** This program's own folder: Tocco.exe and tools-catalogue.json sit beside it. */
+juce::File installFolder() {
+    return juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+}
+
+/** The folder the window watches; `--ipc-dir <path>` overrides it for tests. */
+juce::File ipcFolder(const juce::StringArray& args) {
+    const int at = args.indexOf("--ipc-dir");
+    if (at >= 0 && at + 1 < args.size()) return juce::File(args[at + 1]);
+    return toccoApplicationDataDirectory().getChildFile("ipc");
+}
+
+/** One JSON-RPC reply object, as every reply must be shaped: jsonrpc, id, result. */
+juce::var makeResult(const juce::var& id, const juce::var& result) {
+    juce::DynamicObject::Ptr root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", id);
+    root->setProperty("result", result);
+    return juce::var(root.get());
+}
+
+/** One JSON-RPC error reply. `message` is a plain sentence a person could act on. */
+juce::var makeError(const juce::var& id, int code, const std::string& message) {
+    juce::DynamicObject::Ptr error = new juce::DynamicObject();
+    error->setProperty("code", code);
+    error->setProperty("message", juce::String(message));
+    juce::DynamicObject::Ptr root = new juce::DynamicObject();
+    root->setProperty("jsonrpc", "2.0");
+    root->setProperty("id", id);
+    root->setProperty("error", juce::var(error.get()));
+    return juce::var(root.get());
+}
+
+/** The tool list the build saved beside this program, or void if it is missing or damaged. */
+juce::var loadCatalogue() {
+    const juce::var parsed = juce::JSON::parse(installFolder().getChildFile("tools-catalogue.json"));
+    return parsed["tools"].isArray() ? parsed : juce::var();
+}
+
+/**
+ * Make sure a Tocco window is answering, opening one if needed.
+ * Output: true when ready; `why` holds a plain sentence when not. Side effect: may start Tocco.
+ */
+bool ensureWindow(ConnectorChannel& channel, std::string& why) {
+    if (channel.windowAlive(why)) return true;
+    const juce::File tocco = installFolder().getChildFile("Tocco.exe");
+    if (!tocco.existsAsFile()) {
+        why = "Tocco is not open, and Tocco.exe was not found beside tocco-mcp.exe in "
+            + installFolder().getFullPathName().toStdString() + ". Reinstall Tocco.";
+        return false;
+    }
+    if (!tocco.startAsProcess()) {
+        why = "Tocco is not open, and Windows would not start " + tocco.getFullPathName().toStdString() + ".";
+        return false;
+    }
+    for (int waited = 0; waited < kOpenToccoWaitMs; waited += 250) {
+        if (channel.windowAlive(why)) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
+    why = "Tocco was opened but did not become ready within 60 seconds.";
+    return false;
+}
+
+/** Pass one request to the window (opening it if needed). Output: the window's reply or an error. */
+juce::var relayToWindow(ConnectorChannel& channel, const juce::var& msg) {
+    std::string why;
+    if (!ensureWindow(channel, why)) return makeError(msg["id"], kNotOpenErrorCode, why);
+    juce::var reply = channel.relay(msg, kReplyWaitMs, why);
+    return reply.isVoid() ? makeError(msg["id"], kNotOpenErrorCode, why) : reply;
+}
+
+/** tools/list: the live window's own answer when it is open, else the saved catalogue. */
+juce::var answerToolsList(ConnectorChannel& channel, const juce::var& msg) {
+    std::string why;
+    if (channel.windowAlive(why)) return relayToWindow(channel, msg);
+    const juce::var catalogue = loadCatalogue();
+    if (!catalogue.isVoid()) return makeResult(msg["id"], catalogue);
+    return relayToWindow(channel, msg);  // no saved list: the only way left is to open Tocco
+}
+
+/** Route one incoming message. Output: the reply to write, or void for none (notifications). */
+juce::var handleMessage(ConnectorChannel& channel, const juce::var& msg) {
+    const juce::String method = msg["method"].toString();
+    const bool isNotification = !msg.getDynamicObject()->hasProperty("id");
+    if (isNotification) {
+        std::string why;
+        if (channel.windowAlive(why)) channel.post(msg);  // nobody to tell otherwise; harmless
+        return {};
+    }
+    if (method == "initialize") return makeResult(msg["id"], mcp_handshake::makeInitializeResult(msg["params"]["protocolVersion"].toString()));
+    if (method == "ping") return makeResult(msg["id"], juce::var(new juce::DynamicObject()));
+    if (method == "tools/list") return answerToolsList(channel, msg);
+    return relayToWindow(channel, msg);
+}
+
+/** Write one reply as a single line, which is how MCP over stdio frames messages. */
+void emit(const juce::var& reply) {
+    std::cout << juce::JSON::toString(reply, true).toStdString() << '\n';
+    std::cout.flush();
+}
+
+/** The stdio loop: one JSON message per line until the AI app closes the pipe. */
+int serve(const juce::StringArray& args) {
+    ConnectorChannel channel(ipcFolder(args));
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        if (juce::String(line).trim().isEmpty()) continue;
+        const juce::var msg = juce::JSON::parse(juce::String::fromUTF8(line.c_str()));
+        if (!msg.isObject()) { emit(makeError(juce::var(), -32700, "Parse error: that line was not a JSON object.")); continue; }
+        const juce::var reply = handleMessage(channel, msg);
+        if (!reply.isVoid()) emit(reply);
+    }
+    return 0;
+}
+
+/** One line of --check output: a tick or a cross, then a plain sentence. */
+void say(bool ok, const std::string& sentence) {
+    std::cout << (ok ? "  OK    " : "  FAIL  ") << sentence << '\n';
+}
+
+/** --check, part 1: the pieces on disk. Output: false if a later step cannot work. */
+bool checkInstall() {
+    const juce::File tocco = installFolder().getChildFile("Tocco.exe");
+    say(tocco.existsAsFile(), "Tocco program: " + tocco.getFullPathName().toStdString());
+    const juce::var catalogue = loadCatalogue();
+    const int saved = catalogue.isVoid() ? 0 : catalogue["tools"].size();
+    say(saved > 0, saved > 0 ? "Saved tool list: " + std::to_string(saved) + " tools, answered even while Tocco is closed."
+                             : "Saved tool list tools-catalogue.json is missing or damaged; reinstall Tocco.");
+    const juce::var hello = mcp_handshake::makeInitializeResult("2025-06-18");
+    say(hello["instructions"].toString().isNotEmpty(), "Introduction for the AI: ready ("
+        + std::to_string(hello["instructions"].toString().length()) + " characters).");
+    return tocco.existsAsFile();
+}
+
+/** --check, part 2: a real round trip through the window (opening it if needed). */
+bool checkWindow(ConnectorChannel& channel) {
+    std::string why;
+    const bool wasOpen = channel.windowAlive(why);
+    const auto started = juce::Time::getMillisecondCounter();
+    const bool ready = ensureWindow(channel, why);
+    const auto took = (juce::Time::getMillisecondCounter() - started) / 1000.0;
+    say(ready, ready ? (wasOpen ? "Tocco window: already open." : "Tocco window: opened it, ready after "
+                        + juce::String(took, 1).toStdString() + " s.") : "Tocco window: " + why);
+    if (!ready) return false;
+    juce::DynamicObject::Ptr ask = new juce::DynamicObject();
+    ask->setProperty("jsonrpc", "2.0");
+    ask->setProperty("id", "tocco-mcp-check");
+    ask->setProperty("method", "tools/list");
+    const juce::var reply = channel.relay(juce::var(ask.get()), kReplyWaitMs, why);
+    const int live = reply["result"]["tools"].size();
+    say(live > 0, live > 0 ? "Tocco answered through this connection: " + std::to_string(live) + " tools."
+                           : "Tocco did not answer through this connection: " + why);
+    return live > 0;
+}
+
+/** --check: run every step, print each, exit 0 only if an AI could connect and work. */
+int runCheck(const juce::StringArray& args) {
+    std::cout << "Checking the connection an AI app uses to reach Tocco " << getVersion() << ":\n";
+    const bool installed = checkInstall();
+    ConnectorChannel channel(ipcFolder(args));
+    const bool works = installed && checkWindow(channel);
+    std::cout << (works ? "Everything works. An AI app that starts tocco-mcp.exe can use Tocco.\n"
+                        : "Something above needs fixing before an AI app can use Tocco.\n");
+    return works ? 0 : 1;
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+#ifdef _WIN32
+    // Byte-exact lines: no "\r\n" translation on the pipe the AI app reads.
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stdin), _O_BINARY);
+#endif
+    juce::StringArray args;
+    for (int i = 1; i < argc; ++i) args.add(juce::String::fromUTF8(argv[i]));
+    if (args.contains("--version")) { std::cout << "tocco-mcp " << getVersion() << '\n'; return 0; }
+    if (args.contains("--check")) return runCheck(args);
+    return serve(args);
+}

@@ -1,6 +1,6 @@
-# Tocco 0.1.0-mvp release notes
+# Tocco 0.1.0 release notes
 
-**Experimental test version.** This preview may crash, behave unexpectedly, or lose or damage music. Use copies and keep separate backups of original recordings and complete project folders. See [the preview guide](PREVIEW.md) for installation, removal, AI collaboration and known limits.
+Tocco is young; if anything breaks, please [tell us](https://github.com/swylie2010/Tocco/issues). See [your first song](FIRST-SONG.md) for installing, removing, connecting an AI and known limits.
 
 Documentation corrected 2026-11-02 against the current source. The historical F80
 release tag is `v0.93-f80`. Subsequent source repairs do not change an existing ZIP:
@@ -8,7 +8,7 @@ use the package manifest and executable hash to identify the build being tested.
 
 ## Release status
 
-The planned MVP implementation is complete. That is not a declaration of
+The planned first-release implementation is complete. That is not a declaration of
 universal hardware compatibility or finished musical quality.
 Post-release review has found additional correctness and usability defects, and
 repairs are continuing. A historical milestone grant or passing suite must not be
