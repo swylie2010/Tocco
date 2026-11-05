@@ -26,7 +26,7 @@ def run():
     root.mkdir(parents=True)
     client = Client(root)
     try:
-        client.command("new_project")
+        client.command("new_project", {"unsaved": "discard"})
         client.command("add_track", {"id": "keys", "name": "Read and play", "type": "midi"})
         client.command("create_midi_region", {"track_id": "keys", "region_id": "phrase", "start_beat": 0, "length_beats": 7})
         events = [(60, 0, 1.5), (64, 1.5, 1/3), (65, 1.5+1/3, 1/3), (67, 1.5+2/3, 1/3), (69, 3, 2)]

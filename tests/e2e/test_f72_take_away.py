@@ -100,7 +100,7 @@ def write_tone(path, hz, seconds=1.0, rate=44100):
 def song_with_clip(app, root, wav_name, hz):
     """A new song with one imported tone clip; `root` must be inside the app's project root."""
     write_tone(root / "incoming" / wav_name, hz)
-    app.command("new_project")
+    app.command("new_project", {"unsaved": "discard"})
     app.command("set_tempo", {"bpm": 120})
     app.command("add_track", {"id": "vox", "type": "audio", "name": "Vox"})
     app.command("import_audio_file", {"track_id": "vox", "file_path": str(root / "incoming" / wav_name),
@@ -136,7 +136,7 @@ def crash_at_step(base, step, report):
     write_tone(original.parent / "incoming" / "b.wav", 550)
     crasher = App(root, root / "profile-2", crash_at=step)
     try:
-        crasher.command("load_project", {"path": str(original)})
+        crasher.command("load_project", {"unsaved": "discard", "path": str(original)})
         crasher.command("set_tempo", {"bpm": 140})
         # A new clip means the save has media to copy, so the "media" step really happens.
         crasher.command("import_audio_file", {"track_id": "vox", "file_path": str(original.parent / "incoming" / "b.wav"),
@@ -150,7 +150,7 @@ def crash_at_step(base, step, report):
         crasher.close()
     reader = App(root, root / "profile-3")
     try:
-        opened = reader.command("load_project", {"path": str(song)})
+        opened = reader.command("load_project", {"unsaved": "discard", "path": str(song)})
         message, bpm = reader.text(opened), reader.bpm()
     finally:
         reader.close()
@@ -201,7 +201,7 @@ def unicode_long_path(base, report):
             (folder / carried[0]["reference"]).unlink()  # the defect a careless archiver would make
         reader = App(other_root, other_root / ("profile-" + name))
         try:
-            opened = reader.command("load_project", {"path": str(folder / "Ünïcode Archive.mbx")})
+            opened = reader.command("load_project", {"unsaved": "discard", "path": str(folder / "Ünïcode Archive.mbx")})
             after = folder / "after.wav"
             job = export_wav(reader, after)
             report[name] = {"open": reader.text(opened)[:300], "export": job["status"]}
@@ -226,14 +226,14 @@ def relink_in_fresh_profile(other_root, folder, good_copy, before, report):
     shutil.copyfile(str(good_copy), str(found / good_copy.name))
     fixer = App(other_root, other_root / "profile-relink")
     try:
-        fixer.command("load_project", {"path": str(folder / "Ünïcode Archive.mbx")})
+        fixer.command("load_project", {"unsaved": "discard", "path": str(folder / "Ünïcode Archive.mbx")})
         relinked = fixer.command("relink_asset", {"path": str(found)})
         fixer.command("save_project", {"path": str(folder / "Ünïcode Archive.mbx")})
     finally:
         fixer.close()
     reader = App(other_root, other_root / "profile-after-relink")
     try:
-        opened = reader.command("load_project", {"path": str(folder / "Ünïcode Archive.mbx")})
+        opened = reader.command("load_project", {"unsaved": "discard", "path": str(folder / "Ünïcode Archive.mbx")})
         after = folder / "after-relink.wav"
         export_wav(reader, after)
         report["relinked"] = {"relink": reader.text(relinked)[:300], "open": reader.text(opened)[:300]}
@@ -323,7 +323,7 @@ def imports_round_trip(base, exported, report):
     rows = []
     try:
         for name in exported:
-            app.command("new_project")
+            app.command("new_project", {"unsaved": "discard"})
             app.command("set_tempo", {"bpm": 120})
             app.command("add_track", {"id": "imp", "type": "audio", "name": "Imported"})
             aac = name.endswith(".m4a")
@@ -341,7 +341,7 @@ def imports_round_trip(base, exported, report):
             rms, frames = wav_rms(out)
             rows.append({"imported": name, "rms": round(rms, 4), "frames": frames})
             assert rms > 0.05, (name, rms)  # the tone came back in, not silence
-        app.command("new_project")
+        app.command("new_project", {"unsaved": "discard"})
         app.command("set_tempo", {"bpm": 120})
         app.command("add_track", {"id": "keys", "type": "midi", "name": "Keys"})
         app.command("create_midi_region", {"track_id": "keys", "region_id": "r", "start_beat": 0, "length_beats": 4})

@@ -76,6 +76,13 @@ std::pair<double, double> selectedRange(const ProjectState& project, const juce:
                 lo = std::min(lo, region.startBeat);
                 hi = std::max(hi, region.startBeat + region.lengthBeats);
             }
+    // R34 (0.1.2 retest #7): with regions selected, start_beat/end_beat narrow the range to that
+    // part of them -- as request_musical_options already does (R33 #7). Asked for 0-16 over a
+    // 32-beat region, this answered 0-32. An empty overlap comes back as hi <= lo: refused.
+    if (auto* o = args.getDynamicObject()) {
+        if (o->hasProperty("start_beat")) lo = std::max(lo, numberAt(args, "start_beat", lo));
+        if (o->hasProperty("end_beat")) hi = std::min(hi, numberAt(args, "end_beat", hi));
+    }
     return {lo, hi};
 }
 juce::var tempoContext(const ProjectState& project, double lo, double hi) {

@@ -78,7 +78,7 @@ def run():
         writer.writeframes(b"\xff\x3f" + b"\0\0" * 95999)
     client = Client(root)
     try:
-        client.command("new_project")
+        client.command("new_project", {"unsaved": "discard"})
         for track, kind in (("audio", "audio"), ("keys", "midi")):
             client.command("add_track", {"id": track, "name": track, "type": kind})
         client.command("import_audio_file", {"track_id": "audio", "file_path": str(root / "impulse.wav"),

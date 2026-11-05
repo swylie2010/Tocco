@@ -24,7 +24,7 @@ PACK_ID = "codex.sparse-offbeat-support"
 
 
 def build_song(client, path):
-    client.command("new_project")
+    client.command("new_project", {"unsaved": "discard"})
     for track in ("f75_keys", "f75_melody"):
         client.command("add_track", {"id": track, "name": track, "type": "midi"})
         client.command("create_midi_region", {"track_id": track, "region_id": track + "_region", "start_beat": 0, "length_beats": 16})
@@ -93,7 +93,7 @@ def plant(path, fault):
 
 def fresh_session(client, path, melody):
     """Receives only the path: everything asserted here came from the saved song."""
-    client.command("load_project", {"path": str(path)})
+    client.command("load_project", {"unsaved": "discard", "path": str(path)})
     focused = client.call("get_selected_musical_context")
     conversation = focused["conversation"]
     asked = conversation["recent_comparisons"][0]

@@ -27,6 +27,26 @@ static bool isValidSampleRate(int sr) {
 
 namespace {
 
+/**
+ * R34 (0.1.2 retest, verify_range on the 26-track stress song): a one-track render muted the
+ * other 25 tracks but still LOADED their instruments, and verify_range renders every track in
+ * turn -- some 700 instrument loads, five minutes, +400 MB, then a failure. A muted track is
+ * not heard and its sends are not fed (AudioEngine::feedSends feeds "a heard track"), so it
+ * is left out of the render entirely. Kept: every bus (the target's signal may pass through
+ * one), and any muted track another track's insert keys from (a sidechain source).
+ * Input/output: the render's own copy of the song. Side effect: shortens its track list.
+ */
+void dropSilentSources(ProjectState& renderProj) {
+    std::set<std::string> keyed;
+    for (const auto& trk : renderProj.tracks)
+        for (const auto& insert : trk.inserts)
+            if (!insert.sidechainTrackId.empty()) keyed.insert(insert.sidechainTrackId);
+    auto& tracks = renderProj.tracks;
+    tracks.erase(std::remove_if(tracks.begin(), tracks.end(), [&](const Track& trk) {
+        return trk.isMuted && trk.type != TrackType::Bus && keyed.count(trk.id) == 0;
+    }), tracks.end());
+}
+
 /** Final output must never use the live engine's temporary forward preview. */
 std::string derivativeFailure(const AudioEngine& engine, const std::string& id, bool reversed) {
     const auto timing = engine.getRegionTimingStatus(id);
@@ -213,6 +233,7 @@ OfflineRenderResult OfflineRenderService::renderToSink(const ProjectState& proje
                 trk.isMuted = true;
             }
         }
+        dropSilentSources(renderProj);
     } else if (!params.targetTrackIds.empty()) {
         for (auto& trk : renderProj.tracks) {
             bool found = std::find(params.targetTrackIds.begin(), params.targetTrackIds.end(), trk.id) != params.targetTrackIds.end();

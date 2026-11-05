@@ -69,7 +69,7 @@ def run():
     app = App(root, root / "app-data")
     try:
         song = root / "song.tocco"
-        app.command("new_project")
+        app.command("new_project", {"unsaved": "discard"})
         app.command("save_project", {"path": str(song)})
         report["import"] = wait_job(app, "import_movie", {"path": str(source), "reference_audio": True})
         movie = imported(app)
@@ -82,8 +82,8 @@ def run():
         assert metadata(app)["offset_seconds"] == 0
         app.command("redo")
         app.command("save_project", {"path": str(song)})
-        app.command("new_project")
-        app.command("load_project", {"path": str(song)})
+        app.command("new_project", {"unsaved": "discard"})
+        app.command("load_project", {"unsaved": "discard", "path": str(song)})
         reopened = metadata(app)
         assert reopened["identity"] == original_hash and reopened["offset_seconds"] == 0.5, reopened
         for movie_output, filename in ((False, "soundtrack.wav"), (True, "soundtrack.mp4")):

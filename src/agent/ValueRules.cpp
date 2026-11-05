@@ -89,6 +89,9 @@ std::string noteRule(const juce::var& note, const Region& region, int index) {
         if (!v.isVoid() && !(v.isInt() || v.isInt64() || v.isDouble()))
             return at + "'" + key + "' must be a JSON number.";
     }
+    const double velocity = static_cast<double>(note["velocity"]);
+    if (!note["velocity"].isVoid() && !(std::isfinite(velocity) && velocity >= 0.0 && velocity <= 1.0))
+        return at + "velocity must be from 0 to 1 (1 = loudest; MIDI 100 is about 0.79); asked for " + num(velocity) + ".";
     const double length = static_cast<double>(note["length_beats"]);
     if (!note["length_beats"].isVoid() && !(std::isfinite(length) && length > 0.0))
         return at + "length_beats must be more than 0; asked for " + num(length) + ".";

@@ -149,6 +149,16 @@ Section "Uninstall"
 @CPACK_NSIS_DELETE_DIRECTORIES@
   Delete "$INSTDIR\@CPACK_NSIS_UNINSTALL_NAME@.exe"
   RMDir "$INSTDIR"
-  Delete "$SMPROGRAMS\Tocco.lnk"
+  ; R34: Delete fails without a word while Windows still holds a just-made shortcut open
+  ; (the installer test saw the Start-menu entry survive once in two runs). Retry ~5 s.
+  StrCpy $0 0
+  retryShortcut:
+    Delete "$SMPROGRAMS\Tocco.lnk"
+    IfFileExists "$SMPROGRAMS\Tocco.lnk" 0 shortcutGone
+    IntOp $0 $0 + 1
+    IntCmp $0 20 shortcutGone
+    Sleep 250
+    Goto retryShortcut
+  shortcutGone:
   DeleteRegKey HKCU "${UNINST_KEY}"
 SectionEnd

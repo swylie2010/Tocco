@@ -8641,18 +8641,43 @@ public:
     VerifyRangeCommand(double startBeat, double endBeat, RangeExpectation expectation = {})
         : mStartBeat(startBeat), mEndBeat(endBeat), mExpectation(expectation) {}
 
+    /** R34: the job's cancel and progress, so a long check moves and can be stopped. */
+    void setJobHooks(std::function<bool()> isCancelled, std::function<void(float)> onProgress) {
+        mIsCancelled = std::move(isCancelled);
+        mOnProgress = std::move(onProgress);
+    }
+
     bool execute(ProjectState& project) override {
-        RenderRangeToBufferCommand mixCmd(mStartBeat, mEndBeat, 44100);
-        if (!mixCmd.execute(project)) {
-            mErrorMsg = mixCmd.getErrorMessage();
+        // R34 (0.1.2 retest): one mix render plus one per track. Progress used to sit at 0.1
+        // for five minutes and the job then failed with no text; each step now reports, a
+        // cancel is honoured between and inside renders, and a failure always says which.
+        int renders = 1, done = 0;
+        for (const auto& trk : project.tracks) if (!trk.isMuted) ++renders;
+        const auto step = [&](float within) {
+            if (mOnProgress) mOnProgress(0.1f + 0.9f * (static_cast<float>(done) + within) / static_cast<float>(renders));
+        };
+        const auto fail = [&](const std::string& what, const std::string& why) {
+            mErrorMsg = "verify_range stopped while rendering " + what + ": "
+                      + (why.empty() ? std::string("the renderer gave no reason") : why);
             return false;
-        }
+        };
+        RenderRangeToBufferCommand mixCmd(mStartBeat, mEndBeat, 44100, "", mIsCancelled, step);
+        if (!mixCmd.execute(project)) return fail("the mix", mixCmd.getErrorMessage());
+        ++done;
         mResult.mixMeasurements = AudioMeasurementCalculator::compute(mixCmd.getBuffer(), 44100, mEndBeat - mStartBeat);
 
         for (const auto& trk : project.tracks) {
             if (trk.isMuted) continue;
-            RenderRangeToBufferCommand trkCmd(mStartBeat, mEndBeat, 44100, trk.id);
-            if (trkCmd.execute(project)) {
+            if (mIsCancelled && mIsCancelled()) return fail("track '" + trk.name + "'", "cancelled");
+            RenderRangeToBufferCommand trkCmd(mStartBeat, mEndBeat, 44100, trk.id, mIsCancelled, step);
+            const bool rendered = trkCmd.execute(project);
+            ++done;
+            if (!rendered && mIsCancelled && mIsCancelled()) return fail("track '" + trk.name + "'", "cancelled");
+            if (!rendered)
+                mResult.standingWarnings.push_back("Standing Warning: track '" + trk.name + "' (" + trk.id
+                    + ") could not be rendered on its own, so it was not measured: "
+                    + (trkCmd.getErrorMessage().empty() ? std::string("no reason given") : trkCmd.getErrorMessage()));
+            if (rendered) {
                 AudioMeasurements trkMeas = AudioMeasurementCalculator::compute(trkCmd.getBuffer(), 44100, mEndBeat - mStartBeat);
                 mResult.trackMeasurements[trk.id] = trkMeas;
 
@@ -8768,6 +8793,8 @@ private:
     double mStartBeat{0.0}, mEndBeat{4.0};
     RangeExpectation mExpectation;
     RangeVerificationResult mResult;
+    std::function<bool()> mIsCancelled;
+    std::function<void(float)> mOnProgress;
     std::string mErrorMsg;
 };
 

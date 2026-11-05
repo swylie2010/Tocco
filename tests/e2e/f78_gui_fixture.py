@@ -49,12 +49,12 @@ def main():
             return rpc("tools/call", {"name":name,"arguments":arguments})
         def command(name, arguments):
             return tool("dispatch_command", {"command_name":name,"arguments":arguments})
-        command("new_project", {})
+        command("new_project", {"unsaved": "discard"})
         command("save_project", {"path":str(root / ("F78 " + root.name + ".tocco"))})
         if args.load_project:
             project = Path(args.load_project).resolve(strict=True)
             assert project.is_relative_to(REPO / "tests/temp"), "Only owned generated fixtures are permitted"
-            command("load_project", {"path": str(project)})
+            command("load_project", {"unsaved": "discard", "path": str(project)})
         (root / "ready.json").write_text(json.dumps({"pid":app.pid,
             "status":tool("get_gui_status",{})},indent=2),encoding="utf-8")
         deadline = time.monotonic() + 900

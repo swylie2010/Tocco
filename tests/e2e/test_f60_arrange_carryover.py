@@ -13,7 +13,7 @@ def run():
     root.mkdir(parents=True)
     client = Client(root)
     try:
-        client.command("new_project")
+        client.command("new_project", {"unsaved": "discard"})
         client.command("add_track", {"id": "keys", "name": "Keys", "type": "midi"})
         client.command("create_midi_region", {"track_id": "keys", "region_id": "r", "start_beat": 8, "length_beats": 4})
         client.command("add_midi_note", {"region_id": "r", "pitch": 64, "start_beat": 1, "length_beats": 1, "velocity": .6})
@@ -40,7 +40,7 @@ def run():
         analysis["has_analysis"] = True
         analysis["section_markers"] = [{"id": "mark-c", "name": "C cue", "beat": 10, "time_sec": 5}]
         fixture.write_text(json.dumps(saved), encoding="utf-8")
-        client.command("load_project", {"path": str(fixture)})
+        client.command("load_project", {"unsaved": "discard", "path": str(fixture)})
         client.command("reorder_section", {"section_id": sections["C"], "before_section_id": sections["B"]})
         moved = root / "moved.tocco"
         client.command("save_project", {"path": str(moved)})

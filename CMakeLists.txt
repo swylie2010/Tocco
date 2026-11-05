@@ -862,7 +862,7 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "AI-Native Digital Audio Workstation")
 set(CPACK_PACKAGE_VERSION_MAJOR 0)
 set(CPACK_PACKAGE_VERSION_MINOR 1)
 set(CPACK_PACKAGE_VERSION_PATCH 1)
-set(CPACK_PACKAGE_VERSION "0.1.2")
+set(CPACK_PACKAGE_VERSION "0.1.3")
 # R32: the downloaded file is Tocco-Setup.exe; the portable ZIP is named apart from it
 # (cmake/CPackOptions.cmake decides per package).
 set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CPackOptions.cmake")

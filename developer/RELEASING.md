@@ -71,7 +71,7 @@ just be able to install it"*). The installer asks nothing: Welcome, Install, Fin
       watches; then says in plain words what it did. Anything needing more than Install/Finish is
       a finding. Do not make the repository public before this passes.
 - [ ] Open the installed Tocco once on a profile with no Tocco settings and press F1.
-- [ ] Bump `CPACK_PACKAGE_VERSION` in `CMakeLists.txt` (currently `0.1.2`) and `src/common/Version.h`
+- [ ] Bump `CPACK_PACKAGE_VERSION` in `CMakeLists.txt` (currently `0.1.3`) and `src/common/Version.h`
       together for a release that leaves the machine.
 
 ## 5. Independent review, then the tag

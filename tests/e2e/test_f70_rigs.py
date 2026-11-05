@@ -70,7 +70,7 @@ def main():
     client = Client(root)
     report = {"root": str(root)}
     try:
-        client.command("new_project")
+        client.command("new_project", {"unsaved": "discard"})
         rigs = payload(client.call("list_rigs", {}))
         assert rigs[0]["key"] == "none", rigs[0]
         assert sum(r.get("family") == "guitar" for r in rigs) == 6, rigs

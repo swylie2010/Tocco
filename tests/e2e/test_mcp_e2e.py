@@ -17,7 +17,9 @@ from harness import StreamQueue, send_json_rpc, parse_or_fail, terminate_and_wai
 
 def verify_initialization(process):
     # Initialize
-    init_req = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
+    # R32: with no version asked for, Tocco answers with the newest it supports; this
+    # suite speaks 2024-11-05, so it asks for that, as a real client names its own.
+    init_req = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}
     res = send_json_rpc(process, init_req)
     assert res["id"] == 1 and "result" in res
     assert res["result"]["protocolVersion"] == "2024-11-05"
@@ -1197,7 +1199,7 @@ def test_f50_fixture_collaboration(process):
     try:
         # Earlier cases intentionally delete source files. Start this comparison
         # with a complete song, keeping F56's missing-source refusal intact.
-        assert dispatch(9498, "new_project", {})["success"] is True
+        assert dispatch(9498, "new_project", {"unsaved": "discard"})["success"] is True
         assert dispatch(9499, "save_project", {
             "path": os.path.abspath("tests/temp/test_mcp_e2e_rec.tocco")})["success"] is True
         assert dispatch(9500, "add_track", {"id": "trk_f50_fixture", "name": "Fixture melody",
@@ -1331,7 +1333,9 @@ def test_f54_musical_options(process):
     empty_grid = dict(request, operation="propose_rhythm_variants", hard_constraints={"pulse_grid": 0, "density": 0.5})
     assert "empty grid" in call(9624, "request_musical_options", empty_grid)["error"]["message"]
     options = call(9625, "request_musical_options", request)["result"]
-    reply_bytes = len(json.dumps(options).encode("utf-8"))
+    # R34: the budget is what the AI reads -- the content text. The same fields also ride at
+    # result.<field> for scripts (R33 #4), which MCP clients do not pass to the model.
+    reply_bytes = len("".join(b["text"] for b in options["content"]).encode("utf-8"))
     assert reply_bytes <= 8192, reply_bytes
     assert len(options["candidates"]) >= 2 and options["novelty"].startswith("not assessed"), options
     assert get_shadow_state(process, 9626)["tracks"] == before["tracks"]
@@ -1455,7 +1459,7 @@ def test_f55_style_packs(process):
         wrong = dict(request, hard_constraints={"pack_id": "test.e2e-groove", "parameters": {"pulse": "constantly"}})
         assert "has no choice 'constantly'" in call(9734, "request_musical_options", wrong)["error"]["message"]
         options = call(9735, "request_musical_options", request)["result"]
-        reply_bytes = len(json.dumps(options).encode("utf-8"))
+        reply_bytes = len("".join(b["text"] for b in options["content"]).encode("utf-8"))  # R34: what the AI reads
         assert reply_bytes <= 8192, reply_bytes
         assert [c["candidate_id"] for c in options["candidates"]] == ["A", "B"], options
         assert options["style_pack"]["pack_id"] == "test.e2e-groove"
@@ -1530,12 +1534,13 @@ def test_track_row_height_and_color(process):
     assert track["row_height"] == 90.0
     assert track["color_hex"] == "#00e5ff"
 
-    # Height clamps to the documented [40, 200] range instead of rejecting.
+    # R33 #8 (0.1.1 stress test): a height outside [40, 200] is REFUSED with a sentence, no
+    # longer clamped -- a value the AI did not ask for is never stored. The row keeps 90.
     clamp_req = {"jsonrpc": "2.0", "id": 180, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "set_track_row_height", "arguments": {"track_id": "trk_polish", "height": 9999.0}}}}
-    assert send_json_rpc(process, clamp_req)["result"]["success"] is True
+    assert send_json_rpc(process, clamp_req)["result"]["success"] is False
     state = get_shadow_state(process, 181)
     track = [t for t in state["tracks"] if t["id"] == "trk_polish"][0]
-    assert track["row_height"] == 200.0
+    assert track["row_height"] == 90.0
 
     bad_req = {"jsonrpc": "2.0", "id": 182, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "set_track_row_height", "arguments": {"track_id": "missing", "height": 60.0}}}}
     assert send_json_rpc(process, bad_req)["result"]["success"] is False

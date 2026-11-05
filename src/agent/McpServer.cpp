@@ -1677,6 +1677,18 @@ bool McpServer::queueFreezeComparison(const juce::var& args, ProjectState& proj,
     return true;
 }
 
+/** R34 (0.1.2 retest #3): new_project and load_project used to drop an unsaved song with no
+ *  question, while quit_app refused in the same case. Same rule here: refuse unless the AI says
+ *  unsaved='discard' (the song left behind stays one Undo away). Returns true when it may go on. */
+static bool leavingUnsavedSongAllowed(const juce::var& args, const UndoStack& stack, const char* tool, std::string& out) {
+    const juce::String mode = args.getProperty("unsaved", "refuse").toString();
+    if (mode != "refuse" && mode != "discard") { out = "unsaved must be 'refuse' or 'discard'."; return false; }
+    if (!stack.hasUnsavedChanges() || mode == "discard") return true;
+    out = std::string("The song has unsaved changes, so ") + tool + " did nothing. Save it with save_project "
+          "first, or call " + tool + " with unsaved='discard' to leave it (Undo brings it back).";
+    return false;
+}
+
 void McpServer::initializeRegistry() {
     // Helper schema creation functions have been moved to the anonymous namespace.
 
@@ -3756,10 +3768,13 @@ void McpServer::initializeRegistry() {
     // 31. new_project
     mRegistry.push_back({
         "new_project",
-        "Clear current project and create a new project state.",
+        "Clear current project and create a new project state. With unsaved changes it refuses unless unsaved='discard'.",
         true,
-        makeSchema({}),
-        [](const juce::var&, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+        makeSchema({
+            {"unsaved", makeProp("string", "'refuse' (default) or 'discard' (the old song stays one Undo away).")}
+        }, {}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string& out) {
+            if (!leavingUnsavedSongAllowed(args, stack, "new_project", out)) return false;
             const std::string leaving = proj.projectId;
             bool success = stack.executeCommand(std::make_unique<NewProjectCommand>(), proj);
             if (success) {
@@ -3857,7 +3872,7 @@ void McpServer::initializeRegistry() {
             // queued. Say what really happened and hand back the job to follow.
             err = jobId;
             stack.setLastResultMessage("Freezing track " + trackId + " in the background as job " + jobId
-                + ". It is frozen only when get_job_status says done; until then is_frozen stays false. "
+                + ". It is frozen only when get_job (job_id) says done; until then is_frozen stays false. "
                   "Any edit to the song before then cancels the freeze (the job then says stale).");
             return true;
         }
@@ -3961,13 +3976,14 @@ void McpServer::initializeRegistry() {
     // 33. load_project
     mRegistry.push_back({
         "load_project",
-        "Load project state from file.",
+        "Load project state from file. With unsaved changes it refuses unless unsaved='discard'.",
         true,
         makeSchema({
             {"path", makePathProp("Project file path.", PathPolicy::kAnywhere)},
-            {"disable_plugins", makeProp("boolean", "Recover with plugin slots inactive, retaining their state for this session.")}
+            {"disable_plugins", makeProp("boolean", "Recover with plugin slots inactive, retaining their state for this session.")},
+            {"unsaved", makeProp("string", "'refuse' (default) or 'discard' (the old song stays one Undo away).")}
         }, {"path"}),
-        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string& out) {
             auto* obj = args.getDynamicObject();
             if (!obj) return false;
             std::string path = obj->getProperty("path").toString().toStdString();
@@ -3976,6 +3992,7 @@ void McpServer::initializeRegistry() {
                 stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + path + "'.");
                 return false;
             }
+            if (!leavingUnsavedSongAllowed(args, stack, "load_project", out)) return false;
             const std::string leaving = proj.projectId;
             bool success = stack.executeCommand(std::make_unique<LoadProjectCommand>(resolvedFile.getFullPathName().toStdString(), &eng,
                 false, static_cast<bool>(obj->getProperty("disable_plugins"))), proj);
@@ -6396,6 +6413,7 @@ void McpServer::initializeRegistry() {
                 {
                     updateProgress(0.1f);
                     VerifyRangeCommand cmd = VerifyRangeCommand(startBeat, endBeat, exp);
+                    cmd.setJobHooks(isCancelled, updateProgress);   // R34: moves, and can be stopped
                     if (!cmd.execute(const_cast<ProjectState&>(projCopy))) {
                         outError = cmd.getErrorMessage();
                         return false;
@@ -6403,6 +6421,16 @@ void McpServer::initializeRegistry() {
                     if (isCancelled()) { outError = "Cancelled"; return false; }
                     updateProgress(1.0f);
                     outResultRef = cmd.getResult().toJsonString();
+                    // R34: a range that was measured but missed an expectation used to come back
+                    // "failed" with no text at all. Say so, and keep the measurements.
+                    if (!cmd.getResult().met) {
+                        const auto& r = cmd.getResult();
+                        std::string why;
+                        for (const auto& line : r.expectationsUnmet) why += (why.empty() ? "" : " ") + line;
+                        for (const auto& line : r.standingWarnings) why += (why.empty() ? "" : " ") + line;
+                        outError = "The range was measured and found a problem: "
+                                 + (why.empty() ? std::string("see the measurements") : why);
+                    }
                     return cmd.getResult().met;
                 }
             );
@@ -6854,10 +6882,18 @@ bool McpServer::validateAndCleanArgs(const CommandInfo& cmd, const juce::var& in
                     return false;
                 }
 
+                // R34 (0.1.2 retest #8): these four used to be CLAMPED here, before any value
+                // rule could see them -- 5 bpm became 10 and the AI was told "success". A value
+                // the AI did not ask for is never stored: refuse, saying the range.
+                const auto refuseOutside = [&](double lo, double hi, const std::string& what) {
+                    if (dVal >= lo && dVal <= hi) return false;
+                    errorReason = what + " must be from " + juce::String(lo).toStdString() + " to "
+                                  + juce::String(hi).toStdString() + "; asked for " + juce::String(dVal).toStdString()
+                                  + ". Nothing was changed.";
+                    return true;
+                };
                 if (propName == "bpm") {
-                    if (dVal < 10.0 || dVal > 999.0) {
-                        dVal = std::clamp(dVal, 10.0, 999.0);
-                    }
+                    if (refuseOutside(10.0, 999.0, "Tempo (bpm)")) return false;
                 } else if (propName == "start_beat" || propName == "end_beat" || propName == "length_beats" || propName == "position_beats" || propName == "at_beat" || propName == "loop_original_bpm") {
                     if (dVal < 0.0) {
                         errorReason = propName.toStdString() + " cannot be negative, got " + std::to_string(dVal);
@@ -6867,12 +6903,15 @@ bool McpServer::validateAndCleanArgs(const CommandInfo& cmd, const juce::var& in
                         errorReason = propName.toStdString() + " exceeds maximum allowed beats (100000), got " + std::to_string(dVal);
                         return false;
                     }
-                } else if (propName == "velocity" || propName == "intensity" || propName == "complexity") {
-                    dVal = std::clamp(dVal, 0.0, 1.0);
+                } else if (propName == "velocity") {
+                    // 0-1 here, not MIDI's 0-127: 74 was silently stored as 1.0 (the loudest).
+                    if (refuseOutside(0.0, 1.0, "Velocity (0 = silent, 1 = loudest; MIDI 100 is about 0.79)")) return false;
+                } else if (propName == "intensity" || propName == "complexity") {
+                    if (refuseOutside(0.0, 1.0, propName.toStdString())) return false;
                 } else if (propName == "volume_db" || propName == "volume") {
-                    dVal = std::clamp(dVal, -100.0, 12.0);
+                    if (refuseOutside(-100.0, 12.0, "Volume (dB)")) return false;
                 } else if (propName == "pan") {
-                    dVal = std::clamp(dVal, -1.0, 1.0);
+                    if (refuseOutside(-1.0, 1.0, "Pan (-1 = left, 1 = right)")) return false;
                 }
 
                 cleanedObj->setProperty(propName, dVal);
@@ -6993,13 +7032,22 @@ bool McpServer::validateAndCleanArgs(const CommandInfo& cmd, const juce::var& in
                                                     return false;
                                                 }
                                                 if (itemPropName == "pitch_offset_cents") {
-                                                    dVal = std::clamp(dVal, -1200.0, 1200.0);
+                                                    // R34: refused, never clamped (an AI is told what it asked for was not stored)
+                                                    if (dVal < -1200.0 || dVal > 1200.0) {
+                                                        errorReason = "pitch_offset_cents must be from -1200 to 1200; asked for " + juce::String(dVal).toStdString() + ". Nothing was changed.";
+                                                        return false;
+                                                    }
                                                 } else if (dVal > 100000.0) {
                                                     errorReason = itemPropName.toStdString() + " exceeds maximum allowed beats (100000), got " + std::to_string(dVal);
                                                     return false;
                                                 }
                                             } else if (itemPropName == "velocity") {
-                                                dVal = std::clamp(dVal, 0.0, 1.0);
+                                                // R34 (0.1.2 retest #8): 74 was stored as 1.0 and called a success.
+                                                if (dVal < 0.0 || dVal > 1.0) {
+                                                    errorReason = "Velocity (0 = silent, 1 = loudest; MIDI 100 is about 0.79) must be from 0 to 1; asked for "
+                                                                  + juce::String(dVal).toStdString() + ". Nothing was changed.";
+                                                    return false;
+                                                }
                                             }
                                             cleanedItemObj->setProperty(itemPropName, dVal);
                                         }
@@ -7497,8 +7545,8 @@ void McpServer::handleToolsList(const juce::var& reqId) {
     focused->setProperty("name", "get_selected_musical_context");
     focused->setProperty("description", "Read an 8 KiB selected-range musical context. Select regions first, or select tracks and supply start_beat/end_beat. No critique is fabricated when no intelligence is connected.");
     focused->setProperty("inputSchema", makeSchema({
-        {"start_beat", makeProp("number", "Required with track-only selection; quarter-note beats.")},
-        {"end_beat", makeProp("number", "Required with track-only selection; quarter-note beats.")},
+        {"start_beat", makeProp("number", "Required with track-only selection; with regions selected it narrows the range. Quarter-note beats.")},
+        {"end_beat", makeProp("number", "Required with track-only selection; with regions selected it narrows the range. Quarter-note beats.")},
         {"concern", makeProp("string", "Sowily's question about this selection.")}
     }));
     tools.add(juce::var(focused.get()));
@@ -9797,6 +9845,16 @@ void McpServer::executeGetJobStatus(const juce::var& reqId, const juce::var& par
         if (obj->hasProperty("job_id")) {
             targetJobId = obj->getProperty("job_id").toString().toStdString();
         }
+    }
+
+    // R34 (0.1.2 retest #6): this older tool lists only singing-voice jobs, so freeze_track's
+    // job_16 came back as {"jobs": []} -- "no such job" -- while get_job said done. A job id it
+    // does not know is asked of the shared job queue, where every other job lives.
+    if (!targetJobId.empty()) {
+        bool singingJob = false;
+        if (auto* client = GuestServiceClient::getActiveInstance())
+            for (const auto& job : client->getJobs()) singingJob = singingJob || job.jobId == targetJobId;
+        if (!singingJob) { executeGetJob(reqId, params); return; }
     }
 
     juce::Array<juce::var> jobList;

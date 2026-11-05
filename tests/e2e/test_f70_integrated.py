@@ -49,7 +49,7 @@ def max_diff(a, b):
 
 def build_song(client, root):
     """Every part added through the same tools a person's clicks run."""
-    client.command("new_project")
+    client.command("new_project", {"unsaved": "discard"})
     client.command("add_track", {"id": "drums", "name": "Drummer", "type": "drummer"})
     client.command("generate_drummer_pattern", {"track_id": "drums", "start_beat": 0, "length_beats": BEATS})
     client.command("add_track", {"id": "pad", "name": "Pad", "type": "midi"})
@@ -99,8 +99,8 @@ def main():
             assert report["mute_changes"][track] > 0.01, report
         song = root / "F70 checkpoint.tocco"
         client.command("save_project", {"path": str(song)})
-        client.command("new_project")
-        client.command("load_project", {"path": str(song)})
+        client.command("new_project", {"unsaved": "discard"})
+        client.command("load_project", {"unsaved": "discard", "path": str(song)})
         _, reopened = render(client, root, "reopened")
         report["reopened_diff"] = max_diff(mix, reopened)
         assert report["reopened_diff"] < 1e-3, report

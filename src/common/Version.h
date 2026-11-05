@@ -3,6 +3,6 @@
 
 namespace MusiqueBox {
 inline std::string getVersion() {
-    return "0.1.2";
+    return "0.1.3";
 }
 }

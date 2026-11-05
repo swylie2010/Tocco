@@ -16,6 +16,7 @@
 #include <shadow/ShadowStateBuffer.h>
 #include <state/CommandVocabulary.h>
 #include <state/UndoStack.h>
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 
@@ -146,15 +147,15 @@ TEST_CASE("R33 #4: every tools/call reply carries MCP content, including the eig
     }
 }
 
-TEST_CASE("R33 #4: the wrap keeps the fields as structuredContent and leaves content replies alone", "[r33]") {
+TEST_CASE("R33 #4: the wrap adds content beside the fields (no second copy) and leaves content replies alone", "[r33]") {
     juce::var bare = obj({{"jsonrpc", "2.0"}, {"id", 1}, {"result", obj({{"tracks", 3}, {"_meta", obj({{"t", 1}})}})}});
     mcp_tool_result::ensureContent(bare);
     REQUIRE(bare["result"]["content"].isArray());  // indexing a missing array would crash the run
     CHECK(bare["result"]["content"][0]["text"].toString().contains("\"tracks\""));
-    CHECK(static_cast<int>(bare["result"]["structuredContent"]["tracks"]) == 3);
+    CHECK_FALSE(bare["result"].getDynamicObject()->hasProperty("structuredContent"));  // R34: one copy, not two
     CHECK(bare["result"]["_meta"].isObject());
     CHECK(static_cast<int>(bare["result"]["tracks"]) == 3);   // still where older readers look
-    CHECK_FALSE(bare["result"]["structuredContent"].getDynamicObject()->hasProperty("_meta"));
+    CHECK_FALSE(bare["result"]["content"][0]["text"].toString().contains("_meta"));
 
     juce::Array<juce::var> content;
     content.add(obj({{"type", "text"}, {"text", "kept"}}));
@@ -185,7 +186,12 @@ TEST_CASE("R33 #6: freeze_track says it is queued and names the job, not 'succes
     if (refused(reply)) SUCCEED("refused with a reason, which is also honest");
     else {
         CHECK(text.find("in the background as job") != std::string::npos);
-        CHECK(text.find("get_job_status") != std::string::npos);
+        CHECK(text.find("get_job (job_id)") != std::string::npos);
+        // R34 #6: the older get_job_status, asked about this very job, must not say "no jobs".
+        const auto status = textOf(ch.call("get_job_status", R"({"job_id":"job_1"})"));
+        INFO(status);
+        CHECK(status.find(R"("jobs": [])") == std::string::npos);
+        CHECK(status.find("job_1") != std::string::npos);
     }
 }
 
@@ -269,7 +275,7 @@ TEST_CASE("R33 #11: undo history says what Undo and Redo would do", "[r33]") {
     R33Channel ch("tocco_test_r33_history");
     REQUIRE_FALSE(refused(ch.call("add_track", R"({"name":"Strings","type":"midi"})")));
     const auto reply = ch.call("get_undo_history");
-    const auto fields = reply["result"]["structuredContent"];
+    const auto fields = reply["result"];
     INFO(textOf(reply));
     REQUIRE(fields.isObject());
     CHECK(fields["next_undo"].toString().isNotEmpty());
@@ -304,4 +310,156 @@ TEST_CASE("R33 live walk: a JSON answer stays JSON, and an AI's save clears 'uns
     INFO(textOf(saved));
     REQUIRE_FALSE(refused(saved));
     CHECK_FALSE(ch.stack.hasUnsavedChanges());     // quit_app then closes without asking
+}
+
+// ---------------------------------------------------------------------------------------------
+// R34: the retest of 0.1.2 (Claude2 on Sowily's second PC, 2026-11-05, shared doc rev 18).
+// The R33 value rules were tested by calling them DIRECTLY; through the real door the schema
+// check had already clamped 5 bpm to 10, so the rule never saw a bad value. These go through
+// the door.
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+/** Adds a 32-beat MIDI region rgn_1 on trk_1, selected, the way a person's click would. */
+void addSelectedRegion(R33Channel& ch, int notes = 0) {
+    Region r;
+    r.id = "rgn_1";
+    r.startBeat = 0.0;
+    r.lengthBeats = 32.0;
+    for (int i = 0; i < notes; ++i) {
+        MidiNote n;
+        n.id = "n" + std::to_string(i);
+        n.pitch = 48 + (i % 36);
+        n.startBeat = (i % 128) * 0.25;
+        n.lengthBeats = 0.25;
+        r.midiNotes.push_back(n);
+    }
+    ch.project.tracks[0].regions.push_back(r);
+    ch.project.selection.selectedRegionIds = {"rgn_1"};
+}
+} // namespace
+
+TEST_CASE("R34 #8: tempo, volume, pan and velocity out of range are refused through the door, not clamped", "[r34]") {
+    R33Channel ch("tocco_test_r34_clamps");
+    addSelectedRegion(ch);
+    const double bpm = ch.project.bpm;
+    for (const char* args : {R"({"bpm":5})", R"({"bpm":1000})"}) {
+        const auto reply = ch.call("set_tempo", args);
+        INFO(args << " -> " << textOf(reply));
+        CHECK(refused(reply));
+        CHECK(textOf(reply).find("10 to 999") != std::string::npos);
+    }
+    CHECK(ch.project.bpm == bpm);
+    const float volume = ch.project.tracks[0].volumeDb;
+    for (const char* args : {R"({"track_id":"trk_1","volume_db":50})", R"({"track_id":"trk_1","volume_db":-150})"}) {
+        const auto reply = ch.call("set_volume", args);
+        INFO(args << " -> " << textOf(reply));
+        CHECK(refused(reply));
+    }
+    CHECK(ch.project.tracks[0].volumeDb == volume);
+    CHECK(refused(ch.call("set_pan", R"({"track_id":"trk_1","pan":3})")));
+    const auto loud = ch.call("add_midi_note", R"({"region_id":"rgn_1","pitch":60,"start_beat":0,"length_beats":1,"velocity":74})");
+    INFO(textOf(loud));
+    CHECK(refused(loud));
+    CHECK(textOf(loud).find("0 to 1") != std::string::npos);
+    CHECK(refused(ch.call("add_notes", R"({"region_id":"rgn_1","notes":[{"pitch":60,"start_beat":0,"length_beats":1,"velocity":74}]})")));
+    CHECK(ch.project.tracks[0].regions[0].midiNotes.empty());
+    CHECK_FALSE(refused(ch.call("set_tempo", R"({"bpm":95})")));     // an ordinary value still goes through
+    CHECK(ch.project.bpm == 95.0);
+}
+
+TEST_CASE("R34 #3: new_project and load_project refuse to drop an unsaved song unless told 'discard'", "[r34]") {
+    R33Channel ch("tocco_test_r34_unsaved");
+    const std::string saved = ch.projDir.getChildFile("saved.tocco").getFullPathName().toStdString();
+    const std::string pathArg = juce::JSON::toString(juce::var(juce::String(saved))).toStdString();
+    REQUIRE_FALSE(refused(ch.call("save_project", R"({"path":)" + pathArg + "}")));
+    REQUIRE_FALSE(ch.stack.hasUnsavedChanges());
+    REQUIRE_FALSE(refused(ch.call("set_tempo", R"({"bpm":97})")));
+    REQUIRE(ch.stack.hasUnsavedChanges());
+    const auto np = ch.call("new_project");
+    INFO(textOf(np));
+    CHECK(refused(np));
+    CHECK(textOf(np).find("unsaved") != std::string::npos);
+    CHECK(ch.project.bpm == 97.0);                                   // the song is still there
+    const auto lp = ch.call("load_project", R"({"path":)" + pathArg + "}");
+    CHECK(refused(lp));
+    CHECK(textOf(lp).find("unsaved") != std::string::npos);
+    CHECK_FALSE(refused(ch.call("new_project", R"({"unsaved":"discard"})")));
+    CHECK(ch.project.bpm != 97.0);
+}
+
+TEST_CASE("R34 #6: get_job_status with a non-singing job id asks the job queue, not 'no jobs'", "[r34]") {
+    R33Channel ch("tocco_test_r34_jobstatus");
+    const auto reply = ch.call("get_job_status", R"({"job_id":"job_424242"})");
+    const auto viaGetJob = ch.call("get_job", R"({"job_id":"job_424242"})");
+    INFO(textOf(reply));
+    CHECK(textOf(reply).find(R"("jobs": [])") == std::string::npos);
+    CHECK(textOf(reply) == textOf(viaGetJob));                       // the same answer get_job gives
+}
+
+TEST_CASE("R34 #7: the selected musical context narrows to start_beat/end_beat inside selected regions", "[r34]") {
+    R33Channel ch("tocco_test_r34_context");
+    addSelectedRegion(ch, 64);
+    const auto reply = ch.call("get_selected_musical_context", R"({"start_beat":0,"end_beat":16})");
+    const juce::var data = juce::JSON::parse(juce::String(textOf(reply)));
+    INFO(textOf(reply).substr(0, 400));
+    CHECK(static_cast<double>(data["range_start_beat"]) == 0.0);
+    CHECK(static_cast<double>(data["range_end_beat"]) == 16.0);
+    const auto whole = juce::JSON::parse(juce::String(textOf(ch.call("get_selected_musical_context"))));
+    CHECK(static_cast<double>(whole["range_end_beat"]) == 32.0);    // no range asked: the whole selection
+}
+
+TEST_CASE("R34 new: the full shadow state of a large song answers in seconds, not minutes", "[r34]") {
+    R33Channel ch("tocco_test_r34_bigshadow");
+    addSelectedRegion(ch, 1536);
+    for (int t = 0; t < 24; ++t) {                                    // 26 tracks, like the stress song
+        Track extra;
+        extra.id = "trk_x" + std::to_string(t);
+        extra.name = extra.id;
+        extra.type = TrackType::Midi;
+        Region r;
+        r.id = "rgn_x" + std::to_string(t);
+        r.lengthBeats = 64.0;
+        for (int i = 0; i < 128; ++i) { MidiNote n; n.id = r.id + "_" + std::to_string(i); n.pitch = 40 + i % 40; n.startBeat = i * 0.5; r.midiNotes.push_back(n); }
+        extra.regions.push_back(r);
+        ch.project.tracks.push_back(extra);
+    }
+    const auto start = juce::Time::getMillisecondCounterHiRes();
+    const auto reply = ch.call("get_shadow_state");
+    const double ms = juce::Time::getMillisecondCounterHiRes() - start;
+    INFO("get_shadow_state took " << ms << " ms, " << textOf(reply).size() << " characters");
+    CHECK(textOf(reply).size() > 100000);
+    CHECK(ms < 5000.0);
+}
+
+TEST_CASE("R34 new: verify_range reports progress per render and stops when cancelled", "[r34]") {
+    ProjectState song;
+    for (int t = 0; t < 6; ++t) {
+        Track trk;
+        trk.id = "trk_v" + std::to_string(t);
+        trk.name = trk.id;
+        trk.type = TrackType::Midi;
+        Region r;
+        r.id = "rgn_v" + std::to_string(t);
+        r.lengthBeats = 4.0;
+        MidiNote n; n.id = r.id + "_n"; n.pitch = 48 + t; n.lengthBeats = 2.0;
+        r.midiNotes.push_back(n);
+        trk.regions.push_back(r);
+        song.tracks.push_back(trk);
+    }
+    std::vector<float> seen;
+    VerifyRangeCommand check(0.0, 4.0);
+    check.setJobHooks(nullptr, [&](float p) { seen.push_back(p); });
+    REQUIRE(check.execute(song));
+    REQUIRE_FALSE(seen.empty());
+    CHECK(*std::max_element(seen.begin(), seen.end()) > 0.9f);       // it moved past the old 0.1
+    CHECK(std::is_sorted(seen.begin(), seen.end()));
+
+    int asked = 0;
+    VerifyRangeCommand stopped(0.0, 4.0);
+    stopped.setJobHooks([&] { return ++asked > 3; }, nullptr);
+    CHECK_FALSE(stopped.execute(song));
+    INFO(stopped.getErrorMessage());
+    CHECK(stopped.getErrorMessage().find("verify_range stopped while rendering") != std::string::npos);
+    CHECK(stopped.getErrorMessage().find("cancel") != std::string::npos);
 }

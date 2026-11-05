@@ -40,7 +40,7 @@ def main():
             wav.writeframes(samples.tobytes())
         app = App(folder, folder / "profile")
         try:
-            app.command("new_project")
+            app.command("new_project", {"unsaved": "discard"})
             app.command("save_project", {"path": str(folder / "song.tocco")})
             app.command("add_track", {"id": "clicks", "type": "audio", "name": "Literal clicks"})
             app.command("import_audio_file", {"track_id": "clicks", "file_path": str(clicks),

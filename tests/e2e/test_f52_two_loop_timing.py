@@ -148,7 +148,7 @@ def exercise(exe, root):
             disconnected = root / "disconnected-source"
             assert source.resolve().parent == root and disconnected.resolve().parent == root
             source.rename(disconnected)  # verified owned test directory only
-            command("load_project", path=str(destination / "saved.tocco"))
+            command("load_project", unsaved="discard", path=str(destination / "saved.tocco"))
             reopened_export = destination / "after.wav"
             export(reopened_export, **render)
             before, after = measure(root / "before.wav"), measure(reopened_export)

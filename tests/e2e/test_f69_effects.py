@@ -73,7 +73,7 @@ def main():
     client = Client(root)
     report = {"root": str(root)}
     try:
-        client.command("new_project")
+        client.command("new_project", {"unsaved": "discard"})
         write_two_tone(root / "tone.wav")
         client.command("add_track", {"id": "trk_1", "type": "audio", "name": "F69 Lead"})
         client.command(

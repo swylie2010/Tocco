@@ -28,7 +28,7 @@ def run():
     root.mkdir(parents=True)
     app = App(root, root / "profile")
     try:
-        app.command("new_project")
+        app.command("new_project", {"unsaved": "discard"})
         app.command("add_track", {"id": "keys", "type": "midi", "name": "Keys"})
         app.command("add_tempo_event", {"start_beat": 8, "bpm": 96})
         assert RIG_MARK in text(app.call("list_rigs"))

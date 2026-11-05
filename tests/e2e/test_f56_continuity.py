@@ -95,7 +95,7 @@ def run():
     report = {"model": "none", "human_verdict": "pending", "root": str(root)}
     try:
         client.call("install_style_pack", {"path": str(pack_path)})
-        client.command("new_project")
+        client.command("new_project", {"unsaved": "discard"})
         for track in ("f56_keys", "f56_melody"):
             client.command("add_track", {"id": track, "name": track, "type": "midi"})
             client.command("create_midi_region", {"track_id": track, "region_id": track + "_region", "start_beat": 0, "length_beats": 32})
@@ -165,7 +165,7 @@ def run():
     client = Client(second_path.parent)
     try:
         client.call("install_style_pack", {"path": str(pack_path)})
-        client.command("load_project", {"path": str(second_path)})
+        client.command("load_project", {"unsaved": "discard", "path": str(second_path)})
         focused = client.call("get_selected_musical_context")
         assert focused["conversation"]["intention"]["wording"] == concern, focused
         assert len(json.dumps(focused, separators=(",", ":")).encode()) <= 8192

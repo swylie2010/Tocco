@@ -30,7 +30,7 @@ def run():
     output_dir.mkdir(parents=True)
     client = Client(root)
     try:
-        client.command("new_project")
+        client.command("new_project", {"unsaved": "discard"})
         client.command("add_track", {"id": "keys", "name": "Piano", "type": "midi"})
         client.command("create_midi_region", {"track_id": "keys", "region_id": "score", "start_beat": 0, "length_beats": 320})
         notes = [{"pitch": 60 + (i % 8), "start_beat": i, "length_beats": .75, "velocity": .5} for i in range(320)]

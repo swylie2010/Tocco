@@ -68,7 +68,7 @@ def resolve_installed_dir(temp_extract_root: Path) -> Path:
         shutil.copytree(cpack_dir, target)
         return target
 
-    zip_path = REPO_ROOT / "build" / "Tocco-0.1.2-win64-portable.zip"
+    zip_path = REPO_ROOT / "build" / "Tocco-0.1.3-win64-portable.zip"
     assert zip_path.is_file(), f"No dist/package-*/identity.json, {cpack_dir}, or {zip_path} found; run package.ps1 first."
     extract_dir = temp_extract_root / "Tocco-Extracted"
     extract_dir.mkdir(parents=True, exist_ok=True)
@@ -316,7 +316,7 @@ def run_session_1_voice_guitar_takes_comp_pitch_export(installed_dir: Path, work
 
     app = InstalledApp(installed_dir, proj_dir, profile_a)
     try:
-        app.command("new_project")
+        app.command("new_project", {"unsaved": "discard"})
         app.command("set_tempo", {"bpm": 120})
         app.command("add_track", {"id": "trk_vocal", "name": "Lead Vocal", "type": "audio"})
         app.command("add_track", {"id": "trk_donor", "name": "Donor Pass", "type": "audio"})
@@ -420,7 +420,7 @@ def run_session_1_voice_guitar_takes_comp_pitch_export(installed_dir: Path, work
     # Reopen saved project on a clean profile (ProfileB)
     app_b = InstalledApp(installed_dir, proj_dir, profile_b)
     try:
-        app_b.command("load_project", {"path": str(song_path)})
+        app_b.command("load_project", {"unsaved": "discard", "path": str(song_path)})
         state_b = app_b.state()
         vocal_trk = next(t for t in state_b["tracks"] if t["id"] == "trk_vocal")
         vocal_regions = vocal_trk.get("regions", [])
@@ -448,7 +448,7 @@ def run_session_2_loops_drummer_synth_sections_automation(installed_dir: Path, w
 
     app = InstalledApp(installed_dir, proj_dir, profile)
     try:
-        app.command("new_project")
+        app.command("new_project", {"unsaved": "discard"})
         app.command("set_tempo", {"bpm": 120})
 
         # 1. Drummer track
@@ -550,7 +550,7 @@ def run_session_3_midi_notation_tempo_key_print(installed_dir: Path, work_root: 
 
     app = InstalledApp(installed_dir, proj_dir, profile)
     try:
-        app.command("new_project")
+        app.command("new_project", {"unsaved": "discard"})
         app.command("set_project_key", {"key": "G minor"})
         app.command("add_time_signature_event", {"start_beat": 4.0, "numerator": 3, "denominator": 4})
         app.command("add_tempo_event", {"start_beat": 0.0, "bpm": 112.0, "curve_type": "linear_ramp"})
@@ -669,7 +669,7 @@ def run_session_4_movie_lessons_companion_handoff(installed_dir: Path, work_root
 
     app = InstalledApp(installed_dir, proj_dir, profile_a)
     try:
-        app.command("new_project")
+        app.command("new_project", {"unsaved": "discard"})
         app.command("set_tempo", {"bpm": 120})
         song_file = proj_dir / "Session4_Studio.tocco"
         app.command("save_project", {"path": str(song_file)})
@@ -908,7 +908,7 @@ def run_session_4_movie_lessons_companion_handoff(installed_dir: Path, work_root
     # Open the transferred archive on a fresh clean profile (ProfileB)
     app_b = InstalledApp(installed_dir, transferred_root, profile_b)
     try:
-        app_b.command("load_project", {"path": str(archived_song_path)})
+        app_b.command("load_project", {"unsaved": "discard", "path": str(archived_song_path)})
         st_b = app_b.state()
         assert len(st_b.get("tracks", [])) >= 2
         assert "Hummed away from desk" in st_b["project_metadata"].get("song_notes", "")
@@ -939,7 +939,7 @@ def run_session_5_fresh_collaborator_and_protected_element(installed_dir: Path, 
     concern_str = "Keep the chorus lead melody intact while exploring chord movement underneath."
     app_a = InstalledApp(installed_dir, proj_dir, profile_a)
     try:
-        app_a.command("new_project")
+        app_a.command("new_project", {"unsaved": "discard"})
         app_a.command("set_tempo", {"bpm": 116})
         app_a.command("add_track", {"id": "trk_mel", "name": "Lead Melody", "type": "midi"})
         app_a.command(
@@ -1051,7 +1051,7 @@ def run_session_5_fresh_collaborator_and_protected_element(installed_dir: Path, 
     # Session B: Fresh collaborator process on clean ProfileB opens the saved .tocco path alone
     app_b = InstalledApp(installed_dir, proj_dir, profile_b)
     try:
-        app_b.command("load_project", {"path": str(song_path)})
+        app_b.command("load_project", {"unsaved": "discard", "path": str(song_path)})
         focused = app_b.call_json("get_selected_musical_context")
         conversation = focused["conversation"]
         asked_b = conversation["recent_comparisons"][0]

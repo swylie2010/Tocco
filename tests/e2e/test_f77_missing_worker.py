@@ -31,7 +31,7 @@ def main():
     app = App(root, root / "profile")
     report = {"installation": str(installation), "helper_sha256": expected}
     try:
-        app.command("new_project")
+        app.command("new_project", {"unsaved": "discard"})
         app.command("save_project", {"path": str(root / "song.tocco")})
         wait_job(app, "import_movie", {"path": str(Path(args.movie).resolve()), "reference_audio": False})
         before = imported(app)

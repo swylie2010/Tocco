@@ -68,7 +68,7 @@ def verify_feedback(app, report):
 
 
 def verify_import(app, song, report):
-    app.command("new_project")
+    app.command("new_project", {"unsaved": "discard"})
     app.command("add_track", {"id": "existing", "name": "Keep me", "type": "midi"})
     created = app.command("open_lesson", {"lesson_id": "piano-01"})["created_id"]
     tracks = state(app)["tracks"]
@@ -159,7 +159,7 @@ def run():
         (root / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     app = App(root, profile)
     try:
-        app.command("load_project", {"path": str(song)})
+        app.command("load_project", {"unsaved": "discard", "path": str(song)})
         lesson = next(track for track in state(app)["tracks"] if track["id"] == created)
         assert len(lesson["regions"][0]["midi_notes"]) == 4, lesson
         assert len(command_data(app, "get_practice_history")) == 2

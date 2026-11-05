@@ -18,7 +18,7 @@ UPSIDE_DOWN = [60, 58, 56, 55, 53]
 
 
 def build_song(client, path):
-    client.command("new_project")
+    client.command("new_project", {"unsaved": "discard"})
     client.command("add_track", {"id": "f76_tune", "name": "Tune", "type": "midi"})
     client.command("create_midi_region", {"track_id": "f76_tune", "region_id": "f76_tune_region", "start_beat": 0, "length_beats": 12})
     for i, pitch in enumerate(MELODY):

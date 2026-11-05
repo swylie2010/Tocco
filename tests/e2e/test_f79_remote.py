@@ -126,7 +126,7 @@ def run():
         report["default_disabled"] = True
 
         # Prepare a song with a MIDI track for live performance & mix control.
-        app.command("new_project")
+        app.command("new_project", {"unsaved": "discard"})
         app.command("set_tempo", {"bpm": 120})
         app.command("add_track", {"id": "trk_keys", "name": "Companion Keys", "type": "midi"})
         app.command("save_project", {"path": str(song_path)})
@@ -489,7 +489,7 @@ def run():
     # Second launch: verify saved song with imported scratch capture and notes reopens cleanly.
     app2 = App(root, profile)
     try:
-        app2.command("load_project", {"path": str(song_path)})
+        app2.command("load_project", {"unsaved": "discard", "path": str(song_path)})
         st2 = shadow_state(app2)
         assert len(st2["tracks"]) == 2, st2["tracks"]
         assert "Play staccato on acoustic guitar in bar 3" in st2["project_metadata"].get("song_notes", "")
