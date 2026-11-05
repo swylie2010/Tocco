@@ -265,7 +265,8 @@ std::string AudioMeasurements::describe(double startBeat, double endBeat, const 
     if (!unpitched) {
         ss << "tonal centre " << tonalCentre << " (" << pitchHz << " Hz), ";
     } else {
-        ss << "unpitched, ";
+        // R32: not "unpitched" -- the reader follows one note at a time and could not name one.
+        ss << "pitch not identified (several notes at once, or noise), ";
     }
     ss << "spectral flatness " << std::setprecision(3) << spectralFlatness;
     return ss.str();
@@ -320,8 +321,18 @@ juce::var AudioMeasurements::toVar() const {
     obj->setProperty("pitch_confidence_method", "dominant pitch-class weight ratio");
 
     obj->setProperty("confidence_low", confidenceLow);
-    obj->setProperty("unpitched", unpitched);
-    obj->setProperty("tonal_centre", juce::String(tonalCentre));
+    // R32 (2026-11-04 retest): on clearly tonal piano + lead this said "unpitched: true",
+    // "tonal_centre: Unpitched" -- a claim about the MUSIC an AI will trust, when it is only
+    // the pitch reader (one note at a time) declining to answer. Silence is still "Unpitched";
+    // a sound it could not read is "not identified", with the reason and where to look instead.
+    const bool notIdentified = unpitched && !silent;
+    obj->setProperty("unpitched", unpitched && !notIdentified);
+    obj->setProperty("pitch_status", silent ? "silent" : (notIdentified ? "not_identified" : "identified"));
+    obj->setProperty("tonal_centre", notIdentified ? juce::String("Not identified") : juce::String(tonalCentre));
+    if (notIdentified)
+        obj->setProperty("pitch_note", "The pitch reader follows one note at a time; chords, several "
+                                       "instruments at once or noise are not analysed. For harmony, read the "
+                                       "notes (get_selected_musical_context).");
     obj->setProperty("tonal_centre_method", "log-domain pitch-class histogram");
 
     obj->setProperty("spectral_centroid", spectralCentroid);
@@ -354,6 +365,11 @@ AudioMeasurements AudioMeasurements::fromVar(const juce::var& v) {
     if (obj->hasProperty("confidence_low")) m.confidenceLow = static_cast<bool>(obj->getProperty("confidence_low"));
     if (obj->hasProperty("unpitched")) m.unpitched = static_cast<bool>(obj->getProperty("unpitched"));
     if (obj->hasProperty("tonal_centre")) m.tonalCentre = obj->getProperty("tonal_centre").toString().toStdString();
+    // R32: "not identified" is written for an AI to read; inside Tocco it keeps its old meaning.
+    if (obj->getProperty("pitch_status").toString() == "not_identified") {
+        m.unpitched = true;
+        m.tonalCentre = "Unpitched";
+    }
     if (obj->hasProperty("spectral_centroid")) m.spectralCentroid = static_cast<float>(obj->getProperty("spectral_centroid"));
     if (obj->hasProperty("spectral_flatness")) m.spectralFlatness = static_cast<float>(obj->getProperty("spectral_flatness"));
     if (obj->hasProperty("loudness_measured")) m.loudnessMeasured = static_cast<bool>(obj->getProperty("loudness_measured"));

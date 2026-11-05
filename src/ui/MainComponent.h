@@ -1354,6 +1354,7 @@ private:
         Ok colour, which says the opposite of what it means (F33c s3). */
     MetalStatusBar::Severity mFlashMessageSeverity{MetalStatusBar::Severity::Ok};
     uint64_t mLastReconcileUndoVer{0};
+    uint64_t mWindowTracksVersion{0};   // R32: last UndoStack tracks version the headers were built for
 
     struct PresetCacheEntry {
         std::string name, presetKey, unavailableReason;

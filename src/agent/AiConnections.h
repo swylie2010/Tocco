@@ -80,6 +80,14 @@ AiConnectResult connectAiApp(const AiApp& app, const juce::File& connector, cons
 /** Remove the app's "tocco" entry, only if it points at `connector`. */
 AiConnectResult disconnectAiApp(const AiApp& app, const juce::File& connector, const AiHome& home);
 
+/**
+ * Uninstall (R32, 2026-11-04): take "tocco" out of every app whose entry points at THIS
+ * connector, so no AI app keeps trying to start a program that is gone. Apps pointing
+ * elsewhere, or whose settings cannot be read, are left exactly as they are.
+ * Output: one result per app that WAS connected (empty when none were).
+ */
+std::vector<AiConnectResult> disconnectAllAiApps(const AiHome& home, const juce::File& connector);
+
 /** The real folders of the person running Tocco, and a real command runner. */
 AiHome realAiHome();
 

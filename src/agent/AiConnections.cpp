@@ -231,6 +231,14 @@ AiConnectResult disconnectAiApp(const AiApp& app, const juce::File& connector, c
     return resultFor(app, true, app.name + " no longer starts Tocco.");
 }
 
+std::vector<AiConnectResult> disconnectAllAiApps(const AiHome& home, const juce::File& connector) {
+    std::vector<AiConnectResult> results;
+    for (const auto& app : knownAiApps(home))
+        if (aiLinkState(app, connector) == AiLinkState::Connected)   // only what points at THIS Tocco
+            results.push_back(disconnectAiApp(app, connector, home));
+    return results;
+}
+
 juce::String aiConnectionSnippet(const juce::File& connector) {
     juce::DynamicObject::Ptr list = new juce::DynamicObject();
     list->setProperty(kEntryName, makeJsonEntry(AiConfigKind::JsonMcpServers, connector));

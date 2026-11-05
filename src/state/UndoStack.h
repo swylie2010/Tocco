@@ -75,7 +75,16 @@ public:
 
     bool isTracksDirty() const { return mTracksDirty; }
     void clearTracksDirty() { mTracksDirty = false; }
-    void setTracksDirty() { mTracksDirty = true; }
+    void setTracksDirty() { markTracksChanged(); }
+    /**
+     * R32: a count of track changes that only ever goes up. The tracks-dirty flag above
+     * is a one-time signal that several readers consume (the agent route clears it after
+     * syncing the engine), so the window, which also read it to rebuild track headers,
+     * missed every change an AI made: on 2026-11-04 a second AI-added track got no header
+     * and an AI-deleted track kept a ghost one. A reader that keeps its own "last seen"
+     * value of this count can never be blinded by another reader.
+     */
+    uint64_t getTracksVersion() const { return mTracksVersion.load(std::memory_order_relaxed); }
 
     bool hasUnsavedChanges() const { return mHasUnsavedChanges; }
     void setHasUnsavedChanges(bool b) { mHasUnsavedChanges = b; }
@@ -113,6 +122,9 @@ private:
     bool mTracksDirty{true};
     bool mHasUnsavedChanges{false};
     std::atomic<uint64_t> mVersion{1};
+    std::atomic<uint64_t> mTracksVersion{1};
+    /** Every "tracks changed" goes through here: the one-time flag AND the count. */
+    void markTracksChanged() { mTracksDirty = true; mTracksVersion.fetch_add(1, std::memory_order_relaxed); }
 };
 
 } // namespace MusiqueBox

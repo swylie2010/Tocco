@@ -322,7 +322,7 @@ target_link_libraries(ToccoMovieWorker PRIVATE juce::juce_core juce::juce_graphi
 target_compile_definitions(ToccoMovieWorker PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
 # R32: tocco-mcp.exe, the connector an AI app starts to reach Tocco. Native (no Python),
 # installed beside Tocco.exe, answers the handshake and tool list even before a window is open.
-add_executable(ToccoMcp src/bridge/ToccoMcpMain.cpp src/bridge/ConnectorChannel.cpp src/common/AppPaths.cpp)
+add_executable(ToccoMcp src/bridge/ToccoMcpMain.cpp src/bridge/ConnectorChannel.cpp src/common/AppPaths.cpp src/agent/AiConnections.cpp)
 set_target_properties(ToccoMcp PROPERTIES OUTPUT_NAME tocco-mcp)
 target_include_directories(ToccoMcp PRIVATE src)
 target_link_libraries(ToccoMcp PRIVATE juce::juce_core)
@@ -450,6 +450,7 @@ add_executable(unit_tests
     tests/unit/test_r32_ai_connections.cpp
     tests/unit/test_r32_selection.cpp
     tests/unit/test_r32_harmony.cpp
+    tests/unit/test_r32_window_follows_ai.cpp
     tests/unit/test_f77_movie_clock.cpp
     tests/unit/test_f77_movie_state.cpp
     tests/unit/test_f77_movie_service.cpp
@@ -856,8 +857,8 @@ set(CPACK_PACKAGE_VENDOR "Sowily")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "AI-Native Digital Audio Workstation")
 set(CPACK_PACKAGE_VERSION_MAJOR 0)
 set(CPACK_PACKAGE_VERSION_MINOR 1)
-set(CPACK_PACKAGE_VERSION_PATCH 0)
-set(CPACK_PACKAGE_VERSION "0.1.0")
+set(CPACK_PACKAGE_VERSION_PATCH 1)
+set(CPACK_PACKAGE_VERSION "0.1.1")
 # R32: the downloaded file is Tocco-Setup.exe; the portable ZIP is named apart from it
 # (cmake/CPackOptions.cmake decides per package).
 set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CPackOptions.cmake")

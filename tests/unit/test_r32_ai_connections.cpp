@@ -173,3 +173,24 @@ TEST_CASE("R32 connect: the copy-paste text is a standard MCP entry for this con
     const juce::var parsed = juce::JSON::parse(aiConnectionSnippet(h.connector));
     CHECK(parsed["mcpServers"]["tocco"]["command"].toString() == h.connector.getFullPathName());
 }
+
+TEST_CASE("R32 uninstall: every app pointing at THIS Tocco is disconnected; others are left alone",
+          "[r32][r32_ai_connections]") {
+    FakeHome h;
+    const AiApp desktop = h.app("claude-desktop");
+    const AiApp gemini = h.app("gemini");
+    const AiApp cursor = h.app("cursor");
+    for (const auto* a : {&desktop, &gemini, &cursor}) a->config.getParentDirectory().createDirectory();
+    REQUIRE(connectAiApp(desktop, h.connector, h.home).ok);
+    REQUIRE(connectAiApp(gemini, h.connector, h.home).ok);
+    // Someone's own "tocco" in Cursor points at a different program: an uninstall must not touch it.
+    REQUIRE(cursor.config.replaceWithText(R"({"mcpServers":{"tocco":{"command":"other-ai-tool","args":[]}}})"));
+
+    const auto results = disconnectAllAiApps(h.home, h.connector);
+    CHECK(results.size() == 2);
+    for (const auto& r : results) { INFO(r.sentence); CHECK(r.ok); }
+    CHECK(aiLinkState(desktop, h.connector) == AiLinkState::NotConnected);
+    CHECK(aiLinkState(gemini, h.connector) == AiLinkState::NotConnected);
+    CHECK(aiLinkState(cursor, h.connector) == AiLinkState::ConnectedElsewhere);
+    CHECK(disconnectAllAiApps(h.home, h.connector).empty());   // a second run finds nothing to do
+}

@@ -282,7 +282,7 @@ bool UndoStack::refuseProtectedChange(const std::string& jsonBefore, const std::
     project = std::move(exactBefore);
     // The command already ran on the live song, so whatever it told the engine
     // to rebuild must be rebuilt again from the restored song.
-    mIsDirty = true; mMidiNotesDirty = true; mTracksDirty = true;
+    mIsDirty = true; mMidiNotesDirty = true; markTracksChanged();
     mVersion++;
     mLastErrorMsg = refusal;
     return true;
@@ -342,7 +342,7 @@ bool UndoStack::executeCommand(std::unique_ptr<Command> cmd, ProjectState& proje
         const auto pitchError = transpositionExpansionError(project, project.transpositionMap);
         if (!pitchError.empty() && exactBefore) {
             project = std::move(*exactBefore);
-            mIsDirty = true; mMidiNotesDirty = true; mTracksDirty = true; ++mVersion;
+            mIsDirty = true; mMidiNotesDirty = true; markTracksChanged(); ++mVersion;
             mLastErrorMsg = pitchError;
             return false;
         }
@@ -357,7 +357,7 @@ bool UndoStack::executeCommand(std::unique_ptr<Command> cmd, ProjectState& proje
             *outCreatedId = cmd->getCreatedId();
         }
         if (cmd->affectsMidiNotes()) mMidiNotesDirty = true;
-        if (cmd->affectsTracks()) mTracksDirty = true;
+        if (cmd->affectsTracks()) markTracksChanged();
         if (cmd->shouldClearUndoHistory()) {
             clear(&project);
             mIsDirty = true;
@@ -400,7 +400,7 @@ bool UndoStack::executeDirect(std::unique_ptr<Command> cmd, ProjectState& projec
             *outCreatedId = cmd->getCreatedId();
         }
         if (cmd->affectsMidiNotes()) mMidiNotesDirty = true;
-        if (cmd->affectsTracks()) mTracksDirty = true;
+        if (cmd->affectsTracks()) markTracksChanged();
         mIsDirty = true;
         mVersion++;
         cmd->setVersionStamp(mVersion);
@@ -420,7 +420,7 @@ bool UndoStack::undo(ProjectState& project) {
     mUndoHistory.pop_back();
     
     if (cmd->affectsMidiNotes()) mMidiNotesDirty = true;
-    if (cmd->affectsTracks()) mTracksDirty = true;
+    if (cmd->affectsTracks()) markTracksChanged();
     
     if (cmd->undo(project)) {
         mRedoHistory.push_back(std::move(cmd));
@@ -444,7 +444,7 @@ bool UndoStack::redo(ProjectState& project) {
     mRedoHistory.pop_back();
     
     if (cmd->affectsMidiNotes()) mMidiNotesDirty = true;
-    if (cmd->affectsTracks()) mTracksDirty = true;
+    if (cmd->affectsTracks()) markTracksChanged();
     
     if (cmd->execute(project)) {
         mIsDirty = true;
@@ -511,7 +511,7 @@ void UndoStack::clear(const ProjectState* project) {
     mIsDirty = true;
     mVersion++;
     mMidiNotesDirty = true;
-    mTracksDirty = true;
+    markTracksChanged();
     mHasUnsavedChanges = false;
 }
 
@@ -772,7 +772,7 @@ bool UndoStack::loadFromFile(const std::string& filePath, ProjectState& project,
     mRedoHistory = std::move(loadedRedo);
     mIsDirty = true;
     mMidiNotesDirty = true;
-    mTracksDirty = true;
+    markTracksChanged();
     mHasUnsavedChanges = false;
     ++mVersion;
     (void)project;

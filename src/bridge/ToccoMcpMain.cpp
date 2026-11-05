@@ -25,6 +25,7 @@
  */
 #include "ConnectorChannel.h"
 
+#include <agent/AiConnections.h>
 #include <agent/McpInitializeResult.h>
 #include <common/AppPaths.h>
 #include <common/Version.h>
@@ -212,6 +213,18 @@ int runCheck(const juce::StringArray& args) {
     return works ? 0 : 1;
 }
 
+/**
+ * --disconnect-all: run by the uninstaller (R32). Removes the "tocco" entry from every AI app
+ * whose entry starts THIS program, then exits 0 whatever happened -- an uninstall must never
+ * stop half way because an AI app's settings could not be changed.
+ */
+int disconnectAll() {
+    const auto results = disconnectAllAiApps(realAiHome(), juce::File::getSpecialLocation(juce::File::currentExecutableFile));
+    if (results.empty()) std::cout << "No AI app was connected to this Tocco.\n";
+    for (const auto& r : results) std::cout << r.sentence << '\n';
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -224,5 +237,6 @@ int main(int argc, char* argv[]) {
     for (int i = 1; i < argc; ++i) args.add(juce::String::fromUTF8(argv[i]));
     if (args.contains("--version")) { std::cout << "tocco-mcp " << getVersion() << '\n'; return 0; }
     if (args.contains("--check")) return runCheck(args);
+    if (args.contains("--disconnect-all")) return disconnectAll();
     return serve(args);
 }

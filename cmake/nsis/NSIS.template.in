@@ -76,8 +76,13 @@ Function RunOldUninstaller
     StrCpy $0 $0 -1
   ${EndIf}
   ${GetParent} $0 $2
+  ; This is an UPGRADE, not a removal: leave a marker so the old uninstaller keeps the AI apps
+  ; connected (the new connector lands in the same folder, so their entries stay right).
+  FileOpen $3 "$2\.tocco-upgrading" w
+  FileClose $3
   ; _?= keeps the uninstaller in place so ExecWait really waits for it to finish.
   ExecWait '"$0" /S _?=$2'
+  Delete "$2\.tocco-upgrading"
   Delete "$0"
   RMDir "$2"
 FunctionEnd
@@ -133,6 +138,12 @@ SectionEnd
 ; Uninstall: only what was installed. Songs and settings are elsewhere and stay.
 
 Section "Uninstall"
+  ; R32: a real removal tells the AI apps Tocco connected to forget it, so none keeps trying
+  ; to start a tocco-mcp.exe that is gone. It only touches entries that point at THIS copy.
+  ; Skipped during an upgrade (the installer leaves .tocco-upgrading first).
+  IfFileExists "$INSTDIR\.tocco-upgrading" skipAiDisconnect 0
+    ExecWait '"$INSTDIR\tocco-mcp.exe" --disconnect-all'
+  skipAiDisconnect:
 @CPACK_NSIS_EXTRA_UNINSTALL_COMMANDS@
 @CPACK_NSIS_DELETE_FILES@
 @CPACK_NSIS_DELETE_DIRECTORIES@

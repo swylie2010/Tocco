@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <agent/FocusedMusicalContext.h>
 #include <state/UndoStack.h>
+#include <engine/AudioMeasurements.h>
 
 using namespace MusiqueBox;
 
@@ -81,4 +82,26 @@ TEST_CASE("R32 bug 4: a melody over the chords does not hide them", "[r32][r32_h
     REQUIRE(context);
     INFO(juce::JSON::toString(context.data["harmony"]).toStdString());
     CHECK(labelsOf(context.data["harmony"]) == std::vector<std::string>{"C", "G", "Am", "F", "C", "G", "F", "C"});
+}
+
+TEST_CASE("R32 retest: listen says 'not identified', not 'unpitched', for a sound it cannot read",
+          "[r32][r32_harmony]") {
+    const int sampleRate = 44100;
+    juce::AudioBuffer<float> sound(1, sampleRate * 2);
+    juce::Random rnd(7);
+    for (int i = 0; i < sound.getNumSamples(); ++i) sound.setSample(0, i, (rnd.nextFloat() * 2.0f - 1.0f) * 0.3f);
+    const juce::var heard = AudioMeasurementCalculator::compute(sound, sampleRate, 4.0).toVar();
+    INFO(juce::JSON::toString(heard).toStdString());
+    CHECK_FALSE(static_cast<bool>(heard["unpitched"]));                 // no false claim about the music
+    CHECK(heard["pitch_status"].toString() == "not_identified");
+    CHECK(heard["tonal_centre"].toString() == "Not identified");
+    CHECK(heard["pitch_note"].toString().contains("get_selected_musical_context"));
+    // Inside Tocco the old meaning survives a round trip, so expectation checks behave as before.
+    CHECK(AudioMeasurements::fromVar(heard).unpitched);
+
+    juce::AudioBuffer<float> silence(1, sampleRate);
+    silence.clear();
+    const juce::var quiet = AudioMeasurementCalculator::compute(silence, sampleRate, 4.0).toVar();
+    CHECK(static_cast<bool>(quiet["unpitched"]));
+    CHECK(quiet["pitch_status"].toString() == "silent");
 }

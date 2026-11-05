@@ -4791,7 +4791,13 @@ void MainComponent::timerCallback() {
         }
 
         
-        bool needsSync = tracksDirty || pluginFailedStatusChanged || mTrackHeaders.empty() || mTrackMixerControls.empty() || mForceMixerRebuild;
+        // R32: the window keeps its own record of the last track change it drew. The
+        // one-time tracksDirty signal is also consumed by the agent route, which made the
+        // window miss AI-added tracks (no header) and AI-deleted ones (a ghost header).
+        const uint64_t tracksVersion = mUndoStack.getTracksVersion();
+        const bool tracksChangedSinceDrawn = tracksVersion != mWindowTracksVersion;
+        mWindowTracksVersion = tracksVersion;
+        bool needsSync = tracksDirty || tracksChangedSinceDrawn || pluginFailedStatusChanged || mTrackHeaders.empty() || mTrackMixerControls.empty() || mForceMixerRebuild;
         if (needsSync) {
             MusiqueBox::ScopedSlowSection slowRebuild("timer: mixer controls + track headers");
             mForceMixerRebuild = false;

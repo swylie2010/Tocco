@@ -325,3 +325,11 @@ TEST_CASE("R32: the tool list saved beside the app is exactly the live list",
         CHECK(juce::JSON::toString(savedTools[i], true) == juce::JSON::toString(liveTools[i], true));
     }
 }
+TEST_CASE("R32 retest: a command that creates something names the new id in its text",
+          "[r32][mcp_conformance]") {
+    R32Channel ch("tocco_test_r32_created_id");
+    const auto reply = ch.send(R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"dispatch_command","arguments":{"command_name":"add_track","arguments":{"type":"midi","id":"trk_named","name":"Named"}}}})");
+    const juce::String text = reply["result"]["content"][0]["text"].toString();
+    INFO(text.toStdString());
+    CHECK(text.contains("trk_named"));
+}

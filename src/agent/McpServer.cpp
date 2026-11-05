@@ -8451,6 +8451,14 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
                  && !createdId.empty()) {
             msg = createdId;
         }
+        // R32 (2026-11-04 retest): a command that CREATES something (add_track, create_midi_region
+        // ...) named its new id only in created_id, which MCP clients do not show the model, so each
+        // new track cost an AI an extra list_tracks call. Say it in the text, unless it already does.
+        else if (it != mRegistry.end() && it->isUndoable && !createdId.empty()
+                 && createdId.front() != '{' && createdId.front() != '['
+                 && msg.find(createdId) == std::string::npos) {
+            msg += " New id: " + createdId + ".";
+        }
         if (cmdName == "play" && !mEngine.isAudioCallbackActive()) {
             msg += " Warning: Transport play was triggered in headless mode with no realtime audio device running. The playhead will not automatically advance.";
         }
