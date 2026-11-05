@@ -24,9 +24,11 @@
  *   folder by the same function the window uses (AppPaths).
  */
 #include "ConnectorChannel.h"
+#include <common/InstanceLock.h>
 
 #include <agent/AiConnections.h>
 #include <agent/McpInitializeResult.h>
+#include <agent/McpToolResult.h>
 #include <common/AppPaths.h>
 #include <common/Version.h>
 
@@ -86,12 +88,23 @@ juce::var loadCatalogue() {
     return parsed["tools"].isArray() ? parsed : juce::var();
 }
 
+/** Wait (bounded) for a Tocco that is open or opening to publish its token. Output: true when ready. */
+bool waitForWindow(ConnectorChannel& channel, std::string& why) {
+    for (int waited = 0; waited < kOpenToccoWaitMs; waited += 250) {
+        if (channel.windowAlive(why)) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    }
+    why = "Tocco is open but did not become ready within 60 seconds.";
+    return false;
+}
+
 /**
  * Make sure a Tocco window is answering, opening one if needed.
  * Output: true when ready; `why` holds a plain sentence when not. Side effect: may start Tocco.
  */
 bool ensureWindow(ConnectorChannel& channel, std::string& why) {
     if (channel.windowAlive(why)) return true;
+    if (instanceLockHeld(channel.ipcDir())) return waitForWindow(channel, why);  // R33 #1: never a second copy
     const juce::File tocco = installFolder().getChildFile("Tocco.exe");
     if (!tocco.existsAsFile()) {
         why = "Tocco is not open, and Tocco.exe was not found beside tocco-mcp.exe in "
@@ -102,12 +115,7 @@ bool ensureWindow(ConnectorChannel& channel, std::string& why) {
         why = "Tocco is not open, and Windows would not start " + tocco.getFullPathName().toStdString() + ".";
         return false;
     }
-    for (int waited = 0; waited < kOpenToccoWaitMs; waited += 250) {
-        if (channel.windowAlive(why)) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(250));
-    }
-    why = "Tocco was opened but did not become ready within 60 seconds.";
-    return false;
+    return waitForWindow(channel, why);
 }
 
 /** Pass one request to the window (opening it if needed). Output: the window's reply or an error. */
@@ -115,7 +123,10 @@ juce::var relayToWindow(ConnectorChannel& channel, const juce::var& msg) {
     std::string why;
     if (!ensureWindow(channel, why)) return makeError(msg["id"], kNotOpenErrorCode, why);
     juce::var reply = channel.relay(msg, kReplyWaitMs, why);
-    return reply.isVoid() ? makeError(msg["id"], kNotOpenErrorCode, why) : reply;
+    if (reply.isVoid()) return makeError(msg["id"], kNotOpenErrorCode, why);
+    // R33 #4: whatever the window built, an AI app gets MCP's content array.
+    if (msg["method"].toString() == "tools/call") mcp_tool_result::ensureContent(reply);
+    return reply;
 }
 
 /** tools/list: the live window's own answer when it is open, else the saved catalogue. */
@@ -154,8 +165,14 @@ int serve(const juce::StringArray& args) {
     std::string line;
     while (std::getline(std::cin, line)) {
         if (juce::String(line).trim().isEmpty()) continue;
-        const juce::var msg = juce::JSON::parse(juce::String::fromUTF8(line.c_str()));
+        juce::String text = juce::String::fromUTF8(line.c_str());
+        const bool carriedNul = mcp_tool_result::neutraliseEscapedNul(text);  // R33 #9
+        const juce::var msg = juce::JSON::parse(text);
         if (!msg.isObject()) { emit(makeError(juce::var(), -32700, "Parse error: that line was not a JSON object.")); continue; }
+        if (carriedNul && msg.getDynamicObject()->hasProperty("id")) {
+            emit(makeError(msg["id"], -32602, mcp_tool_result::kNulRefusal));
+            continue;
+        }
         const juce::var reply = handleMessage(channel, msg);
         if (!reply.isVoid()) emit(reply);
     }

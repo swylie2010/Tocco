@@ -1384,6 +1384,7 @@ public:
         return false;
     }
 
+    std::string getCreatedId() const override { return mCreatedTrackId; }  // R33 #12: the reply names the new id
     std::string getName() const override { return "Add Bus Track"; }
     bool affectsMidiNotes() const override { return false; }
     std::string getCreatedTrackId() const { return mCreatedTrackId; }
@@ -10919,6 +10920,7 @@ public:
         return false;
     }
 
+    std::string getCreatedId() const override { return mCreatedId; }  // R33 #12: the reply names the new id
     std::string getName() const override { return "Set Time Signature"; }
 
 private:
@@ -13245,6 +13247,11 @@ public:
         return true;
     }
 
+    std::string getCreatedId() const override {  // R33 #12: the reply names the new tracks
+        std::string ids;
+        for (const auto& id : mCreatedTrackIds) ids += (ids.empty() ? "" : ", ") + id;
+        return ids;
+    }
     std::string getName() const override { return "Split Into Frequency Bands"; }
 
     const StemSeparationResult& getResult() const { return mResult; }

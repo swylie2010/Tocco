@@ -10,6 +10,9 @@ WHY THIS EXISTS
        answered by the connector at once (strict JSON-RPC envelope, one line each).
     B. Tocco running: a read tool and a write tool go through the connector to Tocco and back.
     C. Two connectors at once against one Tocco: both answered, nothing crossed.
+    D. (R33 #1, the 0.1.1 stress test) Tocco busy: its heartbeat a minute old, as when 30
+       renders kept it busy. The connector must still reach it and must NOT start a second
+       Tocco -- that copy took the AI's calls away on Sowily's second computer.
 
   So no window appears on the screen, Tocco runs headless with the file channel on and its
   own throwaway data folder (TOCCO_APP_DATA_ROOT). A headless Tocco writes no window
@@ -44,9 +47,9 @@ def check(ok, what):
 class Connector:
     """One tocco-mcp.exe, spoken to over its stdin/stdout, replies matched by id."""
 
-    def __init__(self, exe, ipc_dir):
+    def __init__(self, exe, ipc_dir, env=None):
         self.proc = subprocess.Popen([exe, "--ipc-dir", ipc_dir], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8", bufsize=1)
+                                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8", bufsize=1, env=env)
         self.lines = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
 
@@ -112,7 +115,10 @@ def keep_heartbeat(ipc_dir, stop):
         tmp = os.path.join(ipc_dir, "gui_alive.json.tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(beat, f)
-        os.replace(tmp, os.path.join(ipc_dir, "gui_alive.json"))
+        try:
+            os.replace(tmp, os.path.join(ipc_dir, "gui_alive.json"))
+        except PermissionError:
+            pass  # a reader has the file open this instant (Windows); the next beat replaces it
         stop.wait(0.5)
 
 
@@ -183,6 +189,35 @@ def phase_two_at_once(exe, ipc_dir):
     check(leftovers == [], f"each connector removed its own folder on exit (left: {leftovers})")
 
 
+def tocco_pids():
+    """Process ids of every Tocco.exe running now (tasklist, CSV form)."""
+    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Tocco.exe", "/FO", "CSV", "/NH"],
+                         capture_output=True, text=True, timeout=30).stdout
+    return {int(line.split('","')[1]) for line in out.splitlines() if line.startswith('"Tocco.exe"')}
+
+
+def phase_busy(exe, ipc_dir, data_root):
+    print("D. Tocco busy (heartbeat a minute old): reached, and no second Tocco started")
+    with open(os.path.join(ipc_dir, "gui_alive.json"), "w", encoding="utf-8") as f:
+        json.dump({"pid": 0, "visible": True, "timestamp_unix": time.time() - 60}, f)
+    before = tocco_pids()
+    # Any Tocco this connector might wrongly start gets the throwaway data folder, never Sowily's.
+    c = Connector(exe, ipc_dir, env=dict(os.environ, TOCCO_APP_DATA_ROOT=data_root))
+    try:
+        c.send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        reply, secs, raw = call(c, 20, "get_engine_status", {})
+        check(reply is not None and "result" in reply, f"a busy Tocco is still reached ({secs:.2f} s)")
+        check(reply is not None and isinstance(reply.get("result", {}).get("content"), list),
+              "the reply carries MCP content (R33 #4)")
+    finally:
+        c.close()
+    time.sleep(2.0)
+    started = tocco_pids() - before
+    check(not started, f"no second Tocco was started (new Tocco.exe: {sorted(started)})")
+    for pid in started:  # a failure must not leave a stray window behind
+        subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=30)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--build", default=os.path.join("build", "Release"))
@@ -207,6 +242,9 @@ def main():
         time.sleep(1.0)
         phase_running(connector, ipc_dir)
         phase_two_at_once(connector, ipc_dir)
+        stop.set()
+        time.sleep(1.0)
+        phase_busy(connector, ipc_dir, root)
     finally:
         stop.set()
         if tocco_proc:

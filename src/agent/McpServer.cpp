@@ -14,6 +14,9 @@
  * and routing incoming tool actions to core DAW commands.
  */
 #include <agent/McpServer.h>
+#include <agent/McpToolResult.h>
+#include <agent/ValueRules.h>
+#include <agent/DialogControl.h>
 #include <agent/OpenedSongTidy.h>
 #include <atomic>
 #include <cmath>
@@ -114,6 +117,17 @@ struct ScopedReplyFolder {
         t_fileIpcReplyFolder = folder;
     }
     ~ScopedReplyFolder() { t_fileIpcReplyFolder = previous; }
+};
+
+// R33 #4: true while a tools/call request is being answered, so sendResponse can make
+// sure the reply carries MCP's `content` array whatever shape the tool built.
+thread_local bool t_replyIsToolCall = false;
+
+/** Marks the length of one tools/call, then puts the old value back. */
+struct ScopedToolCall {
+    bool previous;
+    explicit ScopedToolCall(bool on) : previous(t_replyIsToolCall) { t_replyIsToolCall = on; }
+    ~ScopedToolCall() { t_replyIsToolCall = previous; }
 };
 
 /** A connection folder's name: 1-64 letters, digits, '_' or '-' -- nothing that could
@@ -532,7 +546,15 @@ McpServer::McpServer(ProjectState& project, AudioEngine& engine, UndoStack& undo
 
     mIpcDir = resolveIpcDir(mProject);
     logStep("Resolved IPC directory: " + mIpcDir.getFullPathName().toStdString());
-    sweepIpcLitter();
+    if (fileIpcWanted(mIsHeadless, mEnableFileIpcExplicit)) {
+        // R33 #2: only ONE live Tocco may own an IPC folder. A second copy (opened by hand,
+        // or by an old connector) used to overwrite the token and take the AI's calls.
+        mIpcLock = std::make_unique<InstanceLock>(mIpcDir);
+        if (!mIpcLock->owns())
+            logStep("Another Tocco already owns " + mIpcDir.getFullPathName().toStdString()
+                    + "; this copy will not answer AI apps and will not touch its token.");
+    }
+    if (ownsIpcFolder()) sweepIpcLitter();
 
     logStep("Calling initializeRegistry...");
     initializeRegistry();
@@ -611,7 +633,53 @@ juce::var McpServer::currentControlReportData()
     return command.execute().structuredData();
 }
 
+namespace {
+/** R33 #1: writes the "I'm alive" file every second on its OWN thread. It used to be written
+    by the request loop, so one long request (30 renders for verify_range) left it stale and
+    a connector decided Tocco was closed. */
+class HeartbeatThread : public juce::Thread {
+public:
+    explicit HeartbeatThread(std::function<void()> beat)
+        : juce::Thread("Tocco heartbeat"), mBeat(std::move(beat)) {}
+    void run() override {
+        while (!threadShouldExit()) {
+            mBeat();
+            wait(1000);  // woken early by stopThread, so closing never waits a full second
+        }
+    }
+private:
+    std::function<void()> mBeat;
+};
+} // namespace
+
+bool McpServer::fileIpcWanted(bool headless, bool explicitlyEnabled) {
+    const char* disableEnv = std::getenv("TOCCO_DISABLE_FILE_IPC");
+    if (disableEnv != nullptr && std::string(disableEnv) == "1") return false;
+    return !headless || explicitlyEnabled;
+}
+
+void McpServer::startServer() {
+    startThread();
+    if (mIsHeadless || !ownsIpcFolder() || mHeartbeatThread != nullptr) return;
+    mHeartbeatThread = std::make_unique<HeartbeatThread>([this] { beatOnce(); });
+    mHeartbeatThread->startThread();
+}
+
+void McpServer::beatOnce() {
+    updateGuiSentinel();
+    // Re-publish the token if it has gone MISSING, so an instance whose token was deleted
+    // underneath it becomes reachable again. Missing only: with the IPC lock no other live
+    // Tocco can own this folder, but a stale file from a crashed one is simply replaced.
+    juce::File tokenFile = mIpcDir.getChildFile("token");
+    if (!tokenFile.existsAsFile()) tokenFile.replaceWithText(mSessionToken);
+}
+
 void McpServer::stopServer() {
+    if (mHeartbeatThread) {
+        mHeartbeatThread->signalThreadShouldExit();
+        mHeartbeatThread->stopThread(2000);
+        mHeartbeatThread.reset();
+    }
     if (mHeadlessAudioThread) {
         mHeadlessAudioThread->signalThreadShouldExit();
         mHeadlessAudioThread->stopThread(1000);
@@ -652,9 +720,11 @@ std::function<void()> McpServer::carryFileIpcContext(std::function<void()> work)
     // which is the bug this exists to close.
     const bool wasFileIpc = t_isProcessingFileIpc;
     const juce::String replyFolder = t_fileIpcReplyFolder;  // R32: which connection to answer
-    return [wasFileIpc, replyFolder, work = std::move(work)]() {
+    const bool wasToolCall = t_replyIsToolCall;               // R33 #4: which kind of reply
+    return [wasFileIpc, replyFolder, wasToolCall, work = std::move(work)]() {
         ScopedFileIpcContext ctx(wasFileIpc);
         ScopedReplyFolder folder(replyFolder);
+        ScopedToolCall toolCall(wasToolCall);
         work();
     };
 }
@@ -3720,6 +3790,9 @@ void McpServer::initializeRegistry() {
             bool success = stack.executeDirect(std::make_unique<SaveProjectCommand>(resolvedFile.getFullPathName().toStdString(), &stack, nullptr, &eng), proj);
             if (success) {
                 eng.syncProjectGlobalState(proj);
+                // R33 live walk: the song is saved, so the window must not ask "save changes?"
+                // on quit as if it were not (File > Save clears the same flag).
+                stack.setHasUnsavedChanges(false);
             }
             return success;
         }
@@ -3779,8 +3852,14 @@ void McpServer::initializeRegistry() {
                     targetStack->executeCommand(std::make_unique<FreezeTrackCommand>(
                         *targetEngine, trackId, *completed), *targetProject);
                 }, "", nullptr, context);
-            if (jobId.empty()) err = "Track freeze could not be queued";
-            return !jobId.empty();
+            if (jobId.empty()) { err = "Track freeze could not be queued"; return false; }
+            // R33 #6: "Command executed successfully" claimed a freeze that had only been
+            // queued. Say what really happened and hand back the job to follow.
+            err = jobId;
+            stack.setLastResultMessage("Freezing track " + trackId + " in the background as job " + jobId
+                + ". It is frozen only when get_job_status says done; until then is_frozen stays false. "
+                  "Any edit to the song before then cancels the freeze (the job then says stale).");
+            return true;
         }
     });
 
@@ -6525,6 +6604,62 @@ void McpServer::initializeRegistry() {
             return stack.executeCommand(std::make_unique<SetServiceBudgetCommand>(budget), proj);
         }
     });
+
+    // R33 #3: an AI can see and answer the pop-ups a person sees (Sowily's ask, 2026-11-05).
+    mRegistry.push_back({
+        "list_dialogs",
+        "List every pop-up open in Tocco (questions such as 'Restore Last Session', and extra windows): "
+        "its dialog_id, title, the buttons a person could press, and whether it blocks the main window. "
+        "A blocking question makes other tools wait; answer it with answer_dialog.",
+        false, makeSchema({}),
+        [](const juce::var&, ProjectState&, AudioEngine&, UndoStack&, std::string& out) {
+            out = juce::JSON::toString(listOpenDialogs(), true).toStdString();
+            return true;
+        }
+    });
+    mRegistry.push_back({
+        "answer_dialog",
+        "Press one of a pop-up's buttons, exactly as a person would, or close it with choice 'close' (Escape / its X). "
+        "Get the dialog_id and the button names from list_dialogs. Tocco refuses a choice that would throw away unsaved work.",
+        false,
+        makeSchema({
+            {"dialog_id", makeProp("string", "From list_dialogs.")},
+            {"choice", makeProp("string", "A button's text as list_dialogs shows it, or 'close'.")}
+        }, {"dialog_id", "choice"}),
+        [](const juce::var& args, ProjectState&, AudioEngine&, UndoStack&, std::string& out) {
+            return answerOpenDialog(args["dialog_id"].toString().toStdString(), args["choice"].toString().toStdString(), out);
+        }
+    });
+    mRegistry.push_back({
+        "quit_app",
+        "Close Tocco the way its window's X does. With unsaved changes it refuses unless unsaved='ask_the_person', "
+        "which shows the person the usual Save question (an AI may answer it only with Yes or Cancel). Save first with save_project.",
+        false,
+        makeSchema({
+            {"unsaved", makeProp("string", "'refuse' (default) or 'ask_the_person'.")}
+        }, {}),
+        [](const juce::var& args, ProjectState&, AudioEngine&, UndoStack& stack, std::string& out) {
+            const juce::String mode = args.getProperty("unsaved", "refuse").toString();
+            if (mode != "refuse" && mode != "ask_the_person") { out = "unsaved must be 'refuse' or 'ask_the_person'."; return false; }
+            if (stack.hasUnsavedChanges() && mode == "refuse") {
+                out = "The song has unsaved changes. Save it with save_project first, or call quit_app with "
+                      "unsaved='ask_the_person' to show the person the usual question.";
+                return false;
+            }
+            for (int i = 0; i < juce::TopLevelWindow::getNumTopLevelWindows(); ++i) {
+                auto* w = dynamic_cast<juce::DocumentWindow*>(juce::TopLevelWindow::getTopLevelWindow(i));
+                if (w == nullptr || dynamic_cast<juce::DialogWindow*>(w) != nullptr) continue;
+                juce::Component::SafePointer<juce::DocumentWindow> safe(w);
+                // After this reply is sent: closing first would end Tocco before the AI hears back.
+                juce::Timer::callAfterDelay(300, [safe] { if (safe != nullptr) safe->closeButtonPressed(); });
+                out = stack.hasUnsavedChanges() ? "Asking the person whether to save before Tocco closes."
+                                                : "Tocco is closing.";
+                return true;
+            }
+            out = "No Tocco window is open to close (headless).";
+            return false;
+        }
+    });
 }
 
 /** F58: refuse malformed raw splice values before schema coercion can hide them. */
@@ -6585,12 +6720,34 @@ static bool timelineInputTypes(const juce::var& schema, const juce::var& input, 
     return true;
 }
 
+/** R33 #8: number, integer and boolean fields must arrive as those JSON types, finite. */
+static bool numericInputTypes(const juce::var& schema, const juce::var& input, std::string& error) {
+    const auto* object = input.getDynamicObject();
+    const auto* properties = schema.getProperty("properties", {}).getDynamicObject();
+    if (!object || !properties) return true;
+    for (const auto& property : properties->getProperties()) {
+        if (!object->hasProperty(property.name)) continue;
+        const auto type = property.value.getProperty("type", {}).toString();
+        if (type != "number" && type != "integer" && type != "boolean") continue;
+        const auto value = object->getProperty(property.name);
+        if (value.isVoid()) continue;  // an explicit null means "not given", as before
+        if (timelinePropertyType(value, type)) continue;
+        error = "'" + property.name.toString().toStdString() + "' must be a JSON " + type.toStdString()
+              + (type == "boolean" ? " (true or false)." : type == "integer" ? " (a whole number)." : ".");
+        return false;
+    }
+    return true;
+}
+
 bool McpServer::validateAndCleanArgs(const CommandInfo& cmd, const juce::var& inputArgs, juce::var& cleanedArgs, std::string& errorReason) {
     if (cmd.name == "splice_take" && !spliceInputTypes(inputArgs, errorReason)) return false;
     const bool timeline = cmd.name == "set_transposition_event" || cmd.name == "delete_transposition_event"
         || cmd.name == "set_track_transpose_follow" || cmd.name == "set_project_transpose"
         || cmd.name == "add_tempo_event" || cmd.name == "edit_tempo_event" || cmd.name == "add_time_signature_event";
     if (timeline && !timelineInputTypes(cmd.inputSchema, inputArgs, errorReason)) return false;
+    // R33 #8: every tool, not only the timeline ones: a number field given "fast" or "sixty"
+    // used to be coerced to 0 and stored. Strings stay lenient (a number is a fine name).
+    if (!timeline && !numericInputTypes(cmd.inputSchema, inputArgs, errorReason)) return false;
     auto* schemaObj = cmd.inputSchema.getDynamicObject();
     if (!schemaObj) {
         cleanedArgs = inputArgs;
@@ -6940,11 +7097,8 @@ void McpServer::serveConnectionRequests() {
 void McpServer::run() {
     std::string lineBuffer;
     
-    bool allowFileIpc = (!mIsHeadless || mEnableFileIpcExplicit);
-    const char* disableEnv = std::getenv("TOCCO_DISABLE_FILE_IPC");
-    if (disableEnv != nullptr && std::string(disableEnv) == "1") {
-        allowFileIpc = false;
-    }
+    // R33 #2: a copy that does not own the IPC folder serves stdin only, never the files.
+    bool allowFileIpc = fileIpcWanted(mIsHeadless, mEnableFileIpcExplicit) && ownsIpcFolder();
 
     if (allowFileIpc) {
         if (!mIpcDir.exists()) {
@@ -6957,30 +7111,12 @@ void McpServer::run() {
     bool stdinClosed = false;
     juce::uint32 lastReclaimTime = juce::Time::getMillisecondCounter();
     juce::uint32 lastIpcCheckTime = 0;
-    juce::uint32 lastSentinelTime = 0;
 
     while (!threadShouldExit()) {
         auto now = juce::Time::getMillisecondCounter();
 
-        if (!mIsHeadless && (now - lastSentinelTime >= 1000)) {
-            lastSentinelTime = now;
-            updateGuiSentinel();
-
-            // Re-publish the token if it has gone MISSING, so an instance whose
-            // token was deleted underneath it becomes reachable again rather than
-            // staying silently un-driveable for the rest of its life.
-            //
-            // Missing only. A token whose contents differ belongs to another live
-            // instance sharing this directory, and stealing it would just move the
-            // outage rather than end it -- two instances trading the file back and
-            // forth every second would be worse than one of them losing.
-            if (allowFileIpc) {
-                juce::File tokenFile = mIpcDir.getChildFile("token");
-                if (!tokenFile.existsAsFile()) {
-                    tokenFile.replaceWithText(mSessionToken);
-                }
-            }
-        }
+        // The heartbeat and the token's re-publishing live on their own thread now
+        // (HeartbeatThread, R33 #1): nothing this loop does can make them late.
 
         // --- FILE-BASED IPC FALLBACK ---
         if (allowFileIpc && (now - lastIpcCheckTime >= 100)) {
@@ -7028,7 +7164,7 @@ void McpServer::run() {
         }
 
         if (now - lastReclaimTime >= 100) {
-            sweepIpcLitter();
+            if (ownsIpcFolder()) sweepIpcLitter();
             lastReclaimTime = now;
             mEngine.reclaimSnapshots();
         }
@@ -7065,6 +7201,10 @@ static void stampHandledTime(juce::DynamicObject& root, double handledMs) {
 }
 
 void McpServer::sendResponse(const juce::var& responseObj, const std::string& projectFilePath) {
+    if (t_replyIsToolCall) {
+        juce::var reply = responseObj;  // shares the object: the wrap below changes the reply itself
+        mcp_tool_result::ensureContent(reply);
+    }
     const double startedMs = s_fileIpcRequestStartMs.load();
     if (t_isProcessingFileIpc && startedMs > 0.0) {
         if (auto* root = responseObj.getDynamicObject())
@@ -7162,9 +7302,16 @@ void McpServer::processLine(const std::string& line, bool isFileIpc) {
         sendErrorResponse(juce::var(), -32700, "Parse error: nesting limit exceeded");
         return;
     }
-    auto parsed = juce::JSON::parse(juce::String(line));
+    juce::String text(line);
+    const bool carriedNul = mcp_tool_result::neutraliseEscapedNul(text);  // R33 #9
+    auto parsed = juce::JSON::parse(text);
     if (parsed.isVoid() || !parsed.getDynamicObject()) {
         sendErrorResponse(juce::var(), -32700, "Parse error");
+        return;
+    }
+    if (carriedNul && parsed.getDynamicObject()->hasProperty("id")) {
+        ScopedToolCall toolCall(parsed["method"].toString() == "tools/call");
+        sendErrorResponse(parsed["id"], -32602, mcp_tool_result::kNulRefusal);
         return;
     }
     
@@ -7203,6 +7350,7 @@ void McpServer::processLine(const std::string& line, bool isFileIpc) {
     } else if (method == "tools/list") {
         handleToolsList(reqId);
     } else if (method == "tools/call") {
+        ScopedToolCall toolCall(true);
         handleToolsCall(reqId, params);
     } else if (method == "resources/list") {
         handleResourcesList(reqId);
@@ -7339,8 +7487,10 @@ void McpServer::handleToolsList(const juce::var& reqId) {
     // get_shadow_state
     juce::DynamicObject::Ptr tool1 = new juce::DynamicObject();
     tool1->setProperty("name", "get_shadow_state");
-    tool1->setProperty("description", "Get the complete current project shadow state, including all tracks, regions, and playback parameters.");
-    tool1->setProperty("inputSchema", makeSchema({}));
+    tool1->setProperty("description", "Get the complete current project shadow state, including all tracks, regions, and playback parameters. Large songs are big: pass summary=true for the song's settings and each track's settings with region and note counts.");
+    tool1->setProperty("inputSchema", makeSchema({
+        {"summary", makeProp("boolean", "True for a compact summary (settings and counts, no notes or regions).")}
+    }));
     tools.add(juce::var(tool1.get()));
 
     juce::DynamicObject::Ptr focused = new juce::DynamicObject();
@@ -7782,7 +7932,7 @@ void McpServer::handleToolsCall(const juce::var& reqId, const juce::var& params)
                || toolName == "install_style_pack" || toolName == "remove_style_pack") {
         executeMusicalOptionsTool(reqId, toolArgs, toolName);
     } else if (toolName == "get_shadow_state") {
-        executeGetShadowState(reqId);
+        executeGetShadowState(reqId, toolArgs);
     } else if (toolName == "list_jobs") {
         executeListJobs(reqId);
     } else if (toolName == "get_job") {
@@ -8066,10 +8216,45 @@ void McpServer::injectResponseMeta(juce::DynamicObject* result) {
     result->setProperty("_meta", juce::var(meta.get()));
 }
 
-void McpServer::executeGetShadowState(const juce::var& reqId) {
+/** R33 #12: a scalar JSON value (not an object or array), kept in a summary. */
+static bool isScalarJson(const juce::var& v) { return !v.isObject() && !v.isArray() && !v.isVoid(); }
+
+/** Copies an object's scalar fields only. Side effects: none. */
+static juce::DynamicObject::Ptr scalarFields(const juce::var& from) {
+    juce::DynamicObject::Ptr out = new juce::DynamicObject();
+    if (auto* o = from.getDynamicObject())
+        for (const auto& p : o->getProperties()) if (isScalarJson(p.value)) out->setProperty(p.name, p.value);
+    return out;
+}
+
+/** R33 #12: the whole song was 738 KB for 26 tracks, too big for an AI to read. The summary
+    keeps every scalar field of the song and of each track, and counts regions and notes. */
+static juce::String shadowSummary(const std::string& songJson) {
+    const juce::var song = juce::JSON::parse(juce::String(songJson));
+    juce::DynamicObject::Ptr top = scalarFields(song);
+    juce::Array<juce::var> tracks;
+    if (auto* list = song["tracks"].getArray()) for (const auto& t : *list) {
+        auto row = scalarFields(t);
+        int regions = 0, notes = 0;
+        if (auto* rs = t["regions"].getArray()) for (const auto& r : *rs) {
+            ++regions;
+            if (auto* ns = r["midiNotes"].getArray()) notes += ns->size();
+            else if (auto* ns2 = r["midi_notes"].getArray()) notes += ns2->size();
+        }
+        row->setProperty("region_count", regions);
+        row->setProperty("note_count", notes);
+        tracks.add(juce::var(row.get()));
+    }
+    top->setProperty("tracks", tracks);
+    top->setProperty("summary_note", "Summary: scalar fields plus counts. Call get_shadow_state with summary=false for everything.");
+    return juce::JSON::toString(juce::var(top.get()), true);
+}
+
+void McpServer::executeGetShadowState(const juce::var& reqId, const juce::var& params) {
     std::string projectPath;
     std::string currentJson = serializeProjectStateSafe(&projectPath);
     mShadowBuffer.updateState(currentJson);
+    const bool summary = static_cast<bool>(params.getProperty("summary", false));
     
     juce::DynamicObject::Ptr root = new juce::DynamicObject();
     root->setProperty("jsonrpc", "2.0");
@@ -8079,7 +8264,7 @@ void McpServer::executeGetShadowState(const juce::var& reqId) {
     juce::Array<juce::var> contentList;
     juce::DynamicObject::Ptr contentBlock = new juce::DynamicObject();
     contentBlock->setProperty("type", "text");
-    contentBlock->setProperty("text", juce::String(*mShadowBuffer.readState()));
+    contentBlock->setProperty("text", summary ? shadowSummary(currentJson) : juce::String(*mShadowBuffer.readState()));
     contentList.add(juce::var(contentBlock.get()));
     
     result->setProperty("content", contentList);
@@ -8254,9 +8439,11 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
             if (messageManager->isThisTheMessageThread()) {
                 try {
                     mUndoStack.setLastResultMessage({});   // see the message-thread path below
-                    success = it->handler(cleanedArgs, mProject, mEngine, mUndoStack, createdId);
+                    mUndoStack.setLastErrorMsg({});   // R33 #5: never report an earlier call's error
+                    createdId = valueRuleRefusal(it->name, cleanedArgs, mProject);  // R33 #8: refuse, never clamp
+                    success = createdId.empty() && it->handler(cleanedArgs, mProject, mEngine, mUndoStack, createdId);
                     if (!success) {
-                        errMsg = mUndoStack.getLastErrorMsg();
+                        errMsg = !createdId.empty() ? createdId : mUndoStack.getLastErrorMsg();  // R33 #5: the handler's own refusal (its out text) wins over the stack's
                         if (errMsg.empty()) {
                             errMsg = "Command execution returned false.";
                         }
@@ -8319,14 +8506,18 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
                         // writes none (list_plugins, list_tempo_map ...) used to answer with whatever an
                         // EARLIER tool left there -- list_plugins replied with the rig catalogue.
                         context->server->mUndoStack.setLastResultMessage({});
-                        context->success = context->info.handler(context->args, context->server->mProject, context->server->mEngine, context->server->mUndoStack, context->createdId);
+                        context->server->mUndoStack.setLastErrorMsg({});  // R33 #5
+                        context->createdId = valueRuleRefusal(context->info.name, context->args, context->server->mProject);  // R33 #8
+                        context->success = context->createdId.empty()
+                            && context->info.handler(context->args, context->server->mProject, context->server->mEngine, context->server->mUndoStack, context->createdId);
                         }
                         if (context->cancelled.load()) {
                             context->finishedEvent.signal();
                             return;
                         }
                         if (!context->success) {
-                            context->errMsg = context->server->mUndoStack.getLastErrorMsg();
+                            context->errMsg = !context->createdId.empty() ? context->createdId
+                                                                          : context->server->mUndoStack.getLastErrorMsg();  // R33 #5: the handler's own refusal (its out text) wins over the stack's
                             if (context->errMsg.empty()) {
                                 context->errMsg = "Command execution returned false.";
                             }
@@ -8389,9 +8580,11 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
         } else {
             try {
                 mUndoStack.setLastResultMessage({});   // see the message-thread path above
-                success = it->handler(cleanedArgs, mProject, mEngine, mUndoStack, createdId);
+                mUndoStack.setLastErrorMsg({});   // R33 #5: never report an earlier call's error
+                createdId = valueRuleRefusal(it->name, cleanedArgs, mProject);  // R33 #8: refuse, never clamp
+                    success = createdId.empty() && it->handler(cleanedArgs, mProject, mEngine, mUndoStack, createdId);
                 if (!success) {
-                    errMsg = mUndoStack.getLastErrorMsg();
+                    errMsg = !createdId.empty() ? createdId : mUndoStack.getLastErrorMsg();  // R33 #5: the handler's own refusal (its out text) wins over the stack's
                     if (errMsg.empty()) {
                         errMsg = "Command execution returned false.";
                     }
@@ -8470,10 +8663,17 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
         // computes it, every surface states it).
         const std::string health = healthFromMessageThread ? *healthFromMessageThread
                                                            : projectHealthLine(mProject);
-        if (!health.empty()) {
-            msg += " " + health;
-        }
+        // R33: a JSON answer stays valid JSON -- appended words made list_dialogs unparseable --
+        // so the health line rides in its own text block after it.
+        const bool jsonAnswer = !msg.empty() && (msg.front() == '{' || msg.front() == '[');
+        if (!health.empty() && !jsonAnswer) msg += " " + health;
         contentBlock->setProperty("text", juce::String(msg));
+        if (!health.empty() && jsonAnswer) {
+            contentList.add(juce::var(contentBlock.get()));      // the answer, untouched
+            contentBlock = new juce::DynamicObject();            // added below, after it
+            contentBlock->setProperty("type", "text");
+            contentBlock->setProperty("text", juce::String(health));
+        }
         result->setProperty("isError", false);
         if (!createdId.empty()) {
             result->setProperty("created_id", juce::String(createdId));
@@ -9190,6 +9390,19 @@ void McpServer::executeGetUndoHistory(const juce::var& reqId) {
     result->setProperty("redo_history_size", static_cast<int>(mUndoStack.getRedoSize()));
     result->setProperty("can_undo", mUndoStack.canUndo());
     result->setProperty("can_redo", mUndoStack.canRedo());
+    // R33 #11: say WHAT Undo and Redo would do, not only how many steps there are.
+    auto names = [](const std::vector<std::string>& list) {
+        juce::Array<juce::var> out;
+        for (const auto& n : list) out.add(juce::String(n));
+        return out;
+    };
+    const auto undoNames = mUndoStack.recentUndoNames(10), redoNames = mUndoStack.recentRedoNames(10);
+    result->setProperty("next_undo", undoNames.empty() ? juce::var() : juce::var(juce::String(undoNames.front())));
+    result->setProperty("next_redo", redoNames.empty() ? juce::var() : juce::var(juce::String(redoNames.front())));
+    result->setProperty("recent_undo_newest_first", names(undoNames));
+    result->setProperty("recent_redo_newest_first", names(redoNames));
+    result->setProperty("history_limit_steps", static_cast<int>(mUndoStack.getMaxDepth()));
+    result->setProperty("history_note", "Older steps are dropped past the limit, or sooner if the history's memory budget is reached.");
     
     injectResponseMeta(result);
     
@@ -10219,6 +10432,17 @@ void McpServer::executeGetGuiStatus(const juce::var& reqId) {
     result->setProperty("timestamp_unix", juce::Time::currentTimeMillis() / 1000.0);
     result->setProperty("ipc_dir", mIpcDir.getFullPathName());
     result->setProperty("busy_jobs", getJobQueue().getBusyCount());
+    // R33 #3: open pop-ups, read on the message thread (the only place JUCE allows it).
+    // A bounded wait: if the window cannot answer within a second, say so instead of hanging.
+    if (auto* mm = juce::MessageManager::getInstanceWithoutCreating(); mm != nullptr && !mm->isThisTheMessageThread()) {
+        auto box = std::make_shared<std::pair<juce::WaitableEvent, juce::var>>();
+        mm->callAsync([box] { box->second = listOpenDialogs(); box->first.signal(); });
+        if (box->first.wait(1000)) {
+            result->setProperty("open_dialogs", box->second["dialogs"]);
+        } else {
+            result->setProperty("open_dialogs_note", "The window did not answer within 1 s (busy); call list_dialogs to retry.");
+        }
+    }
 
     injectResponseMeta(result.get());
 

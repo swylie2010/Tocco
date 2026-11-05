@@ -34,6 +34,7 @@ static void sehTranslator(unsigned int u, EXCEPTION_POINTERS*) {
 #include <common/AppLogger.h>
 #include <common/AppPaths.h>
 #include <common/Version.h>
+#include <common/InstanceLock.h>
 #include <state/GeneratedAudioCleanup.h>
 #include <state/ProjectFilePolicy.h>
 #include <state/ProjectPersistence.h>
@@ -78,6 +79,21 @@ public:
 
 
 
+/** Show the Tocco that is already running, using the window handle its heartbeat publishes.
+    Side effect: restores and raises that window. Does nothing if the handle cannot be read. */
+static void bringRunningToccoForward() {
+#if JUCE_WINDOWS
+    const juce::File beat = MusiqueBox::toccoApplicationDataDirectory().getChildFile("ipc").getChildFile("gui_alive.json");
+    const juce::String text = juce::JSON::parse(beat.loadFileAsString())["hwnd"].toString().trim();
+    const juce::String hex = text.startsWithIgnoreCase("0x") ? text.substring(2) : text;
+    const auto value = static_cast<uintptr_t>(hex.getHexValue64());
+    HWND hwnd = reinterpret_cast<HWND>(value);
+    if (value == 0 || !IsWindow(hwnd)) return;
+    if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+    SetForegroundWindow(hwnd);
+#endif
+}
+
 class ToccoApplication : public juce::JUCEApplication {
 public:
     ToccoApplication() {
@@ -104,7 +120,7 @@ public:
 #endif
     }
     const juce::String getApplicationName() override { return "Tocco"; }
-    const juce::String getApplicationVersion() override { return "0.1.0"; }
+    const juce::String getApplicationVersion() override { return MusiqueBox::getVersion(); }
     bool moreThanOneInstanceAllowed() override { return true; }
 
     void initialise(const juce::String& commandLine) override {
@@ -160,6 +176,17 @@ public:
             }
         }
         MusiqueBox::gIsHeadlessTesting = headless;
+
+        // R33 #1: opening Tocco while it is already open shows the open one instead of
+        // starting a second copy beside it. (A song file opened while Tocco runs still gets
+        // its own window; that copy cannot touch the AI connection -- McpServer's IPC lock.)
+        if (!headless && openPath.empty() && std::getenv("TOCCO_IPC_IN_PROJECT") == nullptr
+            && MusiqueBox::instanceLockHeld(MusiqueBox::toccoApplicationDataDirectory().getChildFile("ipc"))) {
+            logMessage("Tocco is already open: bringing that window forward instead of starting a second copy.");
+            bringRunningToccoForward();
+            quit();
+            return;
+        }
 
         while (projectRootPath.find('"') != std::string::npos) {
             projectRootPath.erase(projectRootPath.find('"'), 1);

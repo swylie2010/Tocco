@@ -4,6 +4,8 @@
  */
 #include "ConnectorChannel.h"
 
+#include <common/InstanceLock.h>
+
 #include <thread>
 #include <chrono>
 
@@ -46,7 +48,10 @@ bool ConnectorChannel::windowAlive(std::string& why) const {
     const juce::var parsed = juce::JSON::parse(beat.loadFileAsString());
     const double stamped = static_cast<double>(parsed["timestamp_unix"]);
     const double age = juce::Time::getCurrentTime().toMilliseconds() / 1000.0 - stamped;
-    if (!beat.existsAsFile() || stamped <= 0.0 || age > kHeartbeatFreshSeconds) {
+    const bool beatFresh = beat.existsAsFile() && stamped > 0.0 && age <= kHeartbeatFreshSeconds;
+    // R33 #1: the operating system's answer comes first. A Tocco busy with a long job holds
+    // its lock however late its heartbeat is, and must never be mistaken for a closed one.
+    if (!instanceLockHeld(mIpcDir) && !beatFresh) {
         why = "Tocco is not open.";
         return false;
     }

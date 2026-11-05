@@ -247,8 +247,15 @@ private:
         if (!side.songInto(restored)) return false;
         // The load migration the JSON round trip used to apply on every Undo (F62 and F68 s2
         // tests pin it): a take-less region comes back with its payload as Take 1.
+        // R33 #10: but never on a region that is take-less in the song being edited right now --
+        // that region was never migrated, so giving it "Take 1" on Undo was a change nobody made
+        // (Undo of add_notes on a fresh region produced a ghost take).
+        std::set<std::string> stillTakeless;
+        for (const auto& track : project.tracks)
+            for (const auto& region : track.regions) if (region.takes.empty()) stillTakeless.insert(region.id);
         for (auto& track : restored.tracks)
-            for (auto& region : track.regions) materializeLegacyTake(region);
+            for (auto& region : track.regions)
+                if (!stillTakeless.count(region.id)) materializeLegacyTake(region);
         // The open file, sandbox boundary and durable song identity belong to
         // the container being edited, not to an individual musical revision.
         // Restoring an older snapshot must not turn a saved song back into an
@@ -317,6 +324,7 @@ bool UndoStack::wouldBreakProtection(Command& entry, const ProjectState& project
 
 bool UndoStack::executeCommand(std::unique_ptr<Command> cmd, ProjectState& project, std::string* outCreatedId) {
     mLastResultMessage.clear();
+    mLastErrorMsg.clear();  // R33 #5: a failure must carry its own reason, never the last one
     if (!cmd) {
         mLastErrorMsg = "Command object is null.";
         return false;
@@ -390,6 +398,7 @@ bool UndoStack::executeCommand(std::unique_ptr<Command> cmd, ProjectState& proje
 
 bool UndoStack::executeDirect(std::unique_ptr<Command> cmd, ProjectState& project, std::string* outCreatedId) {
     mLastResultMessage.clear();
+    mLastErrorMsg.clear();  // R33 #5
     if (!cmd) {
         mLastErrorMsg = "Command object is null.";
         return false;

@@ -14,6 +14,7 @@
 
 #include <engine/JobQueue.h>
 #include <agent/McpInitializeResult.h>
+#include <common/InstanceLock.h>
 
 namespace MusiqueBox {
 
@@ -66,7 +67,11 @@ public:
      */
     void run() override;
 
-    void startServer() { startThread(); }
+    /** Starts the request loop and, when this copy owns the IPC folder, the heartbeat. */
+    void startServer();
+    /** False when another live Tocco already owns this IPC folder (R33 #2): this copy then
+        never writes the token or the heartbeat, so it cannot take the AI's calls away. */
+    bool ownsIpcFolder() const { return mIpcLock != nullptr && mIpcLock->owns(); }
 
     /** F59 s1: runs on the message thread just before an undoable agent edit, so
         the GUI can put back a half-finished mouse drag first. A drag mutates the
@@ -88,6 +93,10 @@ public:
     bool waitForMessageThread(juce::WaitableEvent& done, int timeoutMs, const char* whatFor);
 
     void updateGuiSentinel();
+    /** One heartbeat: the alive file, plus the token if it went missing. */
+    void beatOnce();
+    /** Whether this kind of server answers through the IPC folder at all. */
+    static bool fileIpcWanted(bool headless, bool explicitlyEnabled);
     void sweepIpcLitter();
 
     /**
@@ -140,7 +149,7 @@ private:
     std::string generateCompositionGuide() const;
 
     // --- Tool Execution Backends ---
-    void executeGetShadowState(const juce::var& reqId);
+    void executeGetShadowState(const juce::var& reqId, const juce::var& params = {});
     void executeFocusedContext(const juce::var& reqId, const juce::var& args, bool expand);
     /** F54: list/request/detail/submit musical options through the shared service. */
     void executeMusicalOptionsTool(const juce::var& reqId, const juce::var& args, const std::string& action);
@@ -230,6 +239,8 @@ private:
     std::string mSessionToken;
     std::string mStartedAtIso;
     juce::File mIpcDir;
+    std::unique_ptr<InstanceLock> mIpcLock;
+    std::unique_ptr<juce::Thread> mHeartbeatThread;  // R33 #1: a busy request loop can't stall it
     std::shared_ptr<std::atomic<bool>> mAliveToken;
 
     void executeGetStateDelta(const juce::var& reqId, const juce::var& params);

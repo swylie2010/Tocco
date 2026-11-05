@@ -44,7 +44,7 @@ inline constexpr const char* kInstructions = R"TOCCO(Tocco is a DAW where you cr
 
 Read cheaply:
 - Start with get_selected_musical_context (8 KB max: tempo, meter, tracks, recent edits, the person's past Keep/Reject choices). Select regions first with set_selection, or pass start_beat/end_beat.
-- Then use get_state_delta(since_version) instead of re-reading. Use get_shadow_state only when it reports full_state_required.
+- Then use get_state_delta(since_version) instead of re-reading. Use get_shadow_state only when it reports full_state_required (summary=true gives a compact view).
 - search_help answers "how do I..." from the offline manual.
 
 Write efficiently:
@@ -59,16 +59,18 @@ Music theory (built in, offline):
 Listening:
 - listen renders a range and measures loudness (LUFS), true peak, clipping and brightness. It cannot yet name chords or key in polyphonic audio; for harmony, read the notes.
 
+If calls wait or time out, a pop-up may be open in the window: list_dialogs shows it, answer_dialog presses one of its buttons.
+
 With a person: say what you intend before large changes, treat their notes as source material, and offer 2-3 options rather than overwriting.)TOCCO";
 
 /** Tool names the instructions promise, so the conformance test can check each one is
     really in tools/list. Operation names (propose_voicings, ...) are checked separately
     against the musical-operation catalogue. */
-inline constexpr std::array<std::string_view, 16> kToolsNamedInInstructions{
+inline constexpr std::array<std::string_view, 18> kToolsNamedInInstructions{
     "get_selected_musical_context", "set_selection", "get_state_delta", "get_shadow_state",
     "search_help", "add_track", "create_midi_region", "add_notes",
     "list_instrument_presets", "set_track_instrument", "request_musical_options",
     "list_musical_operations", "submit_musical_option", "render_musical_proposal",
-    "accept_musical_proposal", "listen"};
+    "accept_musical_proposal", "listen", "list_dialogs", "answer_dialog"};
 
 } // namespace mcp_handshake

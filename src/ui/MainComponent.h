@@ -4,6 +4,7 @@
  * and binding directly to default audio hardware.
  */
 #pragma once
+#include <ui/ToccoMenuBar.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -706,7 +707,7 @@ private:
     // MenuBarComponent holds a raw, non-owning pointer to its model and must
     // never outlive it.
     std::unique_ptr<AppMenuBarModel> mMenuBarModel;
-    juce::MenuBarComponent mMenuBar;
+    ToccoMenuBar mMenuBar;  // 2026-11-05: menus no longer flash shut when they open over the bar
     juce::TextButton mFinishButton{ "Finish" };
     void showFinishMenu();
     void showSetProjectKeyMenu();

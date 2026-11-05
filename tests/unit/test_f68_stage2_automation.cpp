@@ -359,12 +359,10 @@ TEST_CASE("F68 s2: one fader ride in Touch is one Undo, and Undo takes all of it
     UndoStack stack(20);
     auto window = TestFixtures::makeMainComponent(project, engine, stack, {.detachAudioCallback = true, .width = 1280, .height = 720});
     auto& console = window->getMixerPanelForTest()->console();
-    // "Before" is the song as a save-and-load reads it back: Undo restores from such a
-    // snapshot, and loading gives a hand-built region its default "Take 1".
-    ProjectState reread;
-    std::string error;
-    REQUIRE(deserializeProject(serializeProject(project, 0.0, false), reread, &error));
-    const auto before = serializeProject(reread, 0.0, false);
+    // "Before" is the song exactly as it is now. (Until R33 #10, 2026-11-05, Undo gave a
+    // hand-built, take-less region a "Take 1" it never had, so this compared against a
+    // save-and-load copy; the stress test asked for Undo to restore the exact earlier state.)
+    const auto before = serializeProject(project, 0.0, false);
     const auto undosBefore = stack.getUndoSize();
 
     engine.setPlayheadBeats(1.0);

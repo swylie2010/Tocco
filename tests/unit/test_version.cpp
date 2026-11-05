@@ -1,6 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <common/Version.h>
 
-TEST_CASE("Version matches 0.1.1", "[version]") {
-    REQUIRE(MusiqueBox::getVersion() == "0.1.1");
+TEST_CASE("Version matches 0.1.2", "[version]") {
+    REQUIRE(MusiqueBox::getVersion() == "0.1.2");
 }

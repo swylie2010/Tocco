@@ -50,6 +50,18 @@ bool passageRange(const ProjectState& song, const juce::var& req, double& lo, do
                 lo = std::min(lo, r.startBeat); hi = std::max(hi, r.startBeat + r.lengthBeats);
             }
     }
+    // R33 #7: with regions selected, an explicit start_beat/end_beat narrows the passage to
+    // that part of them. It used to be ignored, so a 96-note range inside a 1,536-note region
+    // was refused as "more than 512 notes".
+    if (!song.selection.selectedRegionIds.empty() && (has(req, "start_beat") || has(req, "end_beat"))) {
+        const double askLo = static_cast<double>(req.getProperty("start_beat", lo));
+        const double askHi = static_cast<double>(req.getProperty("end_beat", hi));
+        if (!std::isfinite(askLo) || !std::isfinite(askHi) || askHi <= askLo) {
+            error = "start_beat and end_beat must be finite numbers, end after start."; return false;
+        }
+        lo = std::max(lo, askLo); hi = std::min(hi, askHi);
+        if (hi <= lo) { error = "start_beat to end_beat lies outside the selected regions."; return false; }
+    }
     if (std::isfinite(lo) && std::isfinite(hi) && lo >= 0.0 && hi > lo) return true;
     error = "The passage needs a finite start_beat and end_beat, end after start."; return false;
 }

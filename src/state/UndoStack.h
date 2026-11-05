@@ -54,6 +54,11 @@ public:
     
     size_t getUndoSize() const { return mUndoHistory.size(); }
     size_t getRedoSize() const { return mRedoHistory.size(); }
+    /** R33 #11: the names of up to `count` steps, the one Undo (or Redo) would act on first. */
+    std::vector<std::string> recentUndoNames(size_t count) const { return newestNames(mUndoHistory, count); }
+    std::vector<std::string> recentRedoNames(size_t count) const { return newestNames(mRedoHistory, count); }
+    /** The most steps kept before the oldest is dropped (memory can drop them sooner). */
+    size_t getMaxDepth() const { return mMaxDepth; }
 
     /** F73: about how much memory the Undo and Redo history holds (each step keeps two
         copies of the song), and the budget it is kept under: past it the oldest steps go,
@@ -105,6 +110,12 @@ public:
     }
 
 private:
+    static std::vector<std::string> newestNames(const std::vector<std::unique_ptr<Command>>& history, size_t count) {
+        std::vector<std::string> names;
+        for (auto it = history.rbegin(); it != history.rend() && names.size() < count; ++it)
+            names.push_back(*it ? (*it)->getName() : std::string("(unknown step)"));
+        return names;
+    }
     bool refuseProtectedChange(const std::string& jsonBefore, const std::string& jsonAfter,
                                const std::string& action, ProjectState& exactBefore, ProjectState& project);
     bool wouldBreakProtection(Command& entry, const ProjectState& project, bool isUndo);

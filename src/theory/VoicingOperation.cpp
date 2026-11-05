@@ -78,6 +78,12 @@ bool readLimits(const OperationInput& in, VoicingLimits& lim, OperationOutcome& 
         || !readOptionalWhole(c, "max_voice_movement", lim.maxMove, 0, 24, out.refusal)
         || !readBool(c, "keep_bass_pitch_class", true, lim.keepBass, out.refusal)
         || !readBool(c, "keep_top_voice", false, lim.keepTop, out.refusal)) return false;
+    const bool declared = has(c, "register_low") || has(c, "register_high");
+    if (!declared && lim.high - lim.low > 48) {
+        // R33 #7: the AI gave no register, so the refusal must name the passage, not the AI's input.
+        out.refusal = "The passage itself spans " + pitchName(lo) + " to " + pitchName(hi) + ", wider than the 48 semitones "
+            "a voicing works within. Give register_low and register_high (e.g. 40 and 76), or select fewer tracks."; return false;
+    }
     if (lim.high <= lim.low || lim.high - lim.low > 48) {
         out.refusal = "Lowest and highest note are note numbers (60 = middle C): the highest must be above the lowest, at most 48 apart. Try 40 and 76, or leave both blank."; return false;
     }
