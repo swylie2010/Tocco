@@ -102,6 +102,10 @@ Turn on cycle (see Part 8), arm a track, and record. Every pass round the loop i
 
 If recording refuses to start, read the status message. Save first, arm the intended track and choose an available input. **Ctrl+U** opens Recording Setup & Tuner. Check the input meter and use headphones for microphone monitoring. Use **Ctrl+I** to import a part when recording hardware is unavailable.
 
+### Changing tempo during a song
+
+Turn on **View ▸ Tempo Lane**, then right-click the lane where the change should happen and choose **Add Tempo Change**. Right-click a change for the rest: **Set Tempo…**, **Delete Tempo Change**, **Change Tempo Instantly**, or **Slide To Next Tempo**, which makes a tempo ramp that glides from this change to the next one. A slide needs a change after it to glide towards, so the last change in a song has nothing to slide to.
+
 ---
 
 ## Part 4 — Tracks
@@ -169,6 +173,30 @@ Undo is **Ctrl+Z**, redo is **Ctrl+Y** or **Ctrl+Shift+Z**, and the history is 1
 **Snap** is the combo on the toolbar: Bar · Beat · ¼ Beat · ⅛ Beat · 1/16 Beat · Triplet · Off. It defaults to Beat.
 
 Use Shift-click or a marquee on empty arrange space to select several regions. Editing applies to the selection; Ctrl+Z undoes. Audio joining remains subject to the availability shown in its menu.
+
+---
+
+### Song sections
+
+Sections name the parts of a song: Intro, Verse, Chorus. They sit in the **section strip**, the narrow band just under the ruler.
+
+**To start one**, use either way:
+
+- Choose **Track ▸ Add Section**. A four-bar section appears at the playhead.
+- **Drag along the section strip** from where the section should start to where it should end. Right-clicking an empty part of the strip also offers **Add Section**.
+
+**To change one**, click it to select the regions inside it, drag its middle to move it, or drag either edge to resize it. Right-click it for the rest:
+
+| Choice | What it does |
+|---|---|
+| Rename Section | Gives it your own name |
+| Duplicate Section | Copies the section and what is in it. The menu says what will move before you choose |
+| Move Earlier · Move Later | Swaps it with its neighbour |
+| Select All In Section | Selects everything inside it |
+| Move Section To Beat… | Moves it to an exact place |
+| Delete Section | Choose to keep what is inside, or delete what starts inside and close the gap |
+
+If a region crosses the edge of a section you move, Tocco asks what to do with it, and never cuts it silently. Undo reverses any of these.
 
 ---
 
@@ -298,6 +326,10 @@ A missing plugin leaves a named slot with its state retained; its instrument doe
 
 Find an instrument groups the installed shelf by family and supports preview before Use on track. Guitar, brass, organ, lead and pad sounds are available in the current shelf.
 
+### The arpeggiator
+
+An arpeggiator plays a held chord as a pattern, one note at a time. Select a MIDI track and press **Sound controls & arpeggiator**, then turn on **Arpeggiator** and choose its pattern, speed and octaves. **Latch** keeps the last chord going after you let go of the keys. Your written notes never change. To turn the pattern into ordinary notes you can edit, select a region and use the capture button: the chords stay as the take before it.
+
 ---
 
 ## Part 10 — The singing voice
@@ -380,6 +412,10 @@ Sensible defaults are set for you when you add one: the EQ arrives with a high-p
 **Click a slot** to open its editor. Each slot has a **bypass** toggle and a **remove** button. Chains cap at eight inserts.
 
 The built-in picker now includes Delay, Chorus and Limiter. Click an insert for its editor; presets and tempo-sync controls appear where supported. The installed picker is the current list.
+
+**Ducking** turns one track down while another plays, such as a bass under a kick, or music under a voice. Use the ducking chip in each track's header: choose **Set as Duck Source** on the track that leads, then **Duck this Track** on each track that should drop. **Remove Ducking** undoes it.
+
+**Sidechain** is the manual version. Open a Compressor's editor and pick another track under **Sidechain**: the compressor then reacts to that track instead of its own sound.
 
 ---
 
@@ -510,6 +546,8 @@ Export Audio writes a stereo file. Finish Song also offers stems.
 
 The window title shows the project name with a `*` when there are unsaved changes.
 
+**Style packs** are sets of musical choices written by people, and an AI can use them when it offers you options. Tocco ships with some; open **Options ▸ Style Packs…** to look through them, check one, or install one from a folder or a .zip file.
+
 **Generated audio cleanup** (Options ▸ Generated audio cleanup, ticked by default). Every sound the AI makes is saved in a `.generated` folder beside the song. When you open a saved song, Tocco moves the ones nothing can bring back to the **Windows Recycle Bin** — never a permanent delete — and the status bar says how many and how big, for example *Moved 3 unused generated sounds (2.1 MB) to the Recycle Bin.* A sound is kept if it is in the song, in its Undo history, in another song in the same folder, in a backup, a saved version, an autosave, a song on the Recent list, or a job still running — or if it was made in the last three days. On a network or USB drive nothing is moved, because there is no Recycle Bin there. Untick it and nothing is ever moved; if any song in the folder has it unticked, that folder is left alone. To get a sound back, restore it from the Recycle Bin (it goes back to the same `.generated` folder); Tocco remembers it moved that sound once and never moves it again. Nothing is moved from an online-only OneDrive file, a subst drive, or a drive whose Recycle Bin is set to delete immediately.
 
 Saving uses a staged transaction and reports failures. If it fails, keep the song open and use Save As to a writable folder with space. Interrupted transactions are identified on open. Saving does not remove generated audio; separately controlled cleanup runs on open.
@@ -533,6 +571,20 @@ Tocco runs a full agent control channel in the background — in normal GUI mode
 It also writes a live picture of the project to `.live\shadow_state.json` ten times a second, including where every control, track and region is on screen, so an assistant can see what you see.
 
 You do not have to do anything to enable this and you do not have to use it.
+
+**Connecting an AI app** (Options ▸ Connect an AI…). Tick the AI apps that should be able to use Tocco and press Connect. Tocco adds one entry to each app's settings and keeps a copy of the file as it was. Disconnect takes the entry out again.
+
+Apps that run free local models work too, if they support MCP, the common way AI apps use tools. LM Studio, AnythingLLM and Qwen Code are in the list. A model running by itself needs an app like that around it, and it must be able to use tools.
+
+**Tools: All or Tools: Smaller.** Each row has its own choice. *All* shows the AI everything Tocco can do, which costs about 42,000 tokens before it reads your first word. That is fine for a large model. *Smaller* shows 50 tools for making, mixing and saving a song, for a local model with less memory. Nothing is taken away: that AI can look up any other tool and use it. Click the choice to change it, then press Connect. You can change it back at any time.
+
+For an app that isn't listed:
+
+| Your app | What to press |
+|---|---|
+| Keeps its MCP servers in a settings file | **Choose its settings file…** adds it to the list; then press Connect. Disconnecting it also takes it off the list |
+| Has a form for adding a server | **Copy Tocco's location**, paste it as the command, leave the arguments empty |
+| Asks you to paste a block of JSON | **Copy the setup text** |
 
 The optional singing helper is resolved beside the executable; a project folder is not its installation location. Missing helpers or models produce an explanation, not a fabricated voice.
 

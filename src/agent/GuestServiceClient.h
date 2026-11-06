@@ -1,4 +1,5 @@
 #pragma once
+#include <set>
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 #include <state/StateModels.h>
@@ -72,6 +73,24 @@ public:
     std::string submitRegenerateJob(const std::string& regenerateRegionId, const std::string& trackId, double startBeat, double lengthBeats, const std::string& voice, const std::string& payloadJson, const ProjectJobContext& context = {});
     std::string submitCapabilityJob(const std::string& serviceId, const std::string& capabilityName, const std::string& trackId, double startBeat, double lengthBeats, const juce::var& payload);
     bool cancelJob(const std::string& jobId);
+
+    /**
+     * R36 (0.1.3 retest N2): while one of these is alive, a failure raised on this thread goes
+     * back to the caller as reason() instead of to the listeners. An AI's tool call must get its
+     * answer as a sentence, not put a blocking pop-up in front of the musician.
+     */
+    class QuietFailures {
+    public:
+        explicit QuietFailures(GuestServiceClient& client);
+        ~QuietFailures();
+        std::string reason() const;
+    private:
+        GuestServiceClient& mClient;
+    };
+
+    /** Remember that an AI started this job, so a later failure is not a blocking pop-up. */
+    void markAgentJob(const std::string& jobId);
+    bool isAgentJob(const std::string& jobId) const;
     bool markJobImported(const std::string& jobId);
     bool claimJobImport(const std::string& jobId, const ProjectJobContext& current,
                         std::string& outReason);
@@ -138,6 +157,10 @@ private:
     mutable juce::CriticalSection mJobMutex;
     std::map<std::string, GuestJob> mJobs;
     std::string mActiveJobId;
+    mutable juce::CriticalSection mQuietLock;
+    juce::Thread::ThreadID mQuietThread{nullptr};
+    std::string mQuietReason;
+    std::set<std::string> mAgentJobs;
     std::atomic<int> mNextJsonRpcId{2};
     std::map<int, std::pair<std::string, std::string>> mPendingRpcRequests;
 

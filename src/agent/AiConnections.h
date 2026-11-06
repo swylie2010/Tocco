@@ -59,14 +59,36 @@ struct AiApp {
 
 enum class AiLinkState { NotConnected, Connected, ConnectedElsewhere, Unreadable };
 
+/**
+ * R36: how many of Tocco's tools an app's AI is shown at the start. Sowily: "allow the tool choice
+ * to be a choice." Smaller changes only what is listed, never what works (agent/McpToolSets.h).
+ */
+enum class AiToolSet { All, Smaller };
+
 struct AiConnectResult {
     std::string appName;
     bool ok = false;
     std::string sentence;     // one plain sentence for the person, success or not
 };
 
-/** Every app Tocco knows how to connect, with where its settings live. No side effects. */
+/**
+ * Every app Tocco can connect: the ones it ships knowing, then the ones the person added.
+ * Reads Tocco's remembered list; a damaged row in it is skipped. Changes nothing.
+ */
 std::vector<AiApp> knownAiApps(const AiHome& home);
+
+/**
+ * R35 (2026-11-06): add an app Tocco has never heard of, from the settings file the person
+ * chose. Sowily: home users and people in Asia may have "local free models they want to connect."
+ * Input: a file the person picked, so it is treated as untrusted: only a JSON file that plainly
+ * holds an MCP list (or is empty) is accepted. Output: one plain sentence either way.
+ * Side effect: remembers the app in %APPDATA%\Tocco\other-ai-apps.json. The chosen file itself
+ * is NOT changed here; that only happens when the person presses Connect.
+ */
+AiConnectResult addOtherAiApp(const AiHome& home, const juce::File& settings);
+
+/** Was this row added by the person, rather than shipped with Tocco? */
+bool isOtherAiApp(const AiApp& app);
 
 /** Is this app on the PC? (its settings folder exists, or for Claude Code its command). */
 bool aiAppPresent(const AiApp& app, const AiHome& home);
@@ -74,10 +96,20 @@ bool aiAppPresent(const AiApp& app, const AiHome& home);
 /** Does the app's "tocco" entry point at this connector, another program, or nothing? */
 AiLinkState aiLinkState(const AiApp& app, const juce::File& connector);
 
-/** Add or update the app's "tocco" entry so it starts `connector`. */
-AiConnectResult connectAiApp(const AiApp& app, const juce::File& connector, const AiHome& home);
+/** Add or update the app's "tocco" entry so it starts `connector`, showing `tools`. */
+AiConnectResult connectAiApp(const AiApp& app, const juce::File& connector, const AiHome& home,
+                             AiToolSet tools = AiToolSet::All);
 
-/** Remove the app's "tocco" entry, only if it points at `connector`. */
+/** The tool set the app's "tocco" entry asks for now. Read only. */
+AiToolSet aiToolSetInUse(const AiApp& app);
+
+/** What a not-yet-connected app should start with: Smaller for apps that run local models. */
+AiToolSet aiSuggestedToolSet(const AiApp& app);
+
+/**
+ * Remove the app's "tocco" entry, only if it points at `connector`.
+ * An app the person added also leaves Tocco's list, since that is the only way to remove a row.
+ */
 AiConnectResult disconnectAiApp(const AiApp& app, const juce::File& connector, const AiHome& home);
 
 /**
@@ -92,6 +124,6 @@ std::vector<AiConnectResult> disconnectAllAiApps(const AiHome& home, const juce:
 AiHome realAiHome();
 
 /** The exact text to paste into an app Tocco does not know: a standard MCP server entry. */
-juce::String aiConnectionSnippet(const juce::File& connector);
+juce::String aiConnectionSnippet(const juce::File& connector, AiToolSet tools = AiToolSet::All);
 
 } // namespace MusiqueBox

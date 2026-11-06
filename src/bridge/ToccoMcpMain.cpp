@@ -27,6 +27,7 @@
 #include <common/InstanceLock.h>
 
 #include <agent/AiConnections.h>
+#include <agent/McpToolSets.h>
 #include <agent/McpInitializeResult.h>
 #include <agent/McpToolResult.h>
 #include <common/AppPaths.h>
@@ -138,8 +139,37 @@ juce::var answerToolsList(ConnectorChannel& channel, const juce::var& msg) {
     return relayToWindow(channel, msg);  // no saved list: the only way left is to open Tocco
 }
 
+/** The same list, cut down: only what is LISTED shrinks, and any tool still works by name. */
+juce::var answerSmallerToolsList(ConnectorChannel& channel, const juce::var& msg) {
+    const juce::var reply = answerToolsList(channel, msg);
+    const juce::var result = reply["result"];
+    return result.getDynamicObject() != nullptr ? makeResult(msg["id"], mcp_tool_sets::smallerToolsList(result)) : reply;
+}
+
+/** find_tools: answered here from the saved list, so it works even while Tocco is closed. */
+juce::var answerFindTools(const juce::var& msg) {
+    const juce::var catalogue = loadCatalogue();
+    if (catalogue.isVoid()) return makeError(msg["id"], kNotOpenErrorCode, "The saved tool list is missing; reinstall Tocco.");
+    const auto found = mcp_tool_sets::findTools(catalogue["tools"], msg["params"]["arguments"]["query"].toString());
+    juce::DynamicObject::Ptr text = new juce::DynamicObject();
+    text->setProperty("type", "text");
+    text->setProperty("text", found.isEmpty() ? juce::String("No tool matches those words. Try a simpler one.")
+                                              : juce::JSON::toString(juce::var(found), true));
+    juce::DynamicObject::Ptr result = new juce::DynamicObject();
+    result->setProperty("content", juce::Array<juce::var>{juce::var(text.get())});
+    return makeResult(msg["id"], juce::var(result.get()));
+}
+
+/** The introduction, telling a smaller-set AI that the rest exists and how to reach it. */
+juce::var answerInitialize(const juce::var& msg, bool smallerSet) {
+    juce::var hello = mcp_handshake::makeInitializeResult(msg["params"]["protocolVersion"].toString());
+    if (smallerSet) hello.getDynamicObject()->setProperty("instructions",
+        hello["instructions"].toString() + mcp_tool_sets::kSmallerSetNote);
+    return makeResult(msg["id"], hello);
+}
+
 /** Route one incoming message. Output: the reply to write, or void for none (notifications). */
-juce::var handleMessage(ConnectorChannel& channel, const juce::var& msg) {
+juce::var handleMessage(ConnectorChannel& channel, const juce::var& msg, bool smallerSet) {
     const juce::String method = msg["method"].toString();
     const bool isNotification = !msg.getDynamicObject()->hasProperty("id");
     if (isNotification) {
@@ -147,9 +177,10 @@ juce::var handleMessage(ConnectorChannel& channel, const juce::var& msg) {
         if (channel.windowAlive(why)) channel.post(msg);  // nobody to tell otherwise; harmless
         return {};
     }
-    if (method == "initialize") return makeResult(msg["id"], mcp_handshake::makeInitializeResult(msg["params"]["protocolVersion"].toString()));
+    if (method == "initialize") return answerInitialize(msg, smallerSet);
     if (method == "ping") return makeResult(msg["id"], juce::var(new juce::DynamicObject()));
-    if (method == "tools/list") return answerToolsList(channel, msg);
+    if (method == "tools/list") return smallerSet ? answerSmallerToolsList(channel, msg) : answerToolsList(channel, msg);
+    if (method == "tools/call" && msg["params"]["name"].toString() == mcp_tool_sets::kFindTools) return answerFindTools(msg);
     return relayToWindow(channel, msg);
 }
 
@@ -162,6 +193,9 @@ void emit(const juce::var& reply) {
 /** The stdio loop: one JSON message per line until the AI app closes the pipe. */
 int serve(const juce::StringArray& args) {
     ConnectorChannel channel(ipcFolder(args));
+    // Anything but the exact word means the full list: a typo must never hide tools.
+    const int choice = args.indexOf("--tools");
+    const bool smallerSet = choice >= 0 && args[choice + 1] == "smaller";
     std::string line;
     while (std::getline(std::cin, line)) {
         if (juce::String(line).trim().isEmpty()) continue;
@@ -173,7 +207,7 @@ int serve(const juce::StringArray& args) {
             emit(makeError(msg["id"], -32602, mcp_tool_result::kNulRefusal));
             continue;
         }
-        const juce::var reply = handleMessage(channel, msg);
+        const juce::var reply = handleMessage(channel, msg, smallerSet);
         if (!reply.isVoid()) emit(reply);
     }
     return 0;

@@ -142,6 +142,7 @@ juce::PopupMenu AppMenuBarModel::buildTrackMenu() const {
     m.addItem(kTrackAddGuitarBass, "Add Guitar or Bass Track");   // F70
     m.addItem(kTrackAddDrummer, "Add Drummer Track");
     m.addItem(kTrackAddBus, "Add Bus Track");
+    m.addItem(kTrackAddSection, "Add Section");   // R36
     return m;
 }
 
@@ -267,6 +268,7 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
         case kTrackAddAudio:          invoke(mCallbacks.addAudioTrack); break;
         case kTrackAddDrummer:        invoke(mCallbacks.addDrummerTrack); break;
         case kTrackAddBus:            invoke(mCallbacks.addBusTrack); break;
+        case kTrackAddSection:        invoke(mCallbacks.addSection); break;
         case kTrackAddGuitarBass:     invoke(mCallbacks.addGuitarBassTrack); break;   // F70
         case kPlaybackPlay:           invoke(mCallbacks.play); break;
         case kPlaybackStop:           invoke(mCallbacks.stop); break;
@@ -326,6 +328,7 @@ bool AppMenuBarModel::hasCallbackFor(int menuItemId) const {
         case kOptionsDriverTrim:      return static_cast<bool>(mCallbacks.adjustDriverTrim);
         case kOptionsMemoryAndResources: return static_cast<bool>(mCallbacks.showMemoryAndResources);
         case kOptionsConnectAi: return static_cast<bool>(mCallbacks.showConnectAi);
+        case kTrackAddSection: return static_cast<bool>(mCallbacks.addSection);
         case kOptionsStylePacks:      return static_cast<bool>(mCallbacks.showStylePacks);
         case kPlaybackToggleCycle:    return static_cast<bool>(mCallbacks.toggleCycle);
         case kPlaybackEditCycleRange: return static_cast<bool>(mCallbacks.editCycleRange);

@@ -68,7 +68,7 @@ def resolve_installed_dir(temp_extract_root: Path) -> Path:
         shutil.copytree(cpack_dir, target)
         return target
 
-    zip_path = REPO_ROOT / "build" / "Tocco-0.1.3-win64-portable.zip"
+    zip_path = REPO_ROOT / "build" / "Tocco-0.1.4-win64-portable.zip"
     assert zip_path.is_file(), f"No dist/package-*/identity.json, {cpack_dir}, or {zip_path} found; run package.ps1 first."
     extract_dir = temp_extract_root / "Tocco-Extracted"
     extract_dir.mkdir(parents=True, exist_ok=True)

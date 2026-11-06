@@ -47,6 +47,70 @@ void dropSilentSources(ProjectState& renderProj) {
     }), tracks.end());
 }
 
+/** The bus `first` and every bus it flows on into, stopping at the master or a loop. */
+std::set<std::string> busesFrom(const ProjectState& song, std::string first) {
+    std::set<std::string> path;
+    while (!first.empty() && path.count(first) == 0) {
+        const auto bus = std::find_if(song.tracks.begin(), song.tracks.end(), [&](const Track& trk) {
+            return trk.id == first && trk.type == TrackType::Bus;
+        });
+        if (bus == song.tracks.end()) break;
+        path.insert(first);
+        first = bus->outputTrackId;
+    }
+    return path;
+}
+
+bool sendsInto(const Track& track, const std::string& busId) {
+    return std::any_of(track.sends.begin(), track.sends.end(), [&](const AuxSend& send) {
+        return !send.isBypassed && send.targetTrackId == busId;
+    });
+}
+
+/**
+ * R36 (0.1.3 retest N1): stems lost every send effect. A stem used to mute everything but its
+ * target, buses included, so a reverb bus was silent in every stem, its own too, and a track
+ * routed to a bus came out silent. A set of stems must add up to the mix, so each sound
+ * belongs to exactly one stem:
+ *   - a track's stem is its own output, through any bus it is routed to, without its sends;
+ *   - a bus's stem is what SENDS put into it, through that bus and on to the master.
+ * The sources behind a bus stem must still play to feed its sends, but their own output must
+ * not be heard, so it is pointed at a muted bus that goes nowhere. Solo plays no part here:
+ * an export is the whole song, not the moment someone was listening to one track.
+ * Input/output: the render's own copy of the song. Side effect: rewrites its routing.
+ */
+void isolateStem(ProjectState& renderProj, const std::string& targetId) {
+    constexpr const char* kDiscard = "__stem_discard";
+    const auto target = std::find_if(renderProj.tracks.begin(), renderProj.tracks.end(),
+                                     [&](const Track& trk) { return trk.id == targetId; });
+    if (target == renderProj.tracks.end()) return;
+    const bool busStem = target->type == TrackType::Bus;
+    const auto heardBuses = busesFrom(renderProj, busStem ? targetId : target->outputTrackId);
+    for (auto& trk : renderProj.tracks) {
+        trk.isSoloed = false;
+        if (trk.type == TrackType::Bus) {
+            if (heardBuses.count(trk.id) == 0) trk.isMuted = true;
+        } else if (!busStem) {
+            if (trk.id == targetId) trk.sends.clear(); else trk.isMuted = true;
+        } else if (!sendsInto(trk, targetId)) {
+            trk.isMuted = true;
+        } else {
+            std::erase_if(trk.sends, [&](const AuxSend& send) { return send.targetTrackId != targetId; });
+            trk.outputTrackId = kDiscard;
+        }
+    }
+    dropSilentSources(renderProj);
+    if (!busStem) return;
+    Track discard;
+    discard.id = kDiscard;
+    discard.name = kDiscard;
+    discard.type = TrackType::Bus;
+    discard.isMuted = true;
+    // First in the list, so it always gets a slot however full the song is: without a slot the
+    // sources' own output would fall through to the master and be heard.
+    renderProj.tracks.insert(renderProj.tracks.begin(), std::move(discard));
+}
+
 /** Final output must never use the live engine's temporary forward preview. */
 std::string derivativeFailure(const AudioEngine& engine, const std::string& id, bool reversed) {
     const auto timing = engine.getRegionTimingStatus(id);
@@ -227,7 +291,9 @@ OfflineRenderResult OfflineRenderService::renderToSink(const ProjectState& proje
                 }), isolated.automationLanes.end());
         renderProj.tracks = {std::move(isolated)};
     }
-    if (!params.targetTrackOrBusId.empty()) {
+    if (params.stemIsolation) {
+        isolateStem(renderProj, params.targetTrackOrBusId);
+    } else if (!params.targetTrackOrBusId.empty()) {
         for (auto& trk : renderProj.tracks) {
             if (trk.id != params.targetTrackOrBusId && trk.name != params.targetTrackOrBusId) {
                 trk.isMuted = true;
@@ -655,9 +721,16 @@ namespace {
 /** The tracks a stem export renders: the chosen ones, or every unmuted track. */
 std::vector<const Track*> stemTracks(const ProjectState& project, const std::vector<std::string>& chosen) {
     std::vector<const Track*> out;
+    // A bus nothing sends to holds nothing of its own: what is routed through it is in those
+    // tracks' stems. Listing it anyway would hand the person a silent file.
+    const auto hasOwnSound = [&](const Track& track) {
+        return track.type != TrackType::Bus
+            || std::any_of(project.tracks.begin(), project.tracks.end(),
+                           [&](const Track& other) { return !other.isMuted && sendsInto(other, track.id); });
+    };
     for (const auto& track : project.tracks) {
         const bool picked = std::find(chosen.begin(), chosen.end(), track.id) != chosen.end();
-        if (chosen.empty() ? !track.isMuted : picked) out.push_back(&track);
+        if (chosen.empty() ? (!track.isMuted && hasOwnSound(track)) : picked) out.push_back(&track);
     }
     return out;
 }
@@ -762,6 +835,7 @@ bool OfflineRenderService::renderStemsInto(const ProjectState& project, const St
         render.endBeat = params.endBeat;
         render.sampleRate = params.sampleRate;
         render.targetTrackOrBusId = track.id;
+        render.stemIsolation = true;
         render.includeMasterChain = params.includeMasterChain;
         render.isCancelled = params.isCancelled;
         if (params.onProgress)

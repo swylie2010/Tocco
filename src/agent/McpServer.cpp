@@ -1680,6 +1680,27 @@ bool McpServer::queueFreezeComparison(const juce::var& args, ProjectState& proj,
 /** R34 (0.1.2 retest #3): new_project and load_project used to drop an unsaved song with no
  *  question, while quit_app refused in the same case. Same rule here: refuse unless the AI says
  *  unsaved='discard' (the song left behind stays one Undo away). Returns true when it may go on. */
+/**
+ * R36 (0.1.3 retest N2): ask a connected AI service for something on an AI's behalf. Every way
+ * this can fail comes back in `out` as a sentence for that AI. It used to reach the person
+ * instead, as a blocking pop-up, while the AI read "Command execution returned false."
+ * Output: true with the job id in `out`, or false with the reason in `out`.
+ */
+static bool submitServiceTool(const std::string& serviceId, const std::string& capability, const std::string& trackId,
+                              double startBeat, double lengthBeats, const juce::var& args, std::string& out) {
+    out = aiCapabilityRefusal(capability);
+    if (!out.empty()) return false;
+    auto* client = GuestServiceClient::getActiveInstance();
+    GuestServiceClient::QuietFailures quiet(*client);
+    out = client->submitCapabilityJob(serviceId, capability, trackId, startBeat, lengthBeats, args);
+    if (out.empty()) {
+        out = quiet.reason().empty() ? "No AI service is connected, so nothing was asked for." : quiet.reason();
+        return false;
+    }
+    client->markAgentJob(out);
+    return true;
+}
+
 static bool leavingUnsavedSongAllowed(const juce::var& args, const UndoStack& stack, const char* tool, std::string& out) {
     const juce::String mode = args.getProperty("unsaved", "refuse").toString();
     if (mode != "refuse" && mode != "discard") { out = "unsaved must be 'refuse' or 'discard'."; return false; }
@@ -6543,11 +6564,7 @@ void McpServer::initializeRegistry() {
             double startBeat = static_cast<double>(obj->getProperty("start_beat"));
             double lengthBeats = static_cast<double>(obj->getProperty("length_beats"));
             std::string serviceId = obj->hasProperty("service_id") ? obj->getProperty("service_id").toString().toStdString() : "singing_voice";
-            auto* client = GuestServiceClient::getActiveInstance();
-            if (!client) return false;
-            std::string jobId = client->submitCapabilityJob(serviceId, "suggest_part", trackId, startBeat, lengthBeats, args);
-            outResult = jobId;
-            return !jobId.empty();
+            return submitServiceTool(serviceId, "suggest_part", trackId, startBeat, lengthBeats, args, outResult);
         }
     });
 
@@ -6566,12 +6583,8 @@ void McpServer::initializeRegistry() {
             std::string regId = obj->getProperty("region_id").toString().toStdString();
             std::string serviceId = obj->hasProperty("service_id") ? obj->getProperty("service_id").toString().toStdString() : "singing_voice";
             auto [track, region] = findRegion(proj, regId);
-            if (!region || !track) return false;
-            auto* client = GuestServiceClient::getActiveInstance();
-            if (!client) return false;
-            std::string jobId = client->submitCapabilityJob(serviceId, "continue_part", track->id, region->startBeat + region->lengthBeats, 4.0, args);
-            outResult = jobId;
-            return !jobId.empty();
+            if (!region || !track) { outResult = "No region called '" + regId + "' exists in this song."; return false; }
+            return submitServiceTool(serviceId, "continue_part", track->id, region->startBeat + region->lengthBeats, 4.0, args, outResult);
         }
     });
 
@@ -6591,11 +6604,7 @@ void McpServer::initializeRegistry() {
             double startBeat = static_cast<double>(obj->getProperty("start_beat"));
             double endBeat = static_cast<double>(obj->getProperty("end_beat"));
             std::string serviceId = obj->hasProperty("service_id") ? obj->getProperty("service_id").toString().toStdString() : "singing_voice";
-            auto* client = GuestServiceClient::getActiveInstance();
-            if (!client) return false;
-            std::string jobId = client->submitCapabilityJob(serviceId, "critique_range", "", startBeat, endBeat - startBeat, args);
-            outResult = jobId;
-            return !jobId.empty();
+            return submitServiceTool(serviceId, "critique_range", "", startBeat, endBeat - startBeat, args, outResult);
         }
     });
 
@@ -9668,12 +9677,14 @@ void McpServer::executeGenerateAudioStub(const juce::var& reqId, const juce::var
     if (mProject.projectId.empty()) mProject.projectId = juce::Uuid().toString().toStdString();
     ProjectJobContext jobContext{mProject.projectId, 0, mUndoStack.getVersion(),
         {trackId, midiTrack->id, midiRegion->id}, juce::Uuid().toString().toStdString()};
+    GuestServiceClient::QuietFailures quiet(*client);   // R36 N2: the reply says why, no pop-up
     std::string jobId = client->submitJob(trackId, startBeat, lengthBeats, pitch, "",
         midiTrack->id, midiRegion->id, jobContext);
     if (jobId.empty()) {
-        sendErrorResponse(reqId, -32603, "Failed to submit job to guest");
+        sendErrorResponse(reqId, -32603, quiet.reason().empty() ? "Failed to submit job to guest" : quiet.reason());
         return;
     }
+    client->markAgentJob(jobId);
 
     juce::DynamicObject::Ptr root = new juce::DynamicObject();
     root->setProperty("jsonrpc", "2.0");
@@ -9814,12 +9825,14 @@ void McpServer::executeRegenerateVocalTake(const juce::var& reqId, const juce::v
     if (mProject.projectId.empty()) mProject.projectId = juce::Uuid().toString().toStdString();
     ProjectJobContext jobContext{mProject.projectId, 0, mUndoStack.getVersion(),
         {track->id, regionId}, juce::Uuid().toString().toStdString()};
+    GuestServiceClient::QuietFailures quiet(*client);   // R36 N2: the reply says why, no pop-up
     std::string jobId = client->submitRegenerateJob(regionId, track->id, region->startBeat,
         region->lengthBeats, voice, payloadJson, jobContext);
     if (jobId.empty()) {
-        sendErrorResponse(reqId, -32603, "Failed to submit regeneration job to guest");
+        sendErrorResponse(reqId, -32603, quiet.reason().empty() ? "Failed to submit regeneration job to guest" : quiet.reason());
         return;
     }
+    client->markAgentJob(jobId);
 
     juce::DynamicObject::Ptr root = new juce::DynamicObject();
     root->setProperty("jsonrpc", "2.0");

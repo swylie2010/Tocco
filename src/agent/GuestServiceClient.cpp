@@ -1341,8 +1341,43 @@ void GuestServiceClient::notifyFinished(const std::string& jobId, const std::str
     });
 }
 
+GuestServiceClient::QuietFailures::QuietFailures(GuestServiceClient& client) : mClient(client) {
+    const juce::ScopedLock lock(mClient.mQuietLock);
+    mClient.mQuietThread = juce::Thread::getCurrentThreadId();
+    mClient.mQuietReason.clear();
+}
+
+GuestServiceClient::QuietFailures::~QuietFailures() {
+    const juce::ScopedLock lock(mClient.mQuietLock);
+    mClient.mQuietThread = nullptr;
+}
+
+std::string GuestServiceClient::QuietFailures::reason() const {
+    const juce::ScopedLock lock(mClient.mQuietLock);
+    return mClient.mQuietReason;
+}
+
+void GuestServiceClient::markAgentJob(const std::string& jobId) {
+    const juce::ScopedLock lock(mQuietLock);
+    mAgentJobs.insert(jobId);
+}
+
+bool GuestServiceClient::isAgentJob(const std::string& jobId) const {
+    const juce::ScopedLock lock(mQuietLock);
+    return mAgentJobs.count(jobId) > 0;
+}
+
 void GuestServiceClient::notifyFailed(const std::string& jobId, const std::string& reason)
 {
+    {
+        // Only this thread's failures are the waiting caller's; a job dying on the reader
+        // thread at the same moment is someone else's news and must still be delivered.
+        const juce::ScopedLock lock(mQuietLock);
+        if (mQuietThread != nullptr && mQuietThread == juce::Thread::getCurrentThreadId()) {
+            mQuietReason = reason;
+            return;
+        }
+    }
     auto aliveToken = mAliveToken;
     juce::MessageManager::getInstance()->callAsync([this, aliveToken, jobId, reason]() {
         if (!*aliveToken) return;

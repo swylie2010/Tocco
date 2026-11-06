@@ -969,6 +969,7 @@ void MainComponent::initMenuBar() {
     };
     // R32: register Tocco with the AI apps on this PC (agent/AiConnections.h).
     cb.showConnectAi = [] { openConnectAiWindow(); };
+    cb.addSection = [this] { addSectionAtPlayhead(); };
     cb.toggleGeneratedAudioCleanup = [this] {
         mUndoStack.executeCommand(std::make_unique<SetStoragePolicyCommand>(!mProject.enableStorageCleanup), mProject);
         repaint();
@@ -5633,6 +5634,17 @@ void MainComponent::handleSectionMouseDrag(juce::Point<float> pos) {
     } else if (mIsResizingSectionEnd) {
         mSectionPreviewLength = std::max(0.25, beat - mSectionGestureOriginalStart);
     }
+    repaint();
+}
+
+/** Track > Add Section. Sowily could not find how to start one, because the only ways were a
+    drag or a right-click on a strip nothing labels. Four bars at the playhead; drag to adjust. */
+void MainComponent::addSectionAtPlayhead() {
+    constexpr double kNewSectionBeats = 16.0;
+    const std::string id = "section_" + std::to_string(mProject.nextSectionId);
+    const double beat = std::max(0.0, snapBeat(mEngine.getPlayheadBeats()));
+    if (executeCommandWithGUIFeedback(std::make_unique<AddSectionCommand>("", beat, kNewSectionBeats, id)))
+        mActiveSectionId = id;
     repaint();
 }
 
@@ -11490,9 +11502,17 @@ void MainComponent::onJobFailed(const std::string& jobId, const std::string& rea
             return;
         }
 
+        // R36 (0.1.3 retest N2): an AI started this, and the AI reads the failure from get_job.
+        // The musician gets a line in the status bar, not a pop-up to clear from their work.
+        auto* client = GuestServiceClient::getActiveInstance();
+        if (client != nullptr && client->isAgentJob(jobId)) {
+            safeThis->flashWarning("An AI's job did not finish: " + reason);
+            return;
+        }
+
         juce::AlertWindow::showMessageBoxAsync(
             juce::AlertWindow::WarningIcon,
-            "SVS Generation Failed",
+            "The AI Job Did Not Finish",
             juce::String(formatJobFailure(jobId, reason, "")),
             "OK"
         );

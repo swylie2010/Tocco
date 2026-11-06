@@ -31,6 +31,10 @@ struct OfflineRenderParams {
     int sampleRate{44100};
     std::string targetTrackOrBusId; // Soloes/isolates this track/bus if set
     std::vector<std::string> targetTrackIds; // Soloes/isolates these tracks if set
+    // R36: targetTrackOrBusId is one stem of a set that must add up to the mix. A track stem
+    // keeps the buses its sound passes through but not its sends; a bus stem holds what the
+    // sends put into that bus. See isolateStem().
+    bool stemIsolation{false};
     bool includeMasterChain{true};
     // Freeze tap: selected track after its inserts, before its fader, pan,
     // volume/pan automation, VCA, sends and output routing.

@@ -1113,6 +1113,7 @@ private:
     // F45: named arrangement spans and visible multi-region gestures.
     bool mIsCreatingSection{false};
     bool mIsMovingSection{false};
+    void addSectionAtPlayhead();
     bool mIsResizingSectionStart{false};
     bool mIsResizingSectionEnd{false};
     std::string mActiveSectionId;

@@ -99,6 +99,7 @@ public:
         kFileImportMovie, kViewMovie, kFileExportMovie, kLearnPractice, kViewRemote,
         // R32 (2026-11-04): register Tocco with the AI apps on this PC. Appended to preserve IDs.
         kOptionsConnectAi,
+        kTrackAddSection,
     };
 
     /** One callback per menu action, filled in by MainComponent. The state
@@ -195,6 +196,7 @@ public:
         std::function<bool()> finishButtonVisible;
         std::function<void()> checkAudioSafety;
         std::function<void()> showMemoryAndResources;
+        std::function<void()> addSection;      // R36: Track > Add Section
         std::function<void()> showConnectAi;   // R32: Options > Connect an AI...
         std::function<void()> toggleGeneratedAudioCleanup;
         std::function<bool()> generatedAudioCleanupEnabled;

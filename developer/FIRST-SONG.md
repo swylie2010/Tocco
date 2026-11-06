@@ -40,8 +40,16 @@ the folder.
 ## For an AI app Tocco does not list
 
 Every AI app that supports local MCP servers can start Tocco's connector, `tocco-mcp.exe`, which is installed
-beside Tocco (normally `%LOCALAPPDATA%\Programs\Tocco\tocco-mcp.exe`). **Options > Connect an AI... > Copy text
-for another app** copies the entry to paste, which looks like this:
+beside Tocco (normally `%LOCALAPPDATA%\Programs\Tocco\tocco-mcp.exe`). That includes apps that run free local
+models. A model running by itself cannot use Tocco; it needs an app around it that supports MCP. **Options >
+Connect an AI...** already lists LM Studio, AnythingLLM and Qwen Code. For any other app, the same window gives
+three ways in:
+
+- **Choose its settings file...** adds the app to the list, so Connect and Disconnect work as for any other row.
+  Tocco accepts only a JSON file that already has an MCP server list, or an empty one, and changes nothing until you
+  press Connect. Disconnecting an app you added also takes it off the list.
+- **Copy Tocco's location** is for an app with a form for adding a server: paste it as the command, no arguments.
+- **Copy the setup text** copies the entry to paste, which looks like this:
 
 ```json
 {
@@ -53,6 +61,9 @@ for another app** copies the entry to paste, which looks like this:
   }
 }
 ```
+
+For an AI with less memory, set `"args": ["--tools", "smaller"]`. Tocco then lists 50 tools instead of all of them, and the
+AI can reach the rest through `find_tools`. Every tool still works by name.
 
 The connector answers at once, even while Tocco is closed, and opens Tocco itself the first time the AI needs the
 song. To check the whole connection, run `tocco-mcp.exe --check`: it prints each step in plain words. The

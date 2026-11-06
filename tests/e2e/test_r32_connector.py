@@ -47,8 +47,8 @@ def check(ok, what):
 class Connector:
     """One tocco-mcp.exe, spoken to over its stdin/stdout, replies matched by id."""
 
-    def __init__(self, exe, ipc_dir, env=None):
-        self.proc = subprocess.Popen([exe, "--ipc-dir", ipc_dir], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    def __init__(self, exe, ipc_dir, env=None, extra=()):
+        self.proc = subprocess.Popen([exe, "--ipc-dir", ipc_dir, *extra], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, text=True, encoding="utf-8", bufsize=1, env=env)
         self.lines = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
@@ -82,6 +82,32 @@ def strict(reply, raw, what):
     check(reply is not None and set(reply) <= ENVELOPE and ("result" in reply) != ("error" in reply),
           f"{what}: strict JSON-RPC envelope (keys {sorted(reply) if reply else None})")
     check(raw.count("\n") == 1, f"{what}: exactly one line on the wire")
+
+
+def phase_smaller_set(exe, ipc_dir):
+    """R36: the smaller list, reached the way an AI app reaches it, with Tocco closed."""
+    print("A2. The smaller tool list is a choice, and nothing is locked away")
+    c = Connector(exe, ipc_dir, extra=("--tools", "smaller"))
+    try:
+        init, _, _ = c.send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+        check("find_tools" in init["result"]["instructions"], "the introduction says how to reach the rest")
+        tools, _, raw = c.send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        names = [t["name"] for t in tools["result"]["tools"]]
+        tokens = len(raw) // 4
+        check(len(names) == 51 and "find_tools" in names, f"{len(names)} tools listed, find_tools among them")
+        check("set_sidechain_source" not in names, "a specialist tool is not listed")
+        check(tokens < 10000, f"the list costs about {tokens} tokens")
+        found, _, _ = c.send({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "find_tools", "arguments": {"query": "sidechain"}}})
+        text = found["result"]["content"][0]["text"]
+        check("set_sidechain_source" in text and "inputSchema" in text, "find_tools hands over an unlisted tool's full definition")
+    finally:
+        c.close()
+    c = Connector(exe, ipc_dir, extra=("--tools", "smalle"))
+    try:
+        tools, _, _ = c.send({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
+        check(len(tools["result"]["tools"]) > 300, "a mistyped choice gives every tool, never fewer")
+    finally:
+        c.close()
 
 
 def phase_closed(exe, ipc_dir):
@@ -161,6 +187,29 @@ def phase_running(exe, ipc_dir):
         c.close()
 
 
+def phase_failed_ai_call(exe, ipc_dir):
+    """R36 N2 and the tool choice, through a real window."""
+    print("B2. A failed AI call answers the AI; an unlisted tool still works")
+    c = Connector(exe, ipc_dir, extra=("--tools", "smaller"))
+    try:
+        c.send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+        for rid, tool, arguments in ((30, "critique_range", {"start_beat": 0, "end_beat": 4}),
+                                     (31, "critique_range", {"start_beat": 0, "end_beat": 4, "service_id": "nosuch"}),
+                                     (32, "suggest_part", {"track_id": "trk_r32_e2e", "start_beat": 0, "length_beats": 4})):
+            reply, _, _ = call(c, rid, tool, arguments)
+            text = json.dumps(reply)
+            check(reply is not None and "Command execution returned false" not in text and "service" in text.lower(),
+                  f"{tool} says why in a sentence: {text[:150]}")
+        time.sleep(1.5)   # a pop-up, if one were coming, is raised a moment after the reply
+        dialogs, _, _ = call(c, 33, "list_dialogs", {})
+        check("SVS" not in json.dumps(dialogs) and "did not finish" not in json.dumps(dialogs).lower(),
+              f"no pop-up stands in front of the musician: {json.dumps(dialogs)[:150]}")
+        unlisted, _, _ = call(c, 34, "get_engine_status", {})
+        check(unlisted is not None and "result" in unlisted, "a tool the smaller list does not show still works by name")
+    finally:
+        c.close()
+
+
 def phase_two_at_once(exe, ipc_dir):
     print("C. Two AI connections at once")
     a, b = Connector(exe, ipc_dir), Connector(exe, ipc_dir)
@@ -234,6 +283,7 @@ def main():
     tocco_proc = None
     try:
         phase_closed(connector, ipc_dir)
+        phase_smaller_set(connector, ipc_dir)
         tocco_proc, ready = start_tocco(tocco, root)
         if not ready:
             print("could not start: headless Tocco published no token within 120 s")
@@ -241,6 +291,7 @@ def main():
         threading.Thread(target=keep_heartbeat, args=(ipc_dir, stop), daemon=True).start()
         time.sleep(1.0)
         phase_running(connector, ipc_dir)
+        phase_failed_ai_call(connector, ipc_dir)
         phase_two_at_once(connector, ipc_dir)
         stop.set()
         time.sleep(1.0)
