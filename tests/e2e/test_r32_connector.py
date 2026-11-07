@@ -210,6 +210,88 @@ def phase_failed_ai_call(exe, ipc_dir):
         c.close()
 
 
+def phase_third_retest(exe, ipc_dir):
+    """R37: the 0.1.4 retest's findings, seen the way an AI client sees them."""
+    print("B3. R37: replies stay parseable, extras are named, delivered reports are not errors")
+    c = Connector(exe, ipc_dir)
+    try:
+        c.send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+        reply, _, raw = call(c, 40, "dispatch_command", {"command_name": "list_tracks", "arguments": {}})
+        blocks = reply["result"]["content"]
+        print("  raw block starts:", [b["text"][:40] for b in blocks], "| joined tail:", "".join(b["text"] for b in blocks)[-60:])
+        json.loads(blocks[0]["text"])
+        check(True, "N21: the first block of list_tracks is JSON on its own")
+        check("created_id" not in reply["result"], "N17: the listing is not repeated in created_id")
+        reply, _, _ = call(c, 41, "dispatch_command", {"command_name": "get_tempo", "arguments": {"nosuch": 1}})
+        print("  extra argument reply:", json.dumps(reply)[:220])
+        reply, _, _ = call(c, 42, "dispatch_command", {"command_name": "add_track",
+                                                       "arguments": {"type": "midi", "id": "trk_r37", "colour_typo": 1}})
+        check("colour_typo" in json.dumps(reply), "N17: a misspelt argument is named in the reply")
+        reply, _, _ = call(c, 43, "list_jobs", {"limit": 1})
+        text = reply["result"]["content"][0]["text"] if "content" in reply["result"] else json.dumps(reply["result"])
+        print("  list_jobs:", text[:200])
+        check("total" in json.dumps(reply), "N13: list_jobs says how many there are in all")
+    finally:
+        c.close()
+
+
+def phase_doorway(exe, ipc_dir):
+    """R37 N31: two tools listed, and every tool reached through them, through a real window."""
+    print("B4. R37 N31: the doorway lists two tools and reaches the rest")
+    c = Connector(exe, ipc_dir, extra=("--tools", "doorway"))
+    try:
+        hello, _, _ = c.send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+        check("run_tool" in json.dumps(hello), "the introduction tells the AI how to use the doorway")
+        listed, _, raw = c.send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        names = [t["name"] for t in listed["result"]["tools"]]
+        check(names == ["find_tools", "run_tool"], f"two tools listed, {len(raw)} characters: {names}")
+        found, _, _ = call(c, 50, "find_tools", {"query": "tempo"})
+        check("set_tempo" in json.dumps(found), "find_tools finds set_tempo")
+        ran, _, _ = call(c, 51, "run_tool", {"name": "set_tempo", "arguments": {"bpm": 134}})
+        print("  run_tool set_tempo:", json.dumps(ran)[:160])
+        check(ran["result"].get("isError") is False, "run_tool runs a tool the list never showed")
+        job, _, _ = call(c, 52, "run_tool", {"name": "list_jobs", "arguments": {"limit": 1}})
+        check("busy_count" in json.dumps(job), "run_tool reaches a tool outside the command registry too")
+        through, _, _ = call(c, 53, "run_tool", {"name": "find_tools", "arguments": {"query": "sidechain"}})
+        check("result" in through and "sidechain" in json.dumps(through).lower(), "run_tool can call find_tools")
+        empty, _, _ = call(c, 54, "run_tool", {})
+        check("find_tools" in json.dumps(empty), f"run_tool with no name says what it needs: {json.dumps(empty)[:120]}")
+        bad, _, _ = call(c, 55, "run_tool", {"name": "set_tempo", "arguments": {"bpm": 5000}})
+        check("must be from" in json.dumps(bad), "a value rule still refuses through the doorway")
+    finally:
+        c.close()
+
+
+def phase_retest_tools(exe, ipc_dir):
+    """R37: N5, N9, N14, N25, each as an AI meets it."""
+    print("B5. R37: bus names, ramps, undo, help")
+    c = Connector(exe, ipc_dir)
+    try:
+        c.send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+        reply, _, _ = call(c, 60, "dispatch_command", {"command_name": "listen",
+                                                       "arguments": {"start_beat": 0, "end_beat": 4, "bus_name": "Nosuch"}})
+        check("no track or bus called" in json.dumps(reply), f"N5 listen names a missing bus: {json.dumps(reply)[:150]}")
+        reply, _, _ = call(c, 61, "dispatch_command", {"command_name": "add_tempo_event",
+                                                       "arguments": {"start_beat": 9000, "bpm": 100, "curve_type": "linear_ramp"}})
+        check("holds steady" in json.dumps(reply), "N9 a ramp with nothing after it says so")
+        reply, _, _ = call(c, 62, "dispatch_command", {"command_name": "search_help", "arguments": {"query": "sidechain"}})
+        check("No matching help" not in json.dumps(reply), f"N25 help finds the manual: {json.dumps(reply)[:150]}")
+        # N4: a note held from beat 0 must still sound when listening from beat 8.
+        call(c, 63, "dispatch_command", {"command_name": "add_track", "arguments": {"type": "midi", "id": "trk_held"}})
+        call(c, 64, "dispatch_command", {"command_name": "set_track_instrument",
+                                         "arguments": {"track_id": "trk_held", "wave_shape": 0, "attack": 0.01, "sustain": 1.0}})
+        call(c, 65, "dispatch_command", {"command_name": "create_midi_region",
+                                         "arguments": {"track_id": "trk_held", "start_beat": 0, "length_beats": 16, "region_id": "rgn_held"}})
+        call(c, 66, "dispatch_command", {"command_name": "add_notes", "arguments": {"region_id": "rgn_held", "notes": [
+            {"pitch": 60, "start_beat": 0, "length_beats": 16, "velocity": 0.8}]}})
+        heard, _, _ = call(c, 67, "dispatch_command", {"command_name": "listen",
+                                                       "arguments": {"start_beat": 8, "end_beat": 10, "track_id": "trk_held"}})
+        print("  held note:", json.dumps(heard)[:260])
+        check("-120" not in json.dumps(heard), "N4 a held note is heard from the middle of it")
+    finally:
+        c.close()
+
+
 def phase_two_at_once(exe, ipc_dir):
     print("C. Two AI connections at once")
     a, b = Connector(exe, ipc_dir), Connector(exe, ipc_dir)
@@ -292,6 +374,9 @@ def main():
         time.sleep(1.0)
         phase_running(connector, ipc_dir)
         phase_failed_ai_call(connector, ipc_dir)
+        phase_third_retest(connector, ipc_dir)
+        phase_doorway(connector, ipc_dir)
+        phase_retest_tools(connector, ipc_dir)
         phase_two_at_once(connector, ipc_dir)
         stop.set()
         time.sleep(1.0)

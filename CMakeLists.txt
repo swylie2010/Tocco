@@ -453,6 +453,7 @@ add_executable(unit_tests
     tests/unit/test_r32_ai_connections.cpp
     tests/unit/test_r35_any_ai_at_the_door.cpp
     tests/unit/test_r36_second_retest.cpp
+    tests/unit/test_r37_third_retest.cpp
     tests/unit/test_r32_selection.cpp
     tests/unit/test_r32_harmony.cpp
     tests/unit/test_r32_window_follows_ai.cpp
@@ -864,7 +865,7 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "AI-Native Digital Audio Workstation")
 set(CPACK_PACKAGE_VERSION_MAJOR 0)
 set(CPACK_PACKAGE_VERSION_MINOR 1)
 set(CPACK_PACKAGE_VERSION_PATCH 1)
-set(CPACK_PACKAGE_VERSION "0.1.4")
+set(CPACK_PACKAGE_VERSION "0.1.5")
 # R32: the downloaded file is Tocco-Setup.exe; the portable ZIP is named apart from it
 # (cmake/CPackOptions.cmake decides per package).
 set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CPackOptions.cmake")

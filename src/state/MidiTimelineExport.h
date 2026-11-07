@@ -1,4 +1,4 @@
-/** Standard MIDI represents tempo ramps as bounded one-tick constant segments.
+/** Standard MIDI represents tempo ramps as bounded constant segments, one per 16th note.
  * Each segment preserves the integrated elapsed time of the song tempo map.
  * This export projection never changes stored timing or source notes.
  */
@@ -24,12 +24,15 @@ inline void addMidiTempo(juce::MidiMessageSequence& result, double beat, double 
 /** Sample a ramp with an integer loop counter, including large beat positions. */
 inline void appendMidiRamp(juce::MidiMessageSequence& result, const ProjectState& song, double start, double end) {
     midiTick(end);
-    const double count = std::ceil((end - start) * 960);
+    // N10: one event per tick made 11,524 tempo events from a 12-beat ramp. A 16th note is fine
+    // enough to hear as a smooth ramp, and each piece still keeps the true elapsed time.
+    constexpr double kPiecesPerBeat = 4.0;
+    const double count = std::ceil((end - start) * kPiecesPerBeat);
     if (count + result.getNumEvents() > 250000)
         throw std::runtime_error("MIDI tempo ramps exceed the 250000-event export limit.");
     for (size_t piece = 0; piece < static_cast<size_t>(count); ++piece) {
-        const double beat = start + piece / 960.0;
-        const double next = std::min(end, start + (piece + 1) / 960.0);
+        const double beat = start + piece / kPiecesPerBeat;
+        const double next = std::min(end, start + (piece + 1) / kPiecesPerBeat);
         addMidiTempo(result, beat, song.tempoMap.beatsToSecondsSpan(beat, next, song.bpm) * 1000000 / (next - beat));
     }
 }

@@ -97,8 +97,9 @@ public:
                                 "Each app will start Tocco's connector by itself; there is nothing else to set up.");
         addWrappedLabel(mChatGpt, "ChatGPT: tick Codex above and use ChatGPT's Codex mode. Ordinary ChatGPT chats can only "
                                   "reach tools on the internet, not programs on this PC.");
-        addWrappedLabel(mToolsNote, "Tools: All shows an AI everything Tocco can do. Tools: Smaller suits local models with "
-                                    "less memory; that AI can still look up any other tool. Click to change, then press Connect.");
+        addWrappedLabel(mToolsNote, "Tools: Doorway costs almost nothing until Tocco is used, and reaches every tool. "
+                                    "Tools: Smaller lists 50 tools. Tools: All lists everything, about 42,000 tokens in every chat in that app. "
+                                    "Click to change it, then press Connect.");
         addWrappedLabel(mNotListed, "AI app not listed? Apps that run free local models work too, if they support MCP (the "
                                     "common way AI apps use tools). A model running by itself needs an app like that around "
                                     "it. Choose that app's MCP settings file, or copy what it asks for:");
@@ -205,12 +206,16 @@ private:
     }
 
     void showToolChoice(size_t row) {
-        mToolChoices[row]->setButtonText(mToolSets[row] == AiToolSet::Smaller ? "Tools: Smaller" : "Tools: All");
+        const auto set = mToolSets[row];
+        mToolChoices[row]->setButtonText(set == AiToolSet::Doorway ? "Tools: Doorway"
+                                         : set == AiToolSet::Smaller ? "Tools: Smaller" : "Tools: All");
     }
 
     /** A change only counts once Connect writes it, so the row's tick goes on to say so. */
     void flipToolChoice(size_t row) {
-        mToolSets[row] = mToolSets[row] == AiToolSet::Smaller ? AiToolSet::All : AiToolSet::Smaller;
+        const auto set = mToolSets[row];
+        mToolSets[row] = set == AiToolSet::Doorway ? AiToolSet::Smaller
+                       : set == AiToolSet::Smaller ? AiToolSet::All : AiToolSet::Doorway;
         showToolChoice(row);
         mTicks[row]->setToggleState(true, juce::dontSendNotification);
     }
@@ -304,7 +309,7 @@ private:
 
     /** Ask Windows for the app's settings file. The window stays usable while the chooser is up. */
     void chooseSettingsFile() {
-        mChooser = std::make_unique<juce::FileChooser>("Choose your AI app's MCP settings file", mHome.userProfile, "*.json");
+        mChooser = std::make_unique<juce::FileChooser>("Pick the JSON file where your AI app lists its MCP servers (often named mcp.json)", mHome.userProfile, "*.json");
         juce::Component::SafePointer<ConnectAiPanel> self(this);
         mChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [self](const juce::FileChooser& chooser) {
@@ -316,15 +321,15 @@ private:
     }
 
     void copySnippet() {
-        juce::SystemClipboard::copyTextToClipboard(aiConnectionSnippet(mConnector));
+        juce::SystemClipboard::copyTextToClipboard(aiConnectionSnippet(mConnector, AiToolSet::Doorway));
         mResults.setText("Copied. Paste it where your AI app lists its MCP servers (often a file called mcp.json), "
-                         "then restart that app. For an AI with less memory, set its args to \"--tools\", \"smaller\".");
+                         "then restart that app. It uses the doorway list, which costs almost nothing until Tocco is used.");
     }
 
     void copyLocation() {
         juce::SystemClipboard::copyTextToClipboard(mConnector.getFullPathName());
         mResults.setText("Copied. If your AI app has a form for adding an MCP server, paste this as its command or "
-                         "program and leave its arguments empty. For an AI with less memory, use the arguments --tools smaller.");
+                         "program, with the arguments --tools doorway so Tocco costs almost nothing until it is used.");
     }
 
     AiHome mHome;

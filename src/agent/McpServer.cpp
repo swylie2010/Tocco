@@ -1679,7 +1679,7 @@ bool McpServer::queueFreezeComparison(const juce::var& args, ProjectState& proj,
 
 /** R34 (0.1.2 retest #3): new_project and load_project used to drop an unsaved song with no
  *  question, while quit_app refused in the same case. Same rule here: refuse unless the AI says
- *  unsaved='discard' (the song left behind stays one Undo away). Returns true when it may go on. */
+ *  unsaved='discard' (N3: Undo cannot be relied on to bring it back). Returns true when it may go on. */
 /**
  * R36 (0.1.3 retest N2): ask a connected AI service for something on an AI's behalf. Every way
  * this can fail comes back in `out` as a sentence for that AI. It used to reach the person
@@ -1701,12 +1701,16 @@ static bool submitServiceTool(const std::string& serviceId, const std::string& c
     return true;
 }
 
+// Defined further down, beside the other helpers for tool replies; the tools below call them.
+static bool mayWriteSongFile(const std::string& path, const ProjectState& song, juce::File& resolvedFile);
+static juce::String helpWithManual(const juce::String& query);
+
 static bool leavingUnsavedSongAllowed(const juce::var& args, const UndoStack& stack, const char* tool, std::string& out) {
     const juce::String mode = args.getProperty("unsaved", "refuse").toString();
     if (mode != "refuse" && mode != "discard") { out = "unsaved must be 'refuse' or 'discard'."; return false; }
     if (!stack.hasUnsavedChanges() || mode == "discard") return true;
     out = std::string("The song has unsaved changes, so ") + tool + " did nothing. Save it with save_project "
-          "first, or call " + tool + " with unsaved='discard' to leave it (Undo brings it back).";
+          "first, or call " + tool + " with unsaved='discard' to leave it; its unsaved changes are then gone.";
     return false;
 }
 
@@ -1899,6 +1903,12 @@ void McpServer::initializeRegistry() {
             // Without it the agent could add a tempo change, be told it worked, and
             // hear nothing -- the project knew and the engine did not.
             eng.syncProjectGlobalState(proj);
+            // N9: a ramp bends toward the NEXT event. With none, nothing bends, and nobody said so.
+            const bool hasLaterEvent = std::any_of(proj.tempoMap.events.begin(), proj.tempoMap.events.end(),
+                [startBeat](const TempoEvent& e) { return e.startBeat > startBeat; });
+            if (curve == TempoCurveType::LinearRamp && !hasLaterEvent)
+                stack.setLastResultMessage(stack.getLastResultMessage()
+                    + " A ramp bends toward the next tempo event, and there is none yet, so this tempo holds steady.");
             return true;
         }
     });
@@ -3455,6 +3465,15 @@ void McpServer::initializeRegistry() {
                 std::string pluginPath = obj->getProperty("plugin_path").toString().toStdString();
                 return stack.executeCommand(std::make_unique<SetTrackInstrumentCommand>(&engine, trackId, pluginName, pluginPath), proj);
             } else {
+                // N7: passing only attack replaced a sampled flute with the plain synth and emptied its
+                // sfz_path. Replacing an instrument must be asked for, so wave_shape is that request.
+                const Track* current = findTrack(proj, trackId);
+                if (current != nullptr && !current->sfzPath.empty() && !obj->hasProperty("wave_shape")) {
+                    stack.setLastErrorMsg("This track plays a sampled instrument, and attack, decay, sustain and release "
+                                          "belong to the built-in synth. Nothing was changed. To replace the instrument with "
+                                          "the synth, also pass wave_shape.");
+                    return false;
+                }
                 float attack = static_cast<float>(obj->getProperty("attack"));
                 float decay = static_cast<float>(obj->getProperty("decay"));
                 float sustain = static_cast<float>(obj->getProperty("sustain"));
@@ -3819,7 +3838,7 @@ void McpServer::initializeRegistry() {
             if (!obj) return false;
             std::string path = obj->getProperty("path").toString().toStdString();
             juce::File resolvedFile;
-            if (!isPathSafe(path, proj, resolvedFile, false)) {
+            if (!mayWriteSongFile(path, proj, resolvedFile)) {
                 stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + path + "'.");
                 return false;
             }
@@ -3959,7 +3978,7 @@ void McpServer::initializeRegistry() {
     mRegistry.push_back({"search_help", "Search the same offline help shown by F1. Read-only; all query words must match.", false,
         makeSchema({{"query", makeProp("string", "Search words, up to 256 characters; empty lists all help.")}}, {}),
         [](const juce::var& args, ProjectState&, AudioEngine&, UndoStack& stack, std::string&) {
-            stack.setLastResultMessage(helpText(args.getProperty("query", "").toString()).toStdString());
+            stack.setLastResultMessage(helpWithManual(args.getProperty("query", "").toString()).toStdString());
             return true;
         }});
     mRegistry.push_back({"list_project_templates", "Installed project templates and their musical contents. Read-only, paged.", false,
@@ -4695,7 +4714,7 @@ void McpServer::initializeRegistry() {
             if (!obj) return false;
             std::string path = obj->getProperty("file_path").toString().toStdString();
             juce::File resolvedFile;
-            if (!isPathSafe(path, proj, resolvedFile, false)) {
+            if (!mayWriteSongFile(path, proj, resolvedFile)) {
                 stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + path + "'.");
                 return false;
             }
@@ -4739,7 +4758,7 @@ void McpServer::initializeRegistry() {
             std::string path = obj->getProperty("file_path").toString().toStdString();
             std::string trackId = obj->hasProperty("track_id") ? obj->getProperty("track_id").toString().toStdString() : "";
             juce::File resolvedFile;
-            if (!isPathSafe(path, proj, resolvedFile, false)) {
+            if (!mayWriteSongFile(path, proj, resolvedFile)) {
                 stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + path + "'.");
                 return false;
             }
@@ -5707,7 +5726,7 @@ void McpServer::initializeRegistry() {
     // 56n. analyze_song (F43 Sitting 1 - Import and Analyze Reference Audio)
     mRegistry.push_back({
         "analyze_song",
-        "Import an audio file as reference track and analyze its tempo, key, chord markers, and section structure.",
+        "Set an audio file as the song's reference track and analyze its tempo, key, chord markers and section structure. This changes the song, as one undoable step.",
         true,
         makeSchema({
             {"audio_path", makePathProp("Absolute path to imported audio file.", PathPolicy::kAnywhere)},
@@ -5934,7 +5953,7 @@ void McpServer::initializeRegistry() {
         }
     });
 
-    mRegistry.push_back({"analyze_pitch", "Analyze a monophonic take without changing it. Returns a cancellable job with notes, confidence and source SHA.", false,
+    mRegistry.push_back({"analyze_pitch", "Analyze a monophonic take without changing it. Takes up to 120 seconds; a longer take is refused. Returns a cancellable job with notes, confidence and source SHA.", false,
         makeSchema({{"region_id", makeProp("string", "Audio region")}, {"take_id", makeProp("string", "Optional take; active by default")}}, {"region_id"}),
         [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string& id) {
             std::string error;
@@ -6284,6 +6303,15 @@ void McpServer::initializeRegistry() {
             double endBeat = static_cast<double>(obj->getProperty("end_beat"));
             std::string trackId = obj->hasProperty("track_id") ? obj->getProperty("track_id").toString().toStdString() : "";
             
+            // N5: bus_name was accepted and dropped, so any bus name measured the whole mix.
+            if (trackId.empty() && obj->hasProperty("bus_name")) trackId = obj->getProperty("bus_name").toString().toStdString();
+            const bool targetExists = trackId.empty() || std::any_of(proj.tracks.begin(), proj.tracks.end(),
+                [&trackId](const Track& t) { return t.id == trackId || t.name == trackId; });
+            if (!targetExists) {
+                outResult = "There is no track or bus called '" + trackId + "'. list_tracks names them.";
+                return false;
+            }
+
             std::string jobId = JobQueue::getSharedJobQueue().enqueue(
                 "listen",
                 "Listen: beats " + std::to_string(startBeat) + "-" + std::to_string(endBeat),
@@ -6295,16 +6323,27 @@ void McpServer::initializeRegistry() {
                     std::string& outResultRef) -> bool
                 {
                     updateProgress(0.1f);
-                    RenderRangeToBufferCommand renderCmd(startBeat, endBeat, 44100, trackId);
+                    // N4: a render starts silent at its first beat, so a final chord ringing into
+                    // the range read -120 dB. Starting earlier and cutting that part away lets held
+                    // notes and reverb tails sound, as they do when the song plays through.
+                    constexpr double kLeadInBeats = 16.0;
+                    const double renderStart = std::max(0.0, startBeat - kLeadInBeats);
+                    RenderRangeToBufferCommand renderCmd(renderStart, endBeat, 44100, trackId);
                     if (!renderCmd.execute(const_cast<ProjectState&>(projCopy))) {
                         outError = renderCmd.getErrorMessage();
                         return false;
                     }
                     if (isCancelled()) { outError = "Cancelled"; return false; }
                     updateProgress(0.5f);
+                    const auto& rendered = renderCmd.getBuffer();
+                    const int leadIn = juce::jlimit(0, rendered.getNumSamples(), static_cast<int>(std::lround(
+                        projCopy.tempoMap.beatsToSecondsSpan(renderStart, startBeat, projCopy.bpm) * 44100.0)));
+                    juce::AudioBuffer<float> measured(rendered.getNumChannels(), rendered.getNumSamples() - leadIn);
+                    for (int channel = 0; channel < rendered.getNumChannels(); ++channel)
+                        measured.copyFrom(channel, 0, rendered, channel, leadIn, measured.getNumSamples());
                     
                     std::atomic<bool> cancelToken{false};
-                    auto m = AudioMeasurementCalculator::compute(renderCmd.getBuffer(), 44100, endBeat - startBeat, "equal_temperament", &cancelToken);
+                    auto m = AudioMeasurementCalculator::compute(measured, 44100, endBeat - startBeat, "equal_temperament", &cancelToken);
                     if (isCancelled()) { outError = "Cancelled"; return false; }
                     updateProgress(1.0f);
                     outResultRef = juce::JSON::toString(m.toVar()).toStdString();
@@ -6327,7 +6366,9 @@ void McpServer::initializeRegistry() {
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
             }
-            outResult = "{\"job_id\":\"" + jobId + "\",\"status\":\"" + jobStatusToString(jobSnap.status) + "\"}";
+            // N16: a long render outlasts this wait. Saying so stops an AI reading the job as the answer.
+            outResult = "{\"job_id\":\"" + jobId + "\",\"status\":\"" + jobStatusToString(jobSnap.status)
+                      + "\",\"note\":\"Still rendering. Call get_job with this job_id for the measurements.\"}";
             return true;
         }
     });
@@ -6774,6 +6815,79 @@ static bool numericInputTypes(const juce::var& schema, const juce::var& input, s
         return false;
     }
     return true;
+}
+
+/** N22, N8: where an AI may write a song or an export. isPathSafe's root is the open song's own
+ *  folder, so a song saved elsewhere could not reach the folder get_gui_status calls project_root,
+ *  and an AI could not move a song. That folder is now allowed too. Other folders stay refused,
+ *  which is why this is not simply "anywhere". On true, resolvedFile holds the target. */
+static bool mayWriteSongFile(const std::string& path, const ProjectState& song, juce::File& resolvedFile) {
+    if (isPathSafe(path, song, resolvedFile, false)) return true;
+    if (song.sandboxProjectRoot.empty() || !isPathSafe(path, song, resolvedFile, true)) return false;
+    const juce::File root(song.sandboxProjectRoot);
+    return resolvedFile == root || resolvedFile.isAChildOf(root);
+}
+
+/** N14: the sentence for a command that refused without saying why. Undo and Redo fail for one
+ *  reason a person can act on, so they say it. Inputs: the command's name. Side effects: none. */
+static std::string commandFailureSentence(const std::string& name) {
+    if (name == "undo") return "There is nothing to undo.";
+    if (name == "redo") return "There is nothing to redo.";
+    return "Command execution returned false.";
+}
+
+/** N25: finds MANUAL.md. Installed, it sits beside the program; in a build, two folders above it. */
+static juce::File findManualFile() {
+    const auto dir = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    for (const auto& candidate : { dir, dir.getParentDirectory().getParentDirectory() })
+        if (candidate.getChildFile("MANUAL.md").existsAsFile()) return candidate.getChildFile("MANUAL.md");
+    return {};
+}
+
+/** N25: the manual's passages holding every word. A passage runs from one heading to the next, and
+ *  three are returned at most, so one common word cannot flood the reply. Reads a file; changes nothing. */
+static juce::String searchManualPassages(const juce::String& query) {
+    auto words = juce::StringArray::fromTokens(query.substring(0, 256).toLowerCase(), false);
+    words.removeEmptyStrings();
+    juce::StringArray lines;
+    lines.addLines(findManualFile().loadFileAsString());
+    juce::String found, passage;
+    int matches = 0;
+    const auto finishPassage = [&] {
+        const auto lower = passage.toLowerCase();
+        bool all = passage.isNotEmpty() && !words.isEmpty();
+        for (const auto& word : words) all = all && lower.contains(word);
+        if (all && matches < 3) { found += passage.substring(0, 1500).trim() + "\n\n"; ++matches; }
+        passage.clear();
+    };
+    for (const auto& line : lines) {
+        if (line.startsWith("#")) finishPassage();
+        passage += line + "\n";
+    }
+    finishPassage();
+    return found;
+}
+
+/** N25: the short F1 topics first, then the manual, which is where most of Tocco is explained. */
+static juce::String helpWithManual(const juce::String& query) {
+    if (query.isEmpty() || !searchHelpTopics(query).empty()) return helpText(query);
+    const auto passages = searchManualPassages(query);
+    return passages.isNotEmpty() ? passages : helpText(query);
+}
+
+/** N17: names arguments the tool does not have. Returns "" when all are known or no schema lists
+ *  any. Side effects: none. It warns rather than refuses, because AI clients and older scripts
+ *  send extras that were always harmless, and a refusal would break a call that used to work. */
+static std::string ignoredArgumentsNote(const juce::var& schema, const juce::var& args) {
+    auto* inputObj = args.getDynamicObject();
+    auto* schemaObj = schema.getDynamicObject();
+    auto* propsObj = schemaObj ? schemaObj->getProperty("properties").getDynamicObject() : nullptr;
+    if (!inputObj || !propsObj) return {};
+    std::string names;
+    for (const auto& prop : inputObj->getProperties())
+        if (!propsObj->hasProperty(prop.name))
+            names += (names.empty() ? "" : ", ") + prop.name.toString().toStdString();
+    return names.empty() ? std::string{} : "This tool has no argument named: " + names + ". It was ignored.";
 }
 
 bool McpServer::validateAndCleanArgs(const CommandInfo& cmd, const juce::var& inputArgs, juce::var& cleanedArgs, std::string& errorReason) {
@@ -7785,8 +7899,11 @@ void McpServer::handleToolsList(const juce::var& reqId) {
     // list_jobs
     juce::DynamicObject::Ptr toolListJobs = new juce::DynamicObject();
     toolListJobs->setProperty("name", "list_jobs");
-    toolListJobs->setProperty("description", "List all jobs in the async JobQueue with status, progress, cost estimate, and results.");
-    toolListJobs->setProperty("inputSchema", makeSchema({}));
+    toolListJobs->setProperty("description", "List the latest jobs with status, progress, cost estimate and results. Shows 50 unless limit says otherwise; total counts them all.");
+    toolListJobs->setProperty("inputSchema", makeSchema({
+        {"limit", makeProp("integer", "How many jobs, 1-200. Default 50.")},
+        {"offset", makeProp("integer", "How many of the newest jobs to skip. Default 0.")}
+    }));
     tools.add(juce::var(toolListJobs.get()));
 
     // get_job
@@ -7991,7 +8108,7 @@ void McpServer::handleToolsCall(const juce::var& reqId, const juce::var& params)
     } else if (toolName == "get_shadow_state") {
         executeGetShadowState(reqId, toolArgs);
     } else if (toolName == "list_jobs") {
-        executeListJobs(reqId);
+        executeListJobs(reqId, toolArgs);
     } else if (toolName == "get_job") {
         executeGetJob(reqId, toolArgs);
     } else if (toolName == "cancel_job") {
@@ -8257,7 +8374,9 @@ void McpServer::executeGetControlReport(const juce::var& reqId)
     content.add(juce::var(textBlock.get()));
     result->setProperty("content", content);
     result->setProperty("structuredContent", currentControlReportData());
-    result->setProperty("isError", !report.passed());
+    // N24: a report that was delivered is a success, even when it reports a failed control.
+    // isError would tell a client the tool itself broke; the pass or fail lives in the report.
+    result->setProperty("isError", false);
     injectResponseMeta(result);
     root->setProperty("result", juce::var(result.get()));
     sendResponse(juce::var(root.get()), mProject.projectFilePath);
@@ -8502,7 +8621,7 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
                     if (!success) {
                         errMsg = !createdId.empty() ? createdId : mUndoStack.getLastErrorMsg();  // R33 #5: the handler's own refusal (its out text) wins over the stack's
                         if (errMsg.empty()) {
-                            errMsg = "Command execution returned false.";
+                            errMsg = commandFailureSentence(cmdName);
                         }
                     } else {
                         if (mUndoStack.isMidiNotesDirty()) {
@@ -8576,7 +8695,7 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
                             context->errMsg = !context->createdId.empty() ? context->createdId
                                                                           : context->server->mUndoStack.getLastErrorMsg();  // R33 #5: the handler's own refusal (its out text) wins over the stack's
                             if (context->errMsg.empty()) {
-                                context->errMsg = "Command execution returned false.";
+                                context->errMsg = commandFailureSentence(context->info.name);
                             }
                         } else {
                             if (context->server->mUndoStack.isMidiNotesDirty()) {
@@ -8643,7 +8762,7 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
                 if (!success) {
                     errMsg = !createdId.empty() ? createdId : mUndoStack.getLastErrorMsg();  // R33 #5: the handler's own refusal (its out text) wins over the stack's
                     if (errMsg.empty()) {
-                        errMsg = "Command execution returned false.";
+                        errMsg = commandFailureSentence(cmdName);
                     }
                 } else {
                     if (mUndoStack.isMidiNotesDirty()) {
@@ -8724,15 +8843,20 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
         // so the health line rides in its own text block after it.
         const bool jsonAnswer = !msg.empty() && (msg.front() == '{' || msg.front() == '[');
         if (!health.empty() && !jsonAnswer) msg += " " + health;
+        // N17: a misspelt argument used to vanish, so the AI believed it had taken effect.
+        const std::string unnamed = ignoredArgumentsNote(it != mRegistry.end() ? it->inputSchema : juce::var(), args);
+        if (!unnamed.empty() && !jsonAnswer) msg += " " + unnamed;
         contentBlock->setProperty("text", juce::String(msg));
         if (!health.empty() && jsonAnswer) {
             contentList.add(juce::var(contentBlock.get()));      // the answer, untouched
             contentBlock = new juce::DynamicObject();            // added below, after it
             contentBlock->setProperty("type", "text");
-            contentBlock->setProperty("text", juce::String(health));
+            // N21: a client that joins blocks with nothing between them read "]Worth checking".
+            contentBlock->setProperty("text", "\n" + juce::String(health));
         }
         result->setProperty("isError", false);
-        if (!createdId.empty()) {
+        // N17: a read tool's whole JSON answer is not an id, and sending it twice doubled the reply.
+        if (!createdId.empty() && createdId.front() != '{' && createdId.front() != '[') {
             result->setProperty("created_id", juce::String(createdId));
         }
     } else {
@@ -10536,11 +10660,17 @@ void McpServer::executeGetGuiStatus(const juce::var& reqId) {
     sendResponse(juce::var(root.get()));
 }
 
-void McpServer::executeListJobs(const juce::var& reqId) {
+void McpServer::executeListJobs(const juce::var& reqId, const juce::var& args) {
     auto jobs = getJobQueue().listJobs();
     juce::Array<juce::var> jobsArr;
+    // N13: a long sitting made 316 KB of jobs. Show the latest by default; offset walks back.
+    const int total = static_cast<int>(jobs.size());
+    const int limit = juce::jlimit(1, 200, static_cast<int>(args.getProperty("limit", 50)));
+    const int offset = juce::jmax(0, static_cast<int>(args.getProperty("offset", 0)));
+    const int last = juce::jmax(0, total - offset);
 
-    for (const auto& j : jobs) {
+    for (int i = juce::jmax(0, last - limit); i < last; ++i) {
+        const auto& j = jobs[static_cast<size_t>(i)];
         juce::DynamicObject::Ptr jobObj = new juce::DynamicObject();
         jobObj->setProperty("job_id", juce::String(j.jobId));
         jobObj->setProperty("kind", juce::String(j.kind));
@@ -10557,6 +10687,7 @@ void McpServer::executeListJobs(const juce::var& reqId) {
 
     juce::DynamicObject::Ptr resultObj = new juce::DynamicObject();
     resultObj->setProperty("jobs", jobsArr);
+    resultObj->setProperty("total", total);
     resultObj->setProperty("busy_count", getJobQueue().getBusyCount());
     injectResponseMeta(resultObj);
 

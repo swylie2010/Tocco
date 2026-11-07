@@ -26,6 +26,7 @@
 namespace MusiqueBox {
 
 class TrackHeaderComponent : public juce::Component,
+                             public juce::SettableTooltipClient,   // N39: the full name on rollover
                              private juce::Timer {
 public:
     TrackHeaderComponent();

@@ -291,8 +291,9 @@ TEST_CASE("R36 tools: the choice is written per app, read back, and can be chang
         CHECK(aiToolSetInUse(app) == AiToolSet::All);
         CHECK(disconnectAiApp(app, h.connector, h.home).ok);
     }
-    CHECK(aiSuggestedToolSet(h.app("lm-studio")) == AiToolSet::Smaller);
-    CHECK(aiSuggestedToolSet(h.app("claude-desktop")) == AiToolSet::All);
+    // N31 changed what is suggested, at Sowily's word; every set above still connects.
+    CHECK(aiSuggestedToolSet(h.app("lm-studio")) == AiToolSet::Doorway);
+    CHECK(aiSuggestedToolSet(h.app("claude-desktop")) == AiToolSet::Doorway);
     CHECK(aiConnectionSnippet(h.connector, AiToolSet::Smaller).contains("smaller"));
     CHECK_FALSE(aiConnectionSnippet(h.connector).contains("smaller"));
 }

@@ -128,7 +128,7 @@ std::string preparationStatus(const LoopPreparation& prep, double seconds, bool 
         + " seconds across the song's tempo map; total transpose "
         + detail::signedSemitones(prep.semitones) + " st (including project transpose).";
     if (!prep.keyKnown) text += " Source key unknown; no key matching applied.";
-    if (prep.sourceBpm <= 0 && !prep.freeTime) text += " Source tempo unknown; using the insertion tempo as its beat reference.";
+    if (prep.sourceBpm <= 0 && !prep.freeTime) text += " Source tempo unknown; it will play at its own speed.";
     if (needsChoice) text += " Preview proposes Match my song. Choose Match when inserting to hear this result; Keep as recorded uses different timing.";
     return text;
 }

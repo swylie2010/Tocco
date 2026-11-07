@@ -149,6 +149,8 @@ private:
         if (!legacy.existsAsFile()) return {};
         const juce::File remembered(legacy.loadFileAsString().trim());
         if (remembered == juce::File() || remembered == starterFolder()) return {};
+        // N26: a folder that is gone is a stale setting, here a test folder from 2026-08-02.
+        if (!remembered.isDirectory()) return {};
         return { remembered };
     }
 

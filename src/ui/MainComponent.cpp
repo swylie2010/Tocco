@@ -3,6 +3,7 @@
  * and tracks display to commands while piping real-time audio blocks.
  */
 #include <ui/MainComponent.h>
+#include <state/SectionPlacement.h>
 #include <ui/HelpContentComponent.h>
 #include <ui/ConnectAiWindow.h>
 #include <ui/PluginDependenciesPanel.h>
@@ -5642,9 +5643,13 @@ void MainComponent::handleSectionMouseDrag(juce::Point<float> pos) {
 void MainComponent::addSectionAtPlayhead() {
     constexpr double kNewSectionBeats = 16.0;
     const std::string id = "section_" + std::to_string(mProject.nextSectionId);
-    const double beat = std::max(0.0, snapBeat(mEngine.getPlayheadBeats()));
-    if (executeCommandWithGUIFeedback(std::make_unique<AddSectionCommand>("", beat, kNewSectionBeats, id)))
+    const auto spot = findSectionSpot(mProject.sections, snapBeat(mEngine.getPlayheadBeats()), kNewSectionBeats);
+    if (executeCommandWithGUIFeedback(std::make_unique<AddSectionCommand>("", spot.startBeat, spot.lengthBeats, id))) {
         mActiveSectionId = id;
+        // N27: Sowily could not tell it had worked, so the window says where it went.
+        mStatusBar.setStatus("Added a section at beat " + juce::String(spot.startBeat, 2) + ".",
+                             MetalStatusBar::Severity::Ok);
+    }
     repaint();
 }
 

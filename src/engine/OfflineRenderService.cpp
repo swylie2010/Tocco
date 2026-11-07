@@ -20,6 +20,13 @@
 
 namespace MusiqueBox {
 
+/** N5: the id of the bus a render is aimed at, by id or name, or "" when the target is not a bus. */
+static std::string busTargetId(const ProjectState& song, const std::string& target) {
+    for (const auto& track : song.tracks)
+        if (track.type == TrackType::Bus && (track.id == target || track.name == target)) return track.id;
+    return {};
+}
+
 static bool isValidSampleRate(int sr) {
     return (sr == 22050 || sr == 32000 || sr == 44100 || sr == 48000 ||
             sr == 88200 || sr == 96000 || sr == 176400 || sr == 192000);
@@ -293,6 +300,10 @@ OfflineRenderResult OfflineRenderService::renderToSink(const ProjectState& proje
     }
     if (params.stemIsolation) {
         isolateStem(renderProj, params.targetTrackOrBusId);
+    } else if (const auto busId = busTargetId(renderProj, params.targetTrackOrBusId); !busId.empty()) {
+        // N5: a bus holds no sound of its own. Muting everything else left it reading -120 dB, so
+        // it gets the stem rule: what its sends and routed tracks put into it.
+        isolateStem(renderProj, busId);
     } else if (!params.targetTrackOrBusId.empty()) {
         for (auto& trk : renderProj.tracks) {
             if (trk.id != params.targetTrackOrBusId && trk.name != params.targetTrackOrBusId) {

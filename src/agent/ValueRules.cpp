@@ -134,6 +134,25 @@ std::string tuningRule(const juce::var& a, const ProjectState& song) {
     return "Unknown tuning \"" + key + "\". Known: " + names + ".";
 }
 
+/** N6: one MIDI controller event. CC is 0-127 on a controller 0-127; a bend is -1 to 1. */
+std::string controllerRule(const juce::var& a, const ProjectState&) {
+    const bool bend = static_cast<int>(a["type"]) == 1;
+    if (given(a, "type") && static_cast<int>(a["type"]) != 0 && !bend)
+        return "type must be 0 (CC) or 1 (PitchBend); asked for " + a["type"].toString().toStdString() + ".";
+    const std::string number = outside(a, "num", 0.0, 127.0, "Controller number");
+    if (!number.empty()) return number;
+    if (!given(a, "type")) return outside(a, "value", -1.0, 127.0, "Value");   // an update may keep its type
+    return bend ? outside(a, "value", -1.0, 1.0, "PitchBend value") : outside(a, "value", 0.0, 127.0, "CC value");
+}
+
+/** N6: a fade is a length, so it cannot be negative, nor longer than its region. */
+std::string fadeRule(const juce::var& a, const ProjectState& song) {
+    const Region* r = regionById(song, a["region_id"].toString().toStdString());
+    const double most = r != nullptr ? r->lengthBeats : 1e9;
+    const std::string in = outside(a, "fade_in_beats", 0.0, most, "fade_in_beats");
+    return in.empty() ? outside(a, "fade_out_beats", 0.0, most, "fade_out_beats") : in;
+}
+
 std::string punchRule(const juce::var& a, const ProjectState&) {
     const double in = static_cast<double>(a["punch_in_beat"]), out = static_cast<double>(a["punch_out_beat"]);
     if (in < 0.0) return "punch_in_beat must be 0 or later; asked for " + num(in) + ".";
@@ -178,8 +197,23 @@ const std::map<std::string, Rule>& rules() {
         {"set_track_row_height", [](const juce::var& a, const ProjectState&) { return outside(a, "height", 40.0, 200.0, "Row height (pixels)"); }},
         {"set_master_output_pair", [](const juce::var& a, const ProjectState&) { return outside(a, "pair_index", 0.0, 31.0, "Output pair"); }},
         {"set_punch_bounds", punchRule},
+        {"add_midi_controller_event", controllerRule},
+        {"update_midi_controller_event", controllerRule},
+        {"set_audio_region_fades", fadeRule},
+        {"set_audio_region_gain", [](const juce::var& a, const ProjectState&) { return outside(a, "gain", 0.0, 16.0, "Region gain"); }},
+        {"create_midi_region", [](const juce::var& a, const ProjectState&) { return outside(a, "length_beats", 1e-6, 1e9, "length_beats"); }},
+        {"set_track_instrument", [](const juce::var& a, const ProjectState&) {
+            for (const char* key : {"attack", "decay", "release"}) {
+                const std::string why = outside(a, key, 0.01, 2.0, key);
+                if (!why.empty()) return why;
+            }
+            return outside(a, "sustain", 0.0, 1.0, "sustain"); }},
         {"add_automation_point", automationRule},
         {"set_aux_send", [](const juce::var& a, const ProjectState& s) {
+            // N6: a send must land on something that carries audio; a MIDI track plays notes, not sends.
+            const Track* target = trackById(s, a["target_track_id"].toString().toStdString());
+            if (target != nullptr && target->type == TrackType::Midi)
+                return std::string("A send cannot go to a MIDI track. Send to a bus instead.");
             const std::string level = outside(a, "send_level_db", -100.0, 6.0, "Send level (dB)");
             return level.empty() ? loopRefusal(s, a["track_id"].toString().toStdString(), a["target_track_id"].toString().toStdString()) : level; }},
         {"set_track_output", [](const juce::var& a, const ProjectState& s) {

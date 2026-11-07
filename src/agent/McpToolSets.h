@@ -51,6 +51,18 @@ inline constexpr std::array<std::string_view, 50> kSmallerSet{
 
 inline constexpr const char* kFindTools = "find_tools";
 
+/* N31 (2026-11-06). Sowily did not know a connected app could spend about 42,000 tokens on Tocco's
+ * list in conversations that never touch Tocco, and asked that this never happen. So the doorway
+ * lists two tools: find_tools, and run_tool, which runs any other tool by name. An app may refuse
+ * to call a tool it was not shown, and run_tool does not depend on the answer to that. */
+inline constexpr const char* kRunTool = "run_tool";
+
+/** What a doorway AI is told, added to the normal introduction. */
+inline constexpr const char* kDoorwayNote =
+    "\n\nYou have Tocco's doorway list, so Tocco costs almost nothing until it is used. Call find_tools with "
+    "words for what you want to do; it returns matching tools and their arguments. Then call run_tool with "
+    "that tool's name and its arguments. Every Tocco tool works this way.";
+
 /** What a smaller-set AI is told, added to the normal introduction. */
 inline constexpr const char* kSmallerSetNote =
     "\n\nYou have Tocco's smaller tool list, chosen to save memory. Tocco has many more tools and all of them "
@@ -81,6 +93,53 @@ inline juce::var findToolsDefinition() {
                                      "call one by name afterwards.");
     tool->setProperty("inputSchema", juce::var(schema.get()));
     return juce::var(tool.get());
+}
+
+/** The definition of run_tool, in the same shape as every other tool. */
+inline juce::var runToolDefinition() {
+    juce::DynamicObject::Ptr name = new juce::DynamicObject();
+    name->setProperty("type", "string");
+    name->setProperty("description", "The tool's exact name, from find_tools.");
+    juce::DynamicObject::Ptr arguments = new juce::DynamicObject();
+    arguments->setProperty("type", "object");
+    arguments->setProperty("description", "That tool's arguments.");
+    juce::DynamicObject::Ptr properties = new juce::DynamicObject();
+    properties->setProperty("name", juce::var(name.get()));
+    properties->setProperty("arguments", juce::var(arguments.get()));
+    juce::DynamicObject::Ptr schema = new juce::DynamicObject();
+    schema->setProperty("type", "object");
+    schema->setProperty("properties", juce::var(properties.get()));
+    schema->setProperty("required", juce::Array<juce::var>{"name"});
+    juce::DynamicObject::Ptr tool = new juce::DynamicObject();
+    tool->setProperty("name", kRunTool);
+    tool->setProperty("description", "Run any Tocco tool by name. Use find_tools first to learn its arguments.");
+    tool->setProperty("inputSchema", juce::var(schema.get()));
+    return juce::var(tool.get());
+}
+
+/** The doorway's whole list: two tools. No input, because it does not depend on the full list. */
+inline juce::var doorwayToolsList() {
+    juce::DynamicObject::Ptr result = new juce::DynamicObject();
+    result->setProperty("tools", juce::Array<juce::var>{findToolsDefinition(), runToolDefinition()});
+    return juce::var(result.get());
+}
+
+/**
+ * Turn a run_tool call into the call it stands for.
+ * Input: a tools/call message for run_tool. Output: a new message for the named tool, with the
+ * same id; the input is not changed. A missing name stays empty, and the caller refuses it.
+ */
+inline juce::var unwrapRunTool(const juce::var& msg) {
+    juce::DynamicObject::Ptr params = new juce::DynamicObject();
+    params->setProperty("name", msg["params"]["arguments"]["name"]);
+    const juce::var inner = msg["params"]["arguments"]["arguments"];
+    params->setProperty("arguments", inner.isObject() ? inner : juce::var(new juce::DynamicObject()));
+    juce::DynamicObject::Ptr call = new juce::DynamicObject();
+    call->setProperty("jsonrpc", "2.0");
+    call->setProperty("id", msg["id"]);
+    call->setProperty("method", "tools/call");
+    call->setProperty("params", juce::var(params.get()));
+    return juce::var(call.get());
 }
 
 /**

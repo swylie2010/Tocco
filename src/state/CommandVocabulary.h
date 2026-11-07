@@ -2190,10 +2190,19 @@ public:
             std::string questionText = "";
             LoopBpmDecision decision = getBpmDecision(projectBpmAtDrop, file.getFileNameWithoutExtension().toStdString(), mLoopOriginalBpm, mLoopBpmPolicy, detected, questionText, packAnnotation.bpm);
             if (prep.freeTime) { decision = LoopBpmDecision::ignored; questionText.clear(); }
-            
+
+            // N32 (2026-11-06): a 261 s vocal with no tempo in its name was stamped with the
+            // song's 120 and locked, though it really runs near 134. The vocal played true while
+            // the grid lied, and moving the song's tempo stretched the vocal. A tempo nobody knows
+            // must not be written down as if it were known, so this audio plays at its own speed.
+            // A person's or an AI's explicit "ignore" keeps its old meaning: that is a decision.
+            const bool tempoUnknown = !mIsGenerated && !prep.freeTime && mLoopBpmPolicy != "ignore"
+                && decision == LoopBpmDecision::ignored && detected <= 0.0;
+            const bool playsAtOwnSpeed = prep.freeTime || tempoUnknown;
+
             double finalLoopBpm = mLoopOriginalBpm;
             bool autoBpm = false;
-            
+
             if (mIsGenerated) {
                 if (finalLoopBpm <= 0.0) {
                     finalLoopBpm = projectBpmAtDrop;
@@ -2221,12 +2230,17 @@ public:
             if (autoBpm) {
                 displayName += " (" + std::to_string(static_cast<int>(finalLoopBpm)) + " BPM)";
                 displayName += " [Auto-tempo]";
-            } else {
+            } else if (!tempoUnknown) {
                 displayName += " [Tempo-locked]";
+            } else {
+                // The AI reads this sentence, and a person sees it as the import's result.
+                if (!mResultMessage.empty()) mResultMessage += " ";
+                mResultMessage += "This audio's tempo is not known, so it plays at its own speed and "
+                                  "changing the song's tempo will not stretch it.";
             }
-            
+
             double lengthBeats = (finalLoopBpm > 0.0) ? (lenSec * finalLoopBpm / 60.0) : tc.secondsToBeats(lenSec);
-            if (prep.freeTime)
+            if (playsAtOwnSpeed)
                 lengthBeats = project.tempoMap.secondsToBeats(project.tempoMap.beatsToSeconds(mStartBeat, project.bpm) + lenSec, project.bpm) - mStartBeat;
             if (mIsGenerated && mGeneratedWindowLengthBeats > 0.0) {
                 if (lengthBeats < mGeneratedWindowLengthBeats) {
@@ -2256,7 +2270,7 @@ public:
                      mStartBeat, lengthBeats, storedRef, {}, 0.0, finalLoopBpm};
             r.transposeSemitones = transposeSemitones;
             r.fixedPitch = prep.fixedPitch;
-            if (prep.freeTime) { r.loopBpmPolicy = "ignore"; r.loopOriginalBpm = 0; }
+            if (playsAtOwnSpeed) { r.loopBpmPolicy = "ignore"; r.loopOriginalBpm = 0; }
             r.isGenerated = mIsGenerated;
             r.voiceId = mVoiceId;
             r.modelVersion = mModelVersion;

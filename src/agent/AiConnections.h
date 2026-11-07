@@ -63,7 +63,8 @@ enum class AiLinkState { NotConnected, Connected, ConnectedElsewhere, Unreadable
  * R36: how many of Tocco's tools an app's AI is shown at the start. Sowily: "allow the tool choice
  * to be a choice." Smaller changes only what is listed, never what works (agent/McpToolSets.h).
  */
-enum class AiToolSet { All, Smaller };
+// N31: Doorway lists two tools and reaches all of them; it is what Connect suggests.
+enum class AiToolSet { All, Smaller, Doorway };
 
 struct AiConnectResult {
     std::string appName;

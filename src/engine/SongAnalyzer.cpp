@@ -441,7 +441,12 @@ juce::var SongAnalyzer::toVar(const SongAnalysisData& data) {
     obj->setProperty("sectionMethod", juce::String(data.sectionMethod));
 
     juce::Array<juce::var> tempoArr;
-    for (const auto& ev : data.detectedTempoEvents) {
+    // N36: events are found in time order but placed using a tempo still being worked out, so two
+    // could come out reversed (beat 160, then 149). A reader expects them in song order.
+    auto tempoInOrder = data.detectedTempoEvents;
+    std::stable_sort(tempoInOrder.begin(), tempoInOrder.end(),
+                     [](const TempoEvent& a, const TempoEvent& b) { return a.startBeat < b.startBeat; });
+    for (const auto& ev : tempoInOrder) {
         juce::DynamicObject::Ptr evObj = new juce::DynamicObject();
         evObj->setProperty("id", juce::String(ev.id));
         evObj->setProperty("startBeat", ev.startBeat);

@@ -252,6 +252,7 @@ void TrackHeaderComponent::setTrack(const Track& t, const std::string& instrumen
         
         mTrackId = t.id;
         mName = t.name;
+        setTooltip(juce::String::fromUTF8(mName.c_str()));   // N39: the header cuts long names off
         mType = t.type;
         mColorHex = t.colorHex;
         mMuted = t.isMuted;

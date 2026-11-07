@@ -576,7 +576,7 @@ You do not have to do anything to enable this and you do not have to use it.
 
 Apps that run free local models work too, if they support MCP, the common way AI apps use tools. LM Studio, AnythingLLM and Qwen Code are in the list. A model running by itself needs an app like that around it, and it must be able to use tools.
 
-**Tools: All or Tools: Smaller.** Each row has its own choice. *All* shows the AI everything Tocco can do, which costs about 42,000 tokens before it reads your first word. That is fine for a large model. *Smaller* shows 50 tools for making, mixing and saving a song, for a local model with less memory. Nothing is taken away: that AI can look up any other tool and use it. Click the choice to change it, then press Connect. You can change it back at any time.
+**Tools: Doorway, Smaller or All.** Each row has its own choice, and it decides how much Tocco costs an AI app in conversations that never touch Tocco. *Doorway* is where every app starts: the AI sees two tools, one that finds any Tocco tool and one that runs it, so Tocco costs almost nothing until it is used. *Smaller* shows 50 tools for making, mixing and saving a song, about 6,300 tokens. *All* shows everything, about 42,000 tokens before the AI reads your first word. Nothing is taken away by the shorter lists: every tool still works. Click the choice to change it, then press Connect. You can change it back at any time.
 
 For an app that isn't listed:
 

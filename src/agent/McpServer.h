@@ -173,7 +173,7 @@ private:
     void executeGenerateAudioStub(const juce::var& reqId, const juce::var& params);
     void executeRegenerateVocalTake(const juce::var& reqId, const juce::var& params);
     void executeGetJobStatus(const juce::var& reqId, const juce::var& params);
-    void executeListJobs(const juce::var& reqId);
+    void executeListJobs(const juce::var& reqId, const juce::var& args);
     void executeGetJob(const juce::var& reqId, const juce::var& params);
     void executeCancelJob(const juce::var& reqId, const juce::var& params);
     void executeAssetLicenceReport(const juce::var& reqId);

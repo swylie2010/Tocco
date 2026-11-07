@@ -23,6 +23,10 @@ constexpr const char* kEntryName = "tocco";
 /** Keep the person's original the first time Tocco changes this file. */
 bool backUpOnce(const juce::File& file) {
     const juce::File backup = file.getSiblingFile(file.getFileName() + ".before-tocco");
+    // N29: when an app had no file, Tocco's first Connect made one and rightly kept no copy. A second
+    // Connect then copied that file as "the original", with Tocco already in it. A file naming this
+    // connector has been through here, so it is not the person's original.
+    if (file.loadFileAsString().contains("tocco-mcp")) return true;
     return !file.existsAsFile() || backup.existsAsFile() || file.copyFileTo(backup);
 }
 
@@ -66,6 +70,7 @@ bool readJsonSettings(const juce::File& file, juce::var& out) {
 
 /** The arguments that ask the connector for a tool set. All is the connector's own default. */
 juce::StringArray toolSetArgs(AiToolSet tools) {
+    if (tools == AiToolSet::Doorway) return {"--tools", "doorway"};
     return tools == AiToolSet::Smaller ? juce::StringArray{"--tools", "smaller"} : juce::StringArray{};
 }
 
@@ -154,7 +159,8 @@ bool editCodexSettings(const AiApp& app, const juce::File& connector, bool remov
         kept.add("");
         kept.add("[mcp_servers.tocco]");
         kept.add("command = " + tomlString(connector.getFullPathName()));
-        if (tools == AiToolSet::Smaller) kept.add("args = [\"--tools\", \"smaller\"]");
+        if (tools != AiToolSet::All)
+            kept.add("args = [\"--tools\", \"" + toolSetArgs(tools)[1] + "\"]");
     }
     if (backUpOnce(app.config) && writeReplacing(app.config, kept.joinIntoString("\n") + "\n")) return true;
     why = "Windows would not let Tocco save " + app.config.getFullPathName().toStdString() + ".";
@@ -373,11 +379,15 @@ AiLinkState aiLinkState(const AiApp& app, const juce::File& connector) {
 }
 
 AiToolSet aiToolSetInUse(const AiApp& app) {
-    return entryArgumentsText(app).contains("smaller") ? AiToolSet::Smaller : AiToolSet::All;
+    const juce::String text = entryArgumentsText(app);
+    if (text.contains("doorway")) return AiToolSet::Doorway;
+    return text.contains("smaller") ? AiToolSet::Smaller : AiToolSet::All;
 }
 
-AiToolSet aiSuggestedToolSet(const AiApp& app) {
-    return app.id == "lm-studio" || app.id == "anythingllm" ? AiToolSet::Smaller : AiToolSet::All;
+AiToolSet aiSuggestedToolSet(const AiApp&) {
+    // N31, Sowily: connecting Tocco should cost nothing until Tocco is used. So every app starts on
+    // the doorway, and All and Smaller stay one click away, because the choice is the point.
+    return AiToolSet::Doorway;
 }
 
 AiConnectResult connectAiApp(const AiApp& app, const juce::File& connector, const AiHome& home, AiToolSet tools) {
@@ -388,7 +398,8 @@ AiConnectResult connectAiApp(const AiApp& app, const juce::File& connector, cons
     if (aiLinkState(app, connector) != AiLinkState::Connected)  // read back: prove it, don't assume
         return resultFor(app, false, app.name + ": the change did not stick; nothing else was altered.");
     return resultFor(app, true, app.name + " can now use Tocco"
-                                + (tools == AiToolSet::Smaller ? " with the smaller tool list" : "")
+                                + (tools == AiToolSet::Smaller ? " with the smaller tool list"
+                                   : tools == AiToolSet::Doorway ? " through its doorway list" : "")
                                 + ". Start a new chat or session in it to see Tocco's tools.");
 }
 
