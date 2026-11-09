@@ -28,6 +28,7 @@
  */
 #pragma once
 #include <algorithm>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -135,7 +136,7 @@ inline void judge(FollowReading& r) {
 inline std::vector<float> readMono(const juce::File& file, double fromSeconds, double toSeconds, double& rate, std::string& why) {
     try {
         juce::AudioFormatManager formats;
-        formats.registerBasicFormats();
+        MusiqueBox::registerToccoFormats(formats);
         std::unique_ptr<juce::AudioFormatReader> reader(file.existsAsFile() ? formats.createReaderFor(file) : nullptr);
         if (!reader) { why = "its recording '" + file.getFileName().toStdString() + "' cannot be read"; return {}; }
         rate = reader->sampleRate;

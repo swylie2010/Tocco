@@ -1,6 +1,7 @@
 /** F60: immutable MusicXML notation projection. Display uses 24 divisions per
  * quarter (including triplets); performed note times and IDs are never mutated.
- * Independent overlapping notes occupy independent voices. All allocation is on
+ * Independent overlapping notes occupy independent voices. N11: the top part carries the
+ * tempo (metronome + sound tempo) and section names (rehearsal marks); drums are unpitched. All allocation is on
  * message/worker threads, bounded to 4000 measures and 16000 displayed notes.
  */
 #include <state/CommandVocabulary.h>
@@ -167,6 +168,103 @@ inline void pitch(juce::XmlElement& node, const MidiNote& note, int fifths) {
     text(*p, "octave", juce::String(octave));
 }
 
+/** N11: where a General MIDI drum sits on a percussion staff; `cross` = an x notehead (cymbals).
+ *  A number not listed returns no step, and is shown at its own spelled position instead. */
+struct DrumSpot { const char* step; int octave; bool cross; };
+inline DrumSpot drumSpot(int pitch) {
+    switch (pitch) {
+        case 35: case 36: return {"F", 4, false};                    // kick
+        case 37: case 38: case 39: case 40: return {"C", 5, false};  // snare, side stick, clap
+        case 41: case 43: return {"A", 4, false};                    // floor toms
+        case 45: case 47: return {"D", 5, false};                    // mid toms
+        case 48: case 50: return {"E", 5, false};                    // high toms
+        case 44: return {"D", 4, true};                              // hi-hat pedal
+        case 42: case 46: return {"G", 5, true};                     // hi-hat
+        case 49: case 52: case 55: case 57: return {"A", 5, true};   // crashes
+        case 51: case 53: case 59: return {"F", 5, true};            // rides
+        default: return {nullptr, 0, false};
+    }
+}
+
+/** N11: a drum is written as unpitched -- a place on the staff -- not as a sung pitch. */
+inline void unpitched(juce::XmlElement& node, const MidiNote& note) {
+    auto* u = node.createNewChildElement("unpitched");
+    const auto spot = drumSpot(note.pitch);
+    std::string step = spot.step ? spot.step : ""; int octave = spot.octave, alter{};
+    if (!spot.step) getPitchSpelling(note.pitch, 0, step, alter, octave);
+    text(*u, "display-step", step); text(*u, "display-octave", juce::String(octave));
+}
+
+/** N11: a drum part is a Drummer track, or a MIDI track listening on channel 10 (the drum channel). */
+inline bool isDrumPart(const Track& track) {
+    return track.type == TrackType::Drummer || (track.type == TrackType::Midi && track.midiChannel == 10);
+}
+
+/** N11: the tempo and section marks the score carries, in display ticks. */
+struct TempoMark { int at; double bpm; const char* change; };
+struct Marks { std::vector<TempoMark> tempi; std::vector<std::pair<int, juce::String>> sections; };
+
+/** The base tempo, then each tempo event; a ramp says accel. or rit. toward the next one. */
+inline std::vector<TempoMark> tempoMarks(const ProjectState& song) {
+    auto events = song.tempoMap.events;
+    std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) { return a.startBeat < b.startBeat; });
+    std::vector<TempoMark> out;
+    const bool baseValid = std::isfinite(song.bpm) && song.bpm > 0;
+    if (baseValid && (events.empty() || events.front().startBeat > 0.0)) out.push_back({0, song.bpm, nullptr});
+    for (size_t i = 0; i < events.size(); ++i) {
+        const auto& e = events[i];
+        if (!std::isfinite(e.bpm) || e.bpm <= 0 || !std::isfinite(e.startBeat) || e.startBeat < 0) continue;
+        const char* change = nullptr;
+        if (e.curveType == TempoCurveType::LinearRamp && i + 1 < events.size())
+            change = events[i + 1].bpm > e.bpm ? "accel." : events[i + 1].bpm < e.bpm ? "rit." : nullptr;
+        out.push_back({tick(e.startBeat), e.bpm, change});
+    }
+    return out;
+}
+
+/** Each arrangement section's start, with its name (or its number when it has none). */
+inline std::vector<std::pair<int, juce::String>> sectionMarks(const ProjectState& song) {
+    auto sections = song.sections;
+    std::stable_sort(sections.begin(), sections.end(), [](const auto& a, const auto& b) { return a.startBeat < b.startBeat; });
+    std::vector<std::pair<int, juce::String>> out;
+    for (size_t i = 0; i < sections.size(); ++i) {
+        if (!std::isfinite(sections[i].startBeat) || sections[i].startBeat < 0) continue;
+        const juce::String name = juce::String(sections[i].name).trim();
+        out.push_back({tick(sections[i].startBeat), name.isEmpty() ? "Section " + juce::String(int(i) + 1) : name.substring(0, 200)});
+    }
+    return out;
+}
+
+/** A direction at `at`: its kind, then an offset into the bar so the notes need not move. */
+inline juce::XmlElement* direction(juce::XmlElement& measure) {
+    auto* d = measure.createNewChildElement("direction"); d->setAttribute("placement", "above"); return d;
+}
+inline void offsetInBar(juce::XmlElement& d, const Bar& bar, int at) {
+    if (at > bar.start) text(d, "offset", juce::String(at - bar.start));
+}
+
+/** A metronome mark (and accel./rit.), plus the sound tempo so playback in a score app agrees. */
+inline void tempoMark(juce::XmlElement& measure, const Bar& bar, const TempoMark& mark) {
+    auto* d = direction(measure);
+    auto* metronome = d->createNewChildElement("direction-type")->createNewChildElement("metronome");
+    text(*metronome, "beat-unit", "quarter");
+    const bool whole = std::abs(mark.bpm - std::round(mark.bpm)) < 0.05;
+    text(*metronome, "per-minute", whole ? juce::String(int(std::lround(mark.bpm))) : juce::String(mark.bpm, 1));
+    if (mark.change) text(*d->createNewChildElement("direction-type"), "words", mark.change);
+    offsetInBar(*d, bar, mark.at);
+    d->createNewChildElement("sound")->setAttribute("tempo", mark.bpm);
+}
+
+/** The marks that fall inside this bar. Written on the top part only, as a printed score does. */
+inline void marksIn(juce::XmlElement& measure, const Bar& bar, const Marks& marks) {
+    for (const auto& section : marks.sections) if (section.first >= bar.start && section.first < bar.end) {
+        auto* d = direction(measure);
+        text(*d->createNewChildElement("direction-type"), "rehearsal", section.second);
+        offsetInBar(*d, bar, section.first);
+    }
+    for (const auto& t : marks.tempi) if (t.at >= bar.start && t.at < bar.end) tempoMark(measure, bar, t);
+}
+
 /** MusicXML alter sets sound; explicit accidental sets visible spelling. Track
  * the preceding same staff position in this bar to show cancelling naturals. */
 inline std::string accidentalFor(const Note& note, const std::vector<Note>& notes, int fifths, int barStart) {
@@ -186,14 +284,16 @@ inline std::string accidentalFor(const Note& note, const std::vector<Note>& note
 
 /** A fragment retains lyrics on its first onset and marks microtonal offsets. */
 inline void noteFragment(juce::XmlElement& measure, const Note& n, int start, int duration, int fifths,
-    const std::vector<Note>& notes, int barStart, const std::unordered_set<std::string>& sourceIds) {
+    const std::vector<Note>& notes, int barStart, const std::unordered_set<std::string>& sourceIds, bool drums) {
     auto* node = measure.createNewChildElement("note");
     const bool initial = start == n.start;
     node->setAttribute("id", initial && n.ownsSourceId ? n.source.id : continuationId(n, start, sourceIds));
-    pitch(*node, n.source, fifths); text(*node, "duration", juce::String(duration));
+    if (drums) unpitched(*node, n.source); else pitch(*node, n.source, fifths);
+    text(*node, "duration", juce::String(duration));
     const bool stop = !initial, more = start + duration < n.end;
     ties(*node, stop, more, false);
-    rhythm(*node, duration, n.voice, initial ? accidentalFor(n, notes, fifths, barStart) : "");
+    rhythm(*node, duration, n.voice, initial && !drums ? accidentalFor(n, notes, fifths, barStart) : "");
+    if (drums && drumSpot(n.source.pitch).cross) text(*node, "notehead", "x");
     ties(*node, stop, more, true);
     if (initial && !more) tuplet(*node, n, notes, duration);
     if (initial && !n.source.lyric.empty()) {
@@ -224,7 +324,7 @@ inline void rests(juce::XmlElement& measure, int amount, int voice) {
 
 /** Write one voice in order; overlapping voices are rewound with MusicXML backup. */
 inline void voice(juce::XmlElement& measure, const Bar& bar, const std::vector<Note>& notes, int v, int fifths,
-    const std::unordered_set<std::string>& sourceIds) {
+    const std::unordered_set<std::string>& sourceIds, bool drums) {
     int cursor = bar.start;
     for (const auto& n : notes) {
         if (n.voice != v || n.end <= bar.start || n.start >= bar.end) continue;
@@ -233,7 +333,7 @@ inline void voice(juce::XmlElement& measure, const Bar& bar, const std::vector<N
         if (head == n.start) centsDirection(measure, n);
         while (head < end) {
             const int duration = durationPiece(end - head);
-            noteFragment(measure, n, head, duration, fifths, notes, bar.start, sourceIds); head += duration;
+            noteFragment(measure, n, head, duration, fifths, notes, bar.start, sourceIds, drums); head += duration;
         }
         cursor = end;
     }
@@ -242,7 +342,7 @@ inline void voice(juce::XmlElement& measure, const Bar& bar, const std::vector<N
 
 /** Repeat attributes only on change; first bar sets divisions, key and clef. */
 inline void attributes(juce::XmlElement& measure, const Bar& bar, bool first,
-    bool meterChanged, const ProjectState& song, bool bass) {
+    bool meterChanged, const ProjectState& song, bool bass, bool drums) {
     if (!first && !meterChanged) return;
     auto* attrs = measure.createNewChildElement("attributes");
     if (first) {
@@ -255,26 +355,29 @@ inline void attributes(juce::XmlElement& measure, const Bar& bar, bool first,
     text(*time, "beats", juce::String(bar.numerator)); text(*time, "beat-type", juce::String(bar.denominator));
     if (first) {
         auto* clef = attrs->createNewChildElement("clef");
-        text(*clef, "sign", bass ? "F" : "G"); text(*clef, "line", bass ? "4" : "2");
+        text(*clef, "sign", drums ? "percussion" : bass ? "F" : "G"); text(*clef, "line", drums ? "2" : bass ? "4" : "2");
     }
 }
 
 /** One track part retains all independent overlapping durations and every bar. */
 inline void part(juce::XmlElement& score, const Track& track, const ProjectState& song, const std::vector<Bar>& bars,
-    const std::unordered_set<std::string>& sourceIds) {
+    const std::unordered_set<std::string>& sourceIds, const Marks* marks) {
     const auto notes = notesFor(song, track);
     auto* out = score.createNewChildElement("part"); out->setAttribute("id", "P" + track.id);
     int voices = 1; double sum = 0;
     for (const auto& n : notes) { voices = std::max(voices, n.voice); sum += n.source.pitch; }
     const bool bass = !notes.empty() && sum / notes.size() < 57;
+    const bool drums = isDrumPart(track);
+    const int fifths = drums ? 0 : getFifthsForKey(song.keyRoot, song.keyScale);
     for (size_t i = 0; i < bars.size(); ++i) {
         auto* measure = out->createNewChildElement("measure"); measure->setAttribute("number", static_cast<int>(i + 1));
         const auto& bar = bars[i];
         const bool changed = i && (bar.numerator != bars[i - 1].numerator || bar.denominator != bars[i - 1].denominator);
-        attributes(*measure, bar, i == 0, changed, song, bass);
+        attributes(*measure, bar, i == 0, changed, song, bass, drums);
+        if (marks) marksIn(*measure, bar, *marks);
         for (int v = 1; v <= voices; ++v) {
             if (v > 1) text(*measure->createNewChildElement("backup"), "duration", juce::String(bar.end - bar.start));
-            voice(*measure, bar, notes, v, getFifthsForKey(song.keyRoot, song.keyScale), sourceIds);
+            voice(*measure, bar, notes, v, fifths, sourceIds, drums);
         }
     }
 }
@@ -300,6 +403,12 @@ inline void partName(juce::XmlElement& list, const Track& track) {
     if (name.isEmpty() || name.startsWith("MIDI Track") || name.startsWith("Audio Track")
         || name.startsWith("Drummer Track") || name.startsWith("Track"))
         entry->getChildByName("part-name")->setAttribute("print-object", "no");
+    if (!isDrumPart(track)) return;
+    const juce::String id = "P" + juce::String(track.id) + "-I1";   // N11: score apps play it as drums
+    auto* instrument = entry->createNewChildElement("score-instrument"); instrument->setAttribute("id", id);
+    text(*instrument, "instrument-name", "Drums");
+    auto* midi = entry->createNewChildElement("midi-instrument"); midi->setAttribute("id", id);
+    text(*midi, "midi-channel", "10");
 }
 
 /** Build bounded notation without changing performance data; errors are explicit. */
@@ -320,7 +429,8 @@ std::string generate(const ProjectState& song, const std::string& trackId, std::
         text(*work, "work-title", song.projectFilePath.empty() ? "Tocco Score" : juce::File(song.projectFilePath).getFileNameWithoutExtension());
         auto* parts = score.createNewChildElement("part-list");
         for (const auto* track : tracks) partName(*parts, *track);
-        for (const auto* track : tracks) part(score, *track, song, bars, sourceIds);
+        const Marks marks{tempoMarks(song), sectionMarks(song)};
+        for (size_t i = 0; i < tracks.size(); ++i) part(score, *tracks[i], song, bars, sourceIds, i == 0 ? &marks : nullptr);
         return score.toString().toStdString();
     } catch (const std::exception& failure) { error = failure.what(); return {}; }
 }

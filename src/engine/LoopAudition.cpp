@@ -3,6 +3,7 @@
  * against the prepared audio's peak. No gain is written into an inserted region.
  */
 #include <engine/LoopAudition.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <engine/SongPitchRender.h>
 #include <engine/RegionStretchPlan.h>
 #include <engine/OfflineRenderService.h>
@@ -232,7 +233,7 @@ LoopAuditionResult renderLoopAudition(const juce::File& file, const ProjectState
             result.metadata = metadata(result, levels(*result.audio), rate, false);
             return result;
         }
-        checkpoint(boundedCancel); juce::AudioFormatManager formats; formats.registerBasicFormats();
+        checkpoint(boundedCancel); juce::AudioFormatManager formats; MusiqueBox::registerToccoFormats(formats);
         std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
         if (!reader) throw std::runtime_error(file.getFileName().toStdString() + " could not be opened for preview.");
         auto raw = decode(*reader, boundedCancel); const auto original = levels(*raw);

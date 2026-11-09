@@ -5,6 +5,7 @@
  */
 #pragma once
 #include <agent/CollaborationProposals.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <engine/PreviewOwner.h>
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -19,7 +20,7 @@ namespace MusiqueBox {
  */
 class CollaborationFilePlayer {
 public:
-    explicit CollaborationFilePlayer(PreviewOwner* owner) : mOwner(owner) { mFormats.registerBasicFormats(); }
+    explicit CollaborationFilePlayer(PreviewOwner* owner) : mOwner(owner) { MusiqueBox::registerToccoFormats(mFormats); }
     ~CollaborationFilePlayer() { stop(); }
     bool play(const std::string& path, const std::string& label, std::string& error);
     void stop();

@@ -6,6 +6,15 @@
 #include <state/SectionPlacement.h>
 #include <ui/HelpContentComponent.h>
 #include <ui/ConnectAiWindow.h>
+#include <ui/SpeechReaderInstall.h>
+#include <ui/RecordingWordsWindow.h>
+#include <ui/IdeasHeardWindow.h>
+#include <ui/FitCheckWindow.h>
+#include <state/PitchTakeJobs.h>   // Hearing H5b: enqueueIdeaSpotting
+#include <ui/HeardSheetWindow.h>
+#include <ui/MusicalIdeasWindow.h>
+#include <state/WordsReading.h>
+#include <state/RecordingWordsCommand.h>
 #include <ui/PluginDependenciesPanel.h>
 #include <shadow/ShadowStateWriter.h>
 #include <engine/PluginParameters.h>
@@ -858,6 +867,8 @@ void MainComponent::initMenuBar() {
     cb.finishSong         = [this] { triggerPublishSongCommand(); };
     cb.archiveProject     = [this] { triggerArchiveProjectCommand(); };
     cb.songNotes          = [this] { showSongNotesWindow(); };
+    cb.whatIHeard         = [this] { showWhatIHeardWindow(); };
+    cb.musicalIdeas       = [] { showMusicalIdeasWindow(); };
     cb.proposeArrangement = [this] { triggerProposeArrangementCommand(); };
     cb.generateVariation  = [this] { triggerGenerateVariationCommand(); };
     cb.keepVariation      = [this] { triggerAcceptVariationCommand(); };
@@ -1006,6 +1017,7 @@ void MainComponent::initMenuBar() {
     cb.showLicenceReport = [this] { showLicenceReportWindow(); };
     cb.verifyLoopPack = [this] { showLoopPackVerificationWindow(); };
     cb.showMusicalOperations = [this] { showMusicalOperationsWindow(); };
+    cb.installSpeechReader = [] { showSpeechReaderInstall(""); };
     cb.showStylePacks = [this] { showStylePacksWindow(); };
     cb.toggleMetronome = [this] { toggleMetronome(); };
     cb.toggleCountIn = [this] { toggleCountIn(); };
@@ -10246,9 +10258,12 @@ void MainComponent::showRegionContextMenu(Region& r, Track& track, juce::Point<f
         menu.addSeparator();
         menu.addItem(10, "Generate Voice from This Region...");
         menu.addItem(12, "Distribute Lyrics...");
+        menu.addItem(19, "Check Fit Against a Recording...");   // Hearing H5d: the part against a vocal
     } else if (r.type == RegionType::Audio) {
         menu.addSeparator();
         menu.addItem(14, "Tune Take (True Pitch)...");
+        menu.addItem(17, "Words...");   // Hearing H2: read, correct and put in this recording's words
+        menu.addItem(18, "Musical Ideas Heard...");   // Hearing H5b: the ideas Tocco hears in these notes
         if (r.loopOriginalBpm > 0.0) {
             menu.addItem(11, "Clear loop tempo (play at native speed)");
         }
@@ -10387,6 +10402,12 @@ void MainComponent::handleRegionMenuResultExtended(int result, const std::string
         showDistributeLyricsDialog(rId);
     } else if (result == 14) {
         showTuneTakeDialog(rId);
+    } else if (result == 17) {
+        showRecordingWords(rId);
+    } else if (result == 18) {
+        showIdeasHeard(rId);
+    } else if (result == 19) {
+        showFitCheck(rId);
     } else if (result == 15 || result == 16) {
         const double nudge = mSnapCombo.getSelectedId() == 1 ? 4.0
             : (mSnapCombo.getSelectedId() == 2 ? 1.0
@@ -10557,6 +10578,69 @@ void MainComponent::askToRenameRegion(const std::string& rId) {
         }
         delete aw;
     }));
+}
+
+/** Hearing H2 part 2: opens the Words window for one recording. Reading and putting in go through the same
+ *  job and command an AI uses (hear_words, set_recording_words), so both doors do the same thing. */
+void MainComponent::showRecordingWords(const std::string& rId) {
+    auto [track, region] = findRegion(mProject, rId);
+    if (!region || !track || region->type != RegionType::Audio) return;
+    RecordingWordsWindowSetup setup;
+    setup.regionId = rId;
+    setup.title = "\"" + track->name + "\", region " + rId;
+    setup.takeId = region->activeTakeId;
+    setup.words = region->lyrics;
+    setup.source = region->lyricsSource;
+    juce::Component::SafePointer<MainComponent> safe(this);
+    setup.startReading = [safe, rId](std::function<void(const Job&)> done, std::string& error) -> std::string {
+        if (!safe) { error = "Tocco's window is closing."; return {}; }
+        if (!installedSpeechModel()) {   // said to the person; the job's own refusal is worded for an AI
+            error = "No speech reader is installed yet. Choose Help > Install Speech Reader, then press Read the Words again.";
+            return {};
+        }
+        return enqueueWordsReading(safe->mProject, rId, "", std::move(done), error);
+    };
+    setup.putIn = [safe, rId](const std::string& words, const std::string& source) -> std::string {
+        if (!safe) return "Tocco's window is closing.";
+        if (!safe->mUndoStack.executeCommand(std::make_unique<SetRecordingWordsCommand>(rId, words, source), safe->mProject))
+            return safe->mUndoStack.getLastErrorMsg();
+        safe->repaint();
+        return "";
+    };
+    showRecordingWordsWindow(std::move(setup));
+}
+
+/** Hearing H5b: opens the Musical Ideas Heard window for one recording. Listening runs the same job an AI's
+ *  spot_musical_ideas runs, so both doors see the same words. */
+void MainComponent::showIdeasHeard(const std::string& rId) {
+    auto [track, region] = findRegion(mProject, rId);
+    if (!region || !track || region->type != RegionType::Audio) return;
+    IdeasHeardWindowSetup setup;
+    setup.title = "\"" + track->name + "\", region " + rId;
+    juce::Component::SafePointer<MainComponent> safe(this);
+    setup.startListening = [safe, rId](std::function<void(const Job&)> done, std::string& error) -> std::string {
+        if (!safe) { error = "Tocco's window is closing."; return {}; }
+        return enqueueIdeaSpotting(safe->mProject, rId, "", std::move(done), error);
+    };
+    setup.openCatalogue = [] { showMusicalIdeasWindow(); };
+    showIdeasHeardWindow(std::move(setup));
+}
+
+/** Hearing H5d: opens the fit checks for one part. Checking runs the same job an AI's check_part_fit runs. */
+void MainComponent::showFitCheck(const std::string& rId) {
+    auto [track, region] = findRegion(mProject, rId);
+    if (!region || !track || region->type != RegionType::Midi) return;
+    FitCheckWindowSetup setup;
+    setup.title = "\"" + track->name + "\", region " + rId;
+    for (const auto& t : mProject.tracks)
+        for (const auto& r : t.regions)
+            if (r.type == RegionType::Audio) setup.recordings.push_back({r.id, "\"" + t.name + "\", region " + r.id});
+    juce::Component::SafePointer<MainComponent> safe(this);
+    setup.startCheck = [safe, rId](const std::string& vocal, std::function<void(const Job&)> done, std::string& error) -> std::string {
+        if (!safe) { error = "Tocco's window is closing."; return {}; }
+        return enqueueFitCheck(safe->mProject, vocal, rId, std::move(done), error);
+    };
+    showFitCheckWindow(std::move(setup));
 }
 
 void MainComponent::showDistributeLyricsDialog(const std::string& rId) {
@@ -12076,6 +12160,33 @@ std::string MainComponent::startArchiveTo(const juce::File& parent, const std::s
                 if (ok) juce::File(contents).getParentDirectory().revealToUser();
             });
         });
+}
+
+/** Hearing H3: opens the What I Heard sheet. Saving goes through the same command an AI's tools use, after
+ *  checking an added point's moment against its recording (the command itself never reads files). */
+void MainComponent::showWhatIHeardWindow() {
+    juce::Component::SafePointer<MainComponent> safe(this);
+    HeardSheetWindowSetup setup;
+    setup.current = [safe]() {
+        std::pair<std::vector<HeardPoint>, std::vector<HeardRecording>> now;
+        if (!safe) return now;
+        now.first = safe->mProject.heardSheet;
+        for (const auto& track : safe->mProject.tracks)
+            for (const auto& region : track.regions)
+                if (region.type == RegionType::Audio)
+                    now.second.push_back({region.id, "\"" + track.name + "\" (" + region.id + ")"});
+        return now;
+    };
+    setup.save = [safe](std::vector<NewHeardPoint> adds, std::vector<HeardChange> changes) -> std::string {
+        if (!safe) return "Tocco's window is closing.";
+        for (const auto& add : adds)
+            if (const auto why = heardMomentProblem(safe->mProject, add.regionId, add.atSeconds); !why.empty()) return why;
+        if (!safe->mUndoStack.executeCommand(std::make_unique<EditHeardSheetCommand>(SheetDoor::Person, std::move(adds),
+                                                                                     std::move(changes)), safe->mProject))
+            return safe->mUndoStack.getLastErrorMsg();
+        return "";
+    };
+    showHeardSheetWindow(std::move(setup));
 }
 
 void MainComponent::showSongNotesWindow() {

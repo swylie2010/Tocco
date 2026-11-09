@@ -135,6 +135,22 @@ I. Tocco SFZ Instrument Sample Packs (12 Playable Presets)
   electric_guitar.sfz, electric_bass.sfz, synth_lead.sfz, synth_pad.sfz,
   strings_section.sfz, brass_section.sfz, orchestral_percussion.sfz.
 
+J. whisper.cpp and ggml (the speech reader, in ToccoWordsWorker.exe)
+--------------------------------------------------------------------
+* Copyright (c) 2023-2026 The ggml authors
+* License: MIT License (see MIT LICENSE text below).
+* Version: v1.9.5, commit d1be6fde11ac6e0407606b4e42fe72d34add8037.
+* Website: https://github.com/ggml-org/whisper.cpp
+* The speech models themselves are not shipped: the person downloads one
+  by choice from Help > Install Speech Reader.
+
+K. Silero VAD voice detector (ggml-silero-v6.2.0.bin)
+-----------------------------------------------------
+* Copyright (c) Silero Team
+* License: MIT License (see MIT LICENSE text below).
+* Website: https://github.com/snakers4/silero-vad
+* The ggml copy shipped is the one inside the pinned whisper.cpp source.
+
 
 ------------------------------------------------------------------------
 2. BUNDLED FONTS (SIL OPEN FONT LICENSE v1.1)
@@ -153,7 +169,7 @@ and assets/ directories) are licensed under the SIL Open Font License 1.1
 The full text of the SIL Open Font License 1.1 is provided in Section 4 below.
 
 ------------------------------------------------------------------------
-3. THE MIT LICENSE (MIT) - for VST3 SDK
+3. THE MIT LICENSE (MIT) - for VST3 SDK, whisper.cpp and Silero VAD
 ------------------------------------------------------------------------
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

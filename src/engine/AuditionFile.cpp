@@ -3,6 +3,7 @@
  * Worker-thread code: it does file I/O and reads whole files, so it never runs on the audio or message thread.
  */
 #include <engine/AuditionFile.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <engine/MediaAdmission.h>
 
 #include <juce_cryptography/juce_cryptography.h>
@@ -84,7 +85,7 @@ void scanDecoded(const juce::AudioBuffer<float>& decoded, AuditionFileMeasure& o
 
 bool measureAuditionFile(const juce::File& file, AuditionFileMeasure& out, std::string& error) {
     juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formats);
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
     if (!reader || reader->lengthInSamples <= 0 || reader->numChannels == 0) {
         error = "The audition file '" + file.getFullPathName().toStdString() + "' could not be read back.";

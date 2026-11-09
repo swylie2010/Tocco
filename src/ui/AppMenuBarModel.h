@@ -100,6 +100,12 @@ public:
         // R32 (2026-11-04): register Tocco with the AI apps on this PC. Appended to preserve IDs.
         kOptionsConnectAi,
         kTrackAddSection,
+        // Hearing H2 (2026-11-07): install a speech reader, by the person's choice. Appended to preserve IDs.
+        kHelpInstallSpeechReader,
+        // Hearing H3 (2026-11-08): the What I Heard sheet. Appended to preserve IDs.
+        kFileWhatIHeard,
+        // Hearing H5a (2026-11-08): the catalogue of musical ideas. Appended to preserve IDs.
+        kFileMusicalIdeas,
     };
 
     /** One callback per menu action, filled in by MainComponent. The state
@@ -208,6 +214,9 @@ public:
         std::function<void()> showLicenceReport;
         std::function<void()> verifyLoopPack;
         std::function<void()> showMusicalOperations;   // F54
+        std::function<void()> installSpeechReader;     // Hearing H2
+        std::function<void()> whatIHeard;              // Hearing H3
+        std::function<void()> musicalIdeas;            // Hearing H5a
         std::function<void()> showStylePacks;          // F55
         std::function<void()> toggleMetronome;         // F57 s1
         std::function<void()> toggleCountIn;           // F57 s1

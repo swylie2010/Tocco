@@ -25,6 +25,10 @@ static const GUID k_MF_SD_TITLE = { 0x3ac822c8, 0x4b61, 0x4751, { 0x90, 0xd0, 0x
 
 namespace MusiqueBox {
 
+/** R37 N18: how much silence the mp3 encoder is fed before it finishes. Defined in
+    ExportEncoders.cpp, measured by test_r37_third_retest.cpp, so changing it rebuilds one file. */
+int wmfMp3FlushSamples();
+
 class WmfMp3Encoder {
 public:
     WmfMp3Encoder() = default;
@@ -149,10 +153,20 @@ public:
 #endif
     }
 
-    void close() {
+    /** Finishes the file; `flushSamples` of silence go in first (N18). Safe to call twice. */
+    void close(int flushSamples = wmfMp3FlushSamples()) {
 #if JUCE_WINDOWS
         if (mSinkWriter) {
             if (mIsOpen) {
+                // R37 N18: Windows' mp3 encoder holds back its last frames and drops them at
+                // Finalize; a Tocco export came back 33 ms short, cutting the fading tail.
+                // Silence fed first pushes most of the ending through: 6.5 ms short instead
+                // of 33 (measured). More silence overshoots in jumps; see wmfMp3FlushSamples.
+                if (flushSamples > 0) {
+                    juce::AudioBuffer<float> silence(mNumChannels, flushSamples);
+                    silence.clear();
+                    writeBlock(silence, flushSamples);
+                }
                 mSinkWriter->Finalize();
             }
             mSinkWriter->Release();

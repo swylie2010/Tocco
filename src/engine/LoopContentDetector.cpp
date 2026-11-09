@@ -1,4 +1,5 @@
 #include "engine/LoopContentDetector.h"
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 
 #include <algorithm>
 #include <cmath>
@@ -235,7 +236,7 @@ LoopContentMetrics LoopContentDetector::measure(const juce::File& file,
     }
 
     juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formats);
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
     if (reader == nullptr) {
         metrics.unclassifiedReason =

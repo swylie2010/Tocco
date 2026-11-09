@@ -123,7 +123,7 @@ bool verifyPinnedFiles(const juce::var& evidence, std::string& error) {
     return true;
 }
 }
-std::string collaborationSourceFingerprint(const ProjectState& p, std::string& error) {
+std::string collaborationSourceFingerprint(const ProjectState& p, std::string& error, FingerprintMemo* memo) {
     try {
         error.clear();
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -134,15 +134,24 @@ std::string collaborationSourceFingerprint(const ProjectState& p, std::string& e
         for (const auto& path : paths) {
             juce::File file(path); bytes += file.getSize();
             if (bytes > 2ll * 1024 * 1024 * 1024) { error = "Comparison source fingerprint exceeds 2 GiB."; return {}; }
+            const auto name = path.toStdString();
+            const juce::int64 written = file.getLastModificationTime().toMilliseconds();
+            if (memo != nullptr) {   // N19: the same bytes, seen moments ago in this same job
+                const auto seen = memo->files.find(path);
+                if (seen != memo->files.end() && seen->second.size == file.getSize() && seen->second.written == written) {
+                    value += std::to_string(name.size()) + ":" + name + ":" + std::to_string(file.getSize()) + ":" + seen->second.sha;
+                    continue;
+                }
+            }
             FingerprintStream stream(file, deadline);
             if (!stream.source.openedOk()) { error = "Cannot read comparison source: " + file.getFileName().toStdString(); return {}; }
             // Names are part of identity too: renaming equal bytes may change plugin behavior.
-            const auto name = path.toStdString();
-            value += std::to_string(name.size()) + ":" + name + ":" + std::to_string(file.getSize()) + ":";
-            value += juce::SHA256(stream).toHexString().toStdString();
+            const auto sha = juce::SHA256(stream).toHexString().toStdString();
+            value += std::to_string(name.size()) + ":" + name + ":" + std::to_string(file.getSize()) + ":" + sha;
             if (stream.expired || stream.source.getStatus().failed() || stream.getPosition() != file.getSize()) {
                 error = "Comparison source changed, exceeded 10 seconds or could not be read completely."; return {};
             }
+            if (memo != nullptr) memo->files[path] = {file.getSize(), written, sha};
         }
         return juce::SHA256(value.data(), value.size()).toHexString().toStdString();
     } catch (...) { error = "Comparison source fingerprint failed."; return {}; }

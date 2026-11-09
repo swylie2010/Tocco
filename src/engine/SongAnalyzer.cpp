@@ -2,6 +2,7 @@
  * SongAnalyzer.cpp — In-DAW MIR Listening & Song Analysis Implementation
  */
 #include "engine/SongAnalyzer.h"
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include "engine/MeasurementMethods.h"
 #include "engine/MediaAdmission.h"
 #define _USE_MATH_DEFINES
@@ -405,7 +406,7 @@ SongAnalysisData SongAnalyzer::analyzeAudioFile(const std::string& filePath,
         return noAnalysis("'" + file.getFileName().toStdString() + "' is not there any more, so Tocco cannot analyse it.");
 
     juce::AudioFormatManager formatManager;
-    formatManager.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formatManager);
 
     std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(file));
     // The door also answers a null reader ("could not be read as audio").

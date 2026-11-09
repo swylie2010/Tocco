@@ -92,6 +92,10 @@ def check_sentinel(d: str) -> str:
 
 
 def main() -> None:
+    # JSON-RPC speaks UTF-8. On Windows a piped stdout defaults to the console code page (cp1252), which
+    # turned a reply's em dash into byte 0x97 and broke the reader on the other end (H5b e2e, 2026-11-08).
+    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
     d = ipc_dir()
     req_path = os.path.join(d, "request.json")
     tmp_path = os.path.join(d, "request.json.tmp")

@@ -1,4 +1,5 @@
 #include "engine/StemSeparator.h"
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include "agent/ServiceRegistry.h"
 #include "agent/GuestServiceClient.h"
 #include "engine/MediaAdmission.h"
@@ -65,7 +66,7 @@ bool validateStemWave(const juce::File& file, const juce::File& containingDirect
         return false;
     }
     juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formats);
     auto reader = std::unique_ptr<juce::AudioFormatReader>(formats.createReaderFor(file));
     if (!reader || reader->numChannels == 0 || reader->sampleRate <= 0.0
         || reader->lengthInSamples <= 0) {
@@ -477,7 +478,7 @@ StemSeparationResult StemSeparator::separateAudioFile(const juce::File& inputFil
     }
 
     juce::AudioFormatManager formatManager;
-    formatManager.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formatManager);
     std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(inputFile));
     if (!reader) {
         StemSeparationResult res;

@@ -11,11 +11,13 @@
  *                    so a second press can never start a second run.
  *   applyFinish()    takes one background and one text colour from the active Finish.
  *
- * WHY THE PANEL PAINTS ITS OWN BACKGROUND (R35, 2026-11-06)
+ * WHY THE PANEL PAINTS ITS OWN BACKGROUND (R35, 2026-11-06; N30, 2026-11-07)
  *   Sowily: "the coloring of the text in the AI settings was not highly readable." Tocco's widgets
  *   default to white text, and this was the one dialog that left JUCE's default light grey behind
  *   it: 1.5:1, when 4.5:1 is the minimum. So text and background now come from the same Finish
- *   as a pair, stored together, and can never drift apart.
+ *   as a pair, stored together, and can never drift apart. N30: Sowily then said the plain
+ *   background "does not match the app's appearance", so the window is the Finish's metal and
+ *   only the text sits on plates of that reading surface.
  */
 #include <ui/ConnectAiWindow.h>
 #include <ui/MetalLookAndFeel.h>
@@ -31,6 +33,7 @@ constexpr int kTickColumn = 290;
 constexpr int kToolsColumn = 170;
 constexpr float kTickSize = 20.0f;
 constexpr float kTextSize = 17.0f;   // never smaller than the rest of Tocco's text
+constexpr int kPlateMargin = 6;      // N30: how far a reading plate reaches past its text
 
 /** The connector installed beside Tocco: the program each AI app will start. */
 juce::File connectorBesideTocco() {
@@ -48,14 +51,7 @@ juce::String statusFor(const AiApp& app, const AiHome& home, const juce::File& c
     }
 }
 
-/**
- * The surface text sits on. Not the brushed metal: its bands shift under wrapped lines of
- * reading text. The light end of a light Finish, the dark band of a dark one: the most contrast
- * each Finish's ink can have, in all five.
- */
-juce::Colour readingSurface(const Finish& finish) {
-    return finish.isDark ? finish.c : finish.a;
-}
+// readingSurface(): see ui/Finish.h (shared with the Words window, H2).
 
 /** A tick box whose words stay at full strength when the row is unavailable. JUCE fades them to
     half, which on a stranger's PC would be most of this list. The status beside it says why. */
@@ -116,8 +112,14 @@ public:
         setSize(kWindowWidth, preferredHeight());
     }
 
+    /** N30, Sowily: "it does not match the app's appearance." The window is the Finish's own metal,
+        like every other Tocco panel; the words sit on plates of the reading surface, so their
+        contrast is what R35 measured. mFinish, never the live Finish: see applyFinish(). */
     void paint(juce::Graphics& g) override {
-        g.fillAll(readingSurface(mFinish));   // mFinish, never the live Finish: see applyFinish()
+        MetalLookAndFeel::drawMetalPanel(g, getLocalBounds().toFloat(), mFinish, true, 0.0f);
+        g.setColour(readingSurface(mFinish));
+        for (auto* part : textAreas())
+            g.fillRoundedRectangle(part->getBounds().expanded(kPlateMargin).toFloat(), 6.0f);
     }
 
     /** Runs when the panel gets a look at all, including the first time, so tests and real use agree. */
@@ -162,6 +164,11 @@ private:
         mCopy.onClick = [this] { copySnippet(); };
         mCopyLocation.onClick = [this] { copyLocation(); };
         for (auto* b : allButtons()) addAndMakeVisible(*b);
+    }
+
+    /** Everything that holds reading text, each drawn on its own plate. */
+    std::vector<juce::Component*> textAreas() {
+        return {&mIntro, &mRowsView, &mToolsNote, &mChatGpt, &mNotListed, &mResults};
     }
 
     std::vector<juce::TextButton*> allButtons() {

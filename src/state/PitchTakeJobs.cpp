@@ -4,11 +4,18 @@
  * Original files are never overwritten. Each attempt owns a UUID output file.
  */
 #include <state/CommandVocabulary.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <state/PitchTakeJobs.h>
 #include <agent/SongSwitch.h>
 #include <theory/TuningMath.h>
 #include <engine/PitchRevision.h>
 #include <engine/PitchInputLimits.h>
+#include <engine/NoteKeyReading.h>    // Hearing H1: the take's own key
+#include <engine/DeliveryReading.h>   // Hearing H4: how the take was sung
+#include <state/IdeaSpotting.h>        // Hearing H5b: the musical ideas in the take
+#include <state/MusicalIdeas.h>
+#include <state/FitChecks.h>           // Hearing H5d: the part against the vocal and the sheet
+#include <state/CapturedTakeClock.h>
 #include <juce_cryptography/juce_cryptography.h>
 #include <stdexcept>
 
@@ -96,7 +103,7 @@ private:
 
 /** Bounds decoded audio to 120 seconds, stereo, 96 kHz and 96 MiB before allocation. */
 bool readSource(const PitchRequest& q, juce::AudioBuffer<float>& buffer, double& rate, std::string& error) {
-    juce::AudioFormatManager formats; formats.registerBasicFormats();
+    juce::AudioFormatManager formats; MusiqueBox::registerToccoFormats(formats);
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(juce::File(q.sourcePath)));
     error = pitchInputRefusal(reader.get());
     if (!error.empty()) return false;
@@ -191,11 +198,67 @@ bool targetKey(PitchProfile& profile, const PitchRequest& q, std::string& error)
 }
 
 /** Keep the analysis window near 46 ms and hop near 12 ms at every admitted rate. */
-PitchProfile analyzeSource(const PitchRequest& q, const juce::AudioBuffer<float>& source, double rate) {
+PitchAnalyzer::Options pitchOptionsFor(double rate) {
     PitchAnalyzer::Options options;
     options.frameSize = std::max(256, static_cast<int>(std::round(2048 * rate / 44100)));
     options.hopSize = std::max(1, static_cast<int>(std::round(512 * rate / 44100)));
-    return PitchAnalyzer::analyzeBuffer(source, rate, q.region, q.sourceTake, q.tuning, options);
+    return options;
+}
+
+/** Loudness (dB, RMS of all channels) of `length` samples from `from`; -120 for silence. */
+float windowLevelDb(const juce::AudioBuffer<float>& audio, int from, int length) {
+    const int to = std::min(audio.getNumSamples(), from + length);
+    double sum = 0; int n = 0;
+    for (int ch = 0; ch < audio.getNumChannels(); ++ch)
+        for (int i = from; i < to; ++i) { const double v = audio.getSample(ch, i); sum += v * v; ++n; }
+    return n > 0 && sum > 0 ? static_cast<float>(10.0 * std::log10(sum / n)) : -120.0f;
+}
+
+PitchProfile analyzeSource(const PitchRequest& q, const juce::AudioBuffer<float>& source, double rate) {
+    return PitchAnalyzer::analyzeBuffer(source, rate, q.region, q.sourceTake, q.tuning, pitchOptionsFor(rate));
+}
+
+/**
+ * Hearing H1: the notes of a take of any length up to 20 minutes. A 261 s vocal was refused at
+ * 120 s, so the AI scoring it could not read its second half. The take is read 60 s at a time and
+ * each piece reads one analysis window past its end, so every frame sees exactly the samples a
+ * whole-file read would: same answer, but only one piece is ever in memory.
+ * Input: the request, its job's cancel and progress hooks, and optionally `levels`, which then gets
+ * each frame's loudness (dB, over the frame's own hop; Hearing H4).
+ * Output: true and `profile`, or false and `error`. Side effects: reads the source file.
+ */
+template <class Cancelled, class Progress>
+bool analyzeSourceInPieces(const PitchRequest& q, Cancelled cancelled, Progress progress,
+                           PitchProfile& profile, std::string& error, std::vector<float>* levels = nullptr) {
+    juce::AudioFormatManager formats; MusiqueBox::registerToccoFormats(formats);
+    std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(juce::File(q.sourcePath)));
+    error = pitchAnalysisRefusal(reader.get());
+    if (!error.empty()) return false;
+    const double rate = reader->sampleRate;
+    const auto options = pitchOptionsFor(rate);
+    const juce::int64 total = reader->lengthInSamples, hop = options.hopSize;
+    const juce::int64 piece = hop * ((static_cast<juce::int64>(60 * rate) + hop - 1) / hop);   // whole hops, so the frame grid never shifts
+    profile = {}; profile.regionId = q.region; profile.takeId = q.sourceTake; profile.sampleRate = rate;
+    juce::AudioBuffer<float> buffer;
+    for (juce::int64 start = 0; start < total; start += piece) {
+        if (cancelled()) { error = "Pitch analysis cancelled."; return false; }
+        const int count = static_cast<int>(std::min<juce::int64>(total - start, piece + options.frameSize));
+        buffer.setSize(static_cast<int>(reader->numChannels), count, false, false, true);
+        if (!reader->read(&buffer, 0, count, start, true, true)) { error = "Pitch source could not be decoded."; return false; }
+        const auto part = PitchAnalyzer::analyzeBuffer(buffer, rate, q.region, q.sourceTake, q.tuning, options);
+        for (auto frame : part.frames) {
+            const auto at = std::llround(frame.timeSec * rate);
+            if (at >= piece) break;                      // the next piece reads this one
+            frame.timeSec = static_cast<double>(start + at) / rate;
+            profile.frames.push_back(frame);
+            // One hop, not the 46 ms pitch window: that window reaches ahead, and every phrase entry read
+            // from it came out up to 46 ms early. One hop starts where the frame starts.
+            if (levels != nullptr) levels->push_back(windowLevelDb(buffer, static_cast<int>(at), options.hopSize));
+        }
+        progress(0.3f + 0.6f * static_cast<float>(std::min(total, start + piece)) / static_cast<float>(total));
+    }
+    profile.noteEvents = PitchAnalyzer::segmentNotes(profile.frames, rate, options.hopSize, q.tuning, options.confidenceFloor);
+    return true;
 }
 
 /** Analyze fresh input, or use the explicitly edited current profile. */
@@ -359,30 +422,180 @@ std::string quantizePitchProfileToKey(PitchProfile& profile, const ProjectState&
     std::string error; targetKey(profile, q, error); return error;
 }
 
+/** The read-only request for one take of an audio region; refusals fill `error` and return false. */
+static bool analysisRequest(const ProjectState& project, const std::string& regionId, const std::string& takeId,
+                     const Region*& selected, PitchRequest& q, std::string& error) {
+    selected = nullptr;
+    for (const auto& track : project.tracks) for (const auto& region : track.regions)
+        if (region.id == regionId) selected = &region;
+    if (!selected || selected->type != RegionType::Audio) { error = "Select an audio region for pitch analysis."; return false; }
+    Region captured = *selected; retainOriginalTake(captured);
+    const auto id = takeId.empty() ? captured.activeTakeId : takeId;
+    const auto take = std::find_if(captured.takes.begin(), captured.takes.end(), [&](const Take& t) { return t.takeId == id; });
+    if (take == captured.takes.end()) { error = "Pitch analysis source take is missing."; return false; }
+    if (!knownPitchTuning(project,project.projectTuning)) { error="Pitch target tuning is unavailable."; return false; }
+    q = makeRequest(project, *selected, *take, "");
+    return true;
+}
+
 std::string enqueuePitchAnalysis(const ProjectState& project, const std::string& regionId, const std::string& takeId,
         std::function<void(const Job&)> completion, std::string& error) {
     error.clear();
     try {
-        const Region* selected = nullptr;
-        for (const auto& track : project.tracks) for (const auto& region : track.regions)
-            if (region.id == regionId) selected = &region;
-        if (!selected || selected->type != RegionType::Audio) { error = "Select an audio region for pitch analysis."; return {}; }
-        Region captured = *selected; retainOriginalTake(captured);
-        const auto id = takeId.empty() ? captured.activeTakeId : takeId;
-        const auto take = std::find_if(captured.takes.begin(), captured.takes.end(), [&](const Take& t) { return t.takeId == id; });
-        if (take == captured.takes.end()) { error = "Pitch analysis source take is missing."; return {}; }
-        if (!knownPitchTuning(project,project.projectTuning)) { error="Pitch target tuning is unavailable."; return {}; }
-        auto q = makeRequest(project, *selected, *take, ""); ++(*q.revisionToken);
+        const Region* selected = nullptr; PitchRequest q;
+        if (!analysisRequest(project, regionId, takeId, selected, q, error)) return {};
+        ++(*q.revisionToken);
         return JobQueue::getSharedJobQueue().enqueue("pitch_analyze", "Analyze pitch: " + q.label, 2,
             [q](auto cancelled, auto progress, std::string& failure, std::string& output) {
-                juce::AudioBuffer<float> buffer; double rate = 0;
-                if (!readSource(q, buffer, rate, failure) || cancelled()) return false;
-                progress(.3f); auto profile = analyzeSource(q, buffer, rate);
+                PitchProfile profile;
+                progress(.05f);
+                if (!analyzeSourceInPieces(q, cancelled, progress, profile, failure) || cancelled()) return false;
                 targetDeclaredTuning(profile, q);
                 if (cancelled() || !sourceUnchanged(q)) { failure = "Pitch analysis cancelled or source changed."; return false; }
                 auto value = profile.toVar(); value.getDynamicObject()->setProperty("source_sha256", juce::SHA256(juce::File(q.sourcePath)).toHexString());
+                value.getDynamicObject()->setProperty("key_reading", keyReadingToVar(readKeyFromNotes(profile.noteEvents)));
                 output = juce::JSON::toString(value, true).toStdString(); progress(1); return true;
             }, std::move(completion));
     } catch (const std::exception& e) { error = std::string("Cannot analyze pitch: ") + e.what(); return {}; }
+}
+
+/**
+ * Hearing H4: where this take sits in the song, so phrase entries can be read against the beat.
+ * Only for a take that plays at its own speed, once: a looped, time-stretched or tempo-captured take
+ * maps to the song in ways this does not follow yet, so it says so instead of guessing.
+ * Called on the message thread; the result copies what it needs and is safe on the job thread.
+ */
+static DeliveryClock deliveryClock(const ProjectState& project, const Region& region) {
+    DeliveryClock clock;
+    clock.beatsPerBar = std::max(1, project.timeSignatureNumerator);
+    const bool stretched = region.loopOriginalBpm > 0 && std::abs(region.loopOriginalBpm - project.bpm) > 0.01;
+    if (region.loopEnabled || stretched || hasNativeCapturedTake(region)) {
+        clock.whyUnknown = "This take is looped, time-stretched or recorded against its own tempo map, and Tocco does "
+                           "not yet follow those to the song's beat.";
+        return clock;
+    }
+    const TempoMap map = project.tempoMap; const double bpm = project.bpm;
+    const double startSec = map.beatsToSeconds(region.startBeat, bpm);
+    const double clipSec = TempoMap{}.beatsToSeconds(region.clipStartBeat, bpm);   // as CapturedTakeClock reads it
+    clock.beatAt = [=](double takeSec) { return map.secondsToBeats(startSec + takeSec - clipSec, bpm); };
+    clock.secondAt = [=](double beat) { return map.beatsToSeconds(beat, bpm) - startSec + clipSec; };
+    if (!project.timeSignatureMap.events.empty())
+        clock.barsNote = "Bars are counted in the song's first meter; later meter changes are not followed.";
+    return clock;
+}
+
+std::string enqueueDeliveryReading(const ProjectState& project, const std::string& regionId, const std::string& takeId,
+        std::function<void(const Job&)> completion, std::string& error) {
+    error.clear();
+    try {
+        const Region* selected = nullptr; PitchRequest q;
+        if (!analysisRequest(project, regionId, takeId, selected, q, error)) return {};
+        const auto clock = deliveryClock(project, *selected);
+        return JobQueue::getSharedJobQueue().enqueue("delivery_read", "Read delivery: " + q.label, 2,
+            [q, clock](auto cancelled, auto progress, std::string& failure, std::string& output) {
+                PitchProfile profile; std::vector<float> levels;
+                progress(.05f);
+                if (!analyzeSourceInPieces(q, cancelled, progress, profile, failure, &levels) || cancelled()) return false;
+                if (!sourceUnchanged(q)) { failure = "The take changed while it was being read; read it again."; return false; }
+                const double hopSec = static_cast<double>(pitchOptionsFor(profile.sampleRate).hopSize) / profile.sampleRate;
+                const auto reading = readDelivery(profile.frames, levels, hopSec, profile.noteEvents, clock);
+                output = deliveryText(reading) + "\nSource: take " + q.sourceTake + ", sha256 "
+                       + juce::SHA256(juce::File(q.sourcePath)).toHexString().toStdString() + ".\n";
+                progress(1); return true;
+            }, std::move(completion));
+    } catch (const std::exception& e) { error = std::string("Cannot read delivery: ") + e.what(); return {}; }
+}
+/** Hearing H5b: the musical ideas Tocco can see in a take's notes, by moment. Read-only job, plain text.
+ *  The catalogue is read on the job thread when the notes are ready, so the person's latest word on an idea
+ *  (checked, or wrong and left out) is the one used. */
+std::string enqueueIdeaSpotting(const ProjectState& project, const std::string& regionId, const std::string& takeId,
+        std::function<void(const Job&)> completion, std::string& error) {
+    error.clear();
+    try {
+        const Region* selected = nullptr; PitchRequest q;
+        if (!analysisRequest(project, regionId, takeId, selected, q, error)) return {};
+        const auto clock = deliveryClock(project, *selected);
+        return JobQueue::getSharedJobQueue().enqueue("ideas_spot", "Listen for musical ideas: " + q.label, 2,
+            [q, clock](auto cancelled, auto progress, std::string& failure, std::string& output) {
+                PitchProfile profile; std::vector<float> levels;
+                progress(.05f);
+                if (!analyzeSourceInPieces(q, cancelled, progress, profile, failure, &levels) || cancelled()) return false;
+                if (!sourceUnchanged(q)) { failure = "The take changed while it was being read; read it again."; return false; }
+                size_t setAside = 0;
+                const auto sung = audibleNotes(profile.noteEvents, profile.frames, levels, setAside);
+                std::string catalogueError;
+                const auto catalogue = loadMusicalIdeas(catalogueError);
+                output = spottedIdeasText(spotIdeas(sung), catalogue, clock, profile.noteEvents.size(), setAside);
+                if (!catalogueError.empty()) output += "The catalogue file could not be read (" + catalogueError
+                    + "); ideas are named as Tocco ships them.\n";
+                output += "Source: take " + q.sourceTake + ", sha256 "
+                        + juce::SHA256(juce::File(q.sourcePath)).toHexString().toStdString() + ".\n";
+                progress(1); return true;
+            }, std::move(completion));
+    } catch (const std::exception& e) { error = std::string("Cannot listen for musical ideas: ") + e.what(); return {}; }
+}
+/** Hearing H5d: the part's notes on the song's beats (only what the region plays: notes past its end are not heard),
+ *  or "" with `error` set. Called on the message thread. */
+static bool partNotes(const ProjectState& project, const std::string& partId, std::vector<FitNote>& out,
+                      std::string& name, std::string& error) {
+    for (const auto& track : project.tracks)
+        for (const auto& region : track.regions) {
+            if (region.id != partId) continue;
+            if (region.type != RegionType::Midi) { error = "Region " + partId + " is not a part with notes (a MIDI region)."; return false; }
+            for (const auto& n : region.midiNotes) {
+                if (n.startBeat >= region.lengthBeats || n.lengthBeats <= 0) continue;
+                out.push_back({region.startBeat + n.startBeat, region.startBeat + std::min(n.startBeat + n.lengthBeats, region.lengthBeats),
+                               n.pitch, n.velocity});
+            }
+            name = "\"" + track.name + "\" (region " + partId + ")" + (region.loopEnabled ? ", its loop repeats not counted" : "");
+            if (out.empty()) { error = "The part " + name + " has no notes to check."; return false; }
+            return true;
+        }
+    error = "There is no region " + partId + ".";
+    return false;
+}
+
+/** The sheet's turn points on this recording, on the song's beats. */
+static std::vector<FitTurn> sheetTurns(const ProjectState& project, const std::string& vocalId, const DeliveryClock& clock) {
+    std::vector<FitTurn> out;
+    for (const auto& p : project.heardSheet)
+        if (p.regionId == vocalId && p.kind == "turn") out.push_back({p.id, p.text, clock.beatAt(p.atSeconds), p.atSeconds});
+    return out;
+}
+
+/** The sung notes and phrases, moved from take seconds onto the song's beats. Job thread. */
+static void sungOnBeats(const PitchProfile& profile, const DeliveryReading& reading, const DeliveryClock& clock, FitInput& in) {
+    for (const auto& n : profile.noteEvents)
+        in.sung.push_back({clock.beatAt(n.startSec), clock.beatAt(n.startSec + n.durationSec), n.targetPitch, 0.8f});
+    for (const auto& p : reading.phrases) in.phrases.push_back({clock.beatAt(p.start), clock.beatAt(p.end), p.againstTypicalDb});
+}
+
+std::string enqueueFitCheck(const ProjectState& project, const std::string& vocalId, const std::string& partId,
+        std::function<void(const Job&)> completion, std::string& error) {
+    error.clear();
+    try {
+        const Region* selected = nullptr; PitchRequest q;
+        if (!analysisRequest(project, vocalId, "", selected, q, error)) return {};
+        const auto clock = deliveryClock(project, *selected);
+        if (!clock.beatAt) { error = "The fit was not checked. " + clock.whyUnknown; return {}; }
+        FitInput in;
+        if (!partNotes(project, partId, in.part, in.partName, error)) return {};
+        in.turns = sheetTurns(project, vocalId, clock);
+        in.beatsPerBar = clock.beatsPerBar;
+        for (const auto& track : project.tracks)
+            for (const auto& region : track.regions) if (region.id == vocalId) in.vocalName = "\"" + track.name + "\" (region " + vocalId + ")";
+        return JobQueue::getSharedJobQueue().enqueue("fit_check", "Check the fit: " + q.label, 2,
+            [q, clock, in](auto cancelled, auto progress, std::string& failure, std::string& output) mutable {
+                PitchProfile profile; std::vector<float> levels;
+                progress(.05f);
+                if (!analyzeSourceInPieces(q, cancelled, progress, profile, failure, &levels) || cancelled()) return false;
+                if (!sourceUnchanged(q)) { failure = "The take changed while it was being read; check again."; return false; }
+                const double hopSec = static_cast<double>(pitchOptionsFor(profile.sampleRate).hopSize) / profile.sampleRate;
+                sungOnBeats(profile, readDelivery(profile.frames, levels, hopSec, profile.noteEvents, clock), clock, in);
+                output = fitCheckText(in) + (clock.barsNote.empty() ? std::string() : clock.barsNote + "\n")
+                       + "Source: take " + q.sourceTake + ", sha256 " + juce::SHA256(juce::File(q.sourcePath)).toHexString().toStdString() + ".\n";
+                progress(1); return true;
+            }, std::move(completion));
+    } catch (const std::exception& e) { error = std::string("Cannot check the fit: ") + e.what(); return {}; }
 }
 } // namespace MusiqueBox

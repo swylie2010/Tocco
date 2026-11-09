@@ -58,6 +58,7 @@ Music theory (built in, offline):
 
 Listening:
 - listen renders a range and measures loudness (LUFS), true peak, clipping and brightness. It cannot yet name chords or key in polyphonic audio; for harmony, read the notes.
+- Before writing for a recorded vocal, call what_can_you_hear: it says what Tocco can and cannot hear in this song.
 
 If calls wait or time out, a pop-up may be open in the window: list_dialogs shows it, answer_dialog presses one of its buttons.
 
@@ -66,11 +67,11 @@ With a person: say what you intend before large changes, treat their notes as so
 /** Tool names the instructions promise, so the conformance test can check each one is
     really in tools/list. Operation names (propose_voicings, ...) are checked separately
     against the musical-operation catalogue. */
-inline constexpr std::array<std::string_view, 18> kToolsNamedInInstructions{
+inline constexpr std::array<std::string_view, 19> kToolsNamedInInstructions{
     "get_selected_musical_context", "set_selection", "get_state_delta", "get_shadow_state",
     "search_help", "add_track", "create_midi_region", "add_notes",
     "list_instrument_presets", "set_track_instrument", "request_musical_options",
     "list_musical_operations", "submit_musical_option", "render_musical_proposal",
-    "accept_musical_proposal", "listen", "list_dialogs", "answer_dialog"};
+    "accept_musical_proposal", "listen", "list_dialogs", "answer_dialog", "what_can_you_hear"};
 
 } // namespace mcp_handshake

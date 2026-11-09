@@ -1,4 +1,5 @@
 #include <practice/LessonService.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <remote/RemoteService.h>
 #include <state/MovieJobs.h>
 #include <state/MoviePersistence.h>
@@ -17,6 +18,7 @@
 #include <agent/McpToolResult.h>
 #include <agent/ValueRules.h>
 #include <agent/DialogControl.h>
+#include <agent/HearingCheck.h>   // Hearing H1: what_can_you_hear
 #include <agent/OpenedSongTidy.h>
 #include <atomic>
 #include <cmath>
@@ -48,6 +50,12 @@
 #include <engine/FreezeCompare.h>   // F68
 #include <engine/PreviewSources.h>
 #include <state/PitchTakeJobs.h>
+#include <state/WordsReading.h>    // Hearing H2: hear_words
+#include <state/RecordingWordsCommand.h>   // Hearing H2 part 2: set_recording_words
+#include <state/HeardSheet.h>              // Hearing H3: the What I Heard sheet
+#include <state/MusicalIdeas.h>            // Hearing H5a: the catalogue of musical ideas
+#include <state/IdeaFromCorrection.h>   // Hearing H5c: corrections proposed as ideas
+#include <ui/SpeechReaderInstall.h> // Hearing H2: ask_to_install_speech_reader
 #include <state/SectionCommands.h>
 #include <state/LoopFolderRegistry.h>
 #include <state/LibraryPack.h>
@@ -5443,7 +5451,7 @@ void McpServer::initializeRegistry() {
             return stack.executeCommand(std::make_unique<DrummerForSectionsCommand>(&eng, args["track_id"].toString().toStdString()), proj);
         }});
     mRegistry.push_back({"list_drummer_styles", "The drummer styles: id, name, what each actually plays, its kit (and whether that kit is synthesized in Tocco), its own swing; plus the kit_parts names. Read-only.", false,
-        makeSchema({}, {}),
+        makeSchema({}),
         [](const juce::var&, ProjectState&, AudioEngine&, UndoStack& stack, std::string&) {
             stack.setLastResultMessage(juce::JSON::toString(drummer_tools::describeStyles(), true).toStdString());
             return true;
@@ -5953,7 +5961,7 @@ void McpServer::initializeRegistry() {
         }
     });
 
-    mRegistry.push_back({"analyze_pitch", "Analyze a monophonic take without changing it. Takes up to 120 seconds; a longer take is refused. Returns a cancellable job with notes, confidence and source SHA.", false,
+    mRegistry.push_back({"analyze_pitch", "Analyze a monophonic take without changing it. Reads takes up to 20 minutes, read whole; a longer take is refused. Returns a cancellable job with notes, confidence and source SHA.", false,
         makeSchema({{"region_id", makeProp("string", "Audio region")}, {"take_id", makeProp("string", "Optional take; active by default")}}, {"region_id"}),
         [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string& id) {
             std::string error;
@@ -5961,6 +5969,222 @@ void McpServer::initializeRegistry() {
                 args.getProperty("take_id", "").toString().toStdString(), nullptr, error);
             if (id.empty()) stack.setLastErrorMsg(error);
             return !id.empty();
+        }});
+
+    // Hearing H4: how a take was sung, at its times. Read-only job, plain text.
+    mRegistry.push_back({"hear_delivery", "Read how a recorded take was sung, without changing it: each phrase with its "
+        "time and level against the take's typical phrase (pushes / holds back), short breaks where the pitch drops out "
+        "while the voice keeps sounding, how each long note is held (vibrato width and speed, or straight), and where "
+        "each phrase comes in against the beat. Measured, never graded. Returns a cancellable job; its result is text.", false,
+        makeSchema({{"region_id", makeProp("string", "Audio region")}, {"take_id", makeProp("string", "Optional take; active by default")}}, {"region_id"}),
+        [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string& id) {
+            std::string error;
+            id = enqueueDeliveryReading(project, args.getProperty("region_id", "").toString().toStdString(),
+                args.getProperty("take_id", "").toString().toStdString(), nullptr, error);
+            if (id.empty()) stack.setLastErrorMsg(error);
+            return !id.empty();
+        }});
+
+    // Hearing H5b: the catalogue's ideas Tocco can see in a take's notes, by moment. Read-only job, plain text.
+    mRegistry.push_back({"spot_musical_ideas", "Find musical ideas from the catalogue in a recorded take's notes, "
+        "without changing it: each sigh (a phrase ending on a falling half or whole step), leap up of a fifth or more "
+        "onto a held note, falling lament line, and five-note figure sung three or more times close together, with its time, its "
+        "notes, and its bar and beat when known. Note shapes, not meanings: check the word sung at each moment "
+        "(hear_words) and read the idea (read_musical_idea) before leaning on one. Ideas the person marked wrong are "
+        "left out. Returns a cancellable job; its result is text.", false,
+        makeSchema({{"region_id", makeProp("string", "Audio region")}, {"take_id", makeProp("string", "Optional take; active by default")}}, {"region_id"}),
+        [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string& id) {
+            std::string error;
+            id = enqueueIdeaSpotting(project, args.getProperty("region_id", "").toString().toStdString(),
+                args.getProperty("take_id", "").toString().toStdString(), nullptr, error);
+            if (id.empty()) stack.setLastErrorMsg(error);
+            return !id.empty();
+        }});
+
+    // Hearing H5d: measured checks of a part against the vocal and the sheet. Read-only job, plain text.
+    mRegistry.push_back({"check_part_fit", "Check a part you wrote (a MIDI region) against a recorded vocal and the What "
+        "I Heard sheet, without changing anything. Four questions, each with what was measured and whether it holds: "
+        "room where the voice is busy (fewer notes while it sings than in its rests), busier where the voice pushes "
+        "(+3 dB phrases), a change at each turn the sheet names, and no half-step clash with the sung note. Measured, "
+        "never graded: a part may break one on purpose, but say so to the person. Fix the part and check again. "
+        "Returns a cancellable job; its result is text.", false,
+        makeSchema({{"vocal_region_id", makeProp("string", "The recorded vocal (audio region)")},
+                    {"part_region_id", makeProp("string", "The part to check (MIDI region)")}}, {"vocal_region_id", "part_region_id"}),
+        [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string& id) {
+            std::string error;
+            id = enqueueFitCheck(project, args.getProperty("vocal_region_id", "").toString().toStdString(),
+                args.getProperty("part_region_id", "").toString().toStdString(), nullptr, error);
+            if (id.empty()) stack.setLastErrorMsg(error);
+            return !id.empty();
+        }});
+
+    // Hearing H2: the words of a recorded take, read by the offline speech reader. Read-only job.
+    mRegistry.push_back({"hear_words", "Read the words of a recorded take, without changing the song: each voiced "
+        "stretch with its time and the words heard in it, words the reader was unsure of marked (?), and the stretches "
+        "where no voice was detected (never read). Read by a machine: it can mishear and can invent words over music, "
+        "so confirm doubtful words with the person. Needs a speech reader installed (see ask_to_install_speech_reader). "
+        "Returns a cancellable job; its result is text.", false,
+        makeSchema({{"region_id", makeProp("string", "Audio region")}, {"take_id", makeProp("string", "Optional take; active by default")}}, {"region_id"}),
+        [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string& id) {
+            std::string error;
+            id = enqueueWordsReading(project, args.getProperty("region_id", "").toString().toStdString(),
+                args.getProperty("take_id", "").toString().toStdString(), nullptr, error);
+            if (id.empty()) stack.setLastErrorMsg(error);
+            return !id.empty();
+        }});
+
+    // Hearing H2 part 2: words the person has agreed to go into the song, one undoable step. Tocco writes the
+    // source line itself (rule 2); the AI only says which of two honest origins the words have.
+    mRegistry.push_back({"set_recording_words", "Put words into a recording's lyrics, as one undoable step, once the "
+        "person agrees they are the words. from='speech_reader': hear_words read them and the person checked them "
+        "(correct every (?) word with them first). from='the_person': the person gave you the words. Tocco records "
+        "the source and the date beside the words. Empty words clear them. Never put in an unchecked reading.", true,
+        makeSchema({{"region_id", makeProp("string", "Audio region")},
+                    {"words", makeProp("string", "The words, as plain text; newlines between lines are kept")},
+                    {"from", makeEnumProp("string", "Where the words came from", {"speech_reader", "the_person"})}},
+                   {"region_id", "words", "from"}),
+        [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string&) {
+            const auto from = args.getProperty("from", "").toString();
+            if (from != "speech_reader" && from != "the_person") {
+                stack.setLastErrorMsg("from must be 'speech_reader' or 'the_person'."); return false;
+            }
+            const auto regionId = args.getProperty("region_id", "").toString().toStdString();
+            const Region* region = findRegion(project, regionId).second;
+            const auto source = recordingWordsSource(from == "the_person" ? WordsDoor::AiFromThePerson : WordsDoor::AiFromSpeechReader,
+                                                     region ? region->activeTakeId : "");
+            return stack.executeCommand(std::make_unique<SetRecordingWordsCommand>(
+                regionId, args.getProperty("words", "").toString().toStdString(), source), project);
+        }});
+
+    // Hearing H3: the What I Heard sheet. Meaning is never measured; the AI's reading is written where the
+    // person sees and corrects it, each point at a moment of a recording, and the person's word stands.
+    mRegistry.push_back({"read_heard_sheet", "Read the What I Heard sheet: every point (what the song is about, its "
+        "mood, where it turns), the moment of the recording it points at, who wrote it, and, where the person "
+        "changed an AI's point, what the AI had written. Read it before writing more, and after the person has looked.",
+        false, makeSchema({}),
+        [](const juce::var&, ProjectState& project, AudioEngine&, UndoStack&, std::string& out) {
+            out = heardSheetText(project);
+            return true;
+        }});
+    mRegistry.push_back({"add_heard_points", "Write what you heard onto the What I Heard sheet, one undoable step. "
+        "Each point is tied to a moment of a recording: say what you heard there, not a grade. kind is about, mood, "
+        "turn or other. The person sees the sheet in File > What I Heard and can change any point; their changes "
+        "are theirs, and you cannot change them back.", true,
+        makeSchema({{"points", makeArrayProp("object", "[{\"region_id\": \"r1\", \"at_seconds\": 42.0, \"kind\": \"turn\", "
+                                                       "\"text\": \"...\"}], up to 50 per call.")}}, {"points"}),
+        [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string&) {
+            std::vector<NewHeardPoint> adds;
+            const auto* list = args.getProperty("points", {}).getArray();
+            if (!list || list->isEmpty()) { stack.setLastErrorMsg("points must be a list of at least one point."); return false; }
+            for (const auto& item : *list) {
+                NewHeardPoint add{item.getProperty("region_id", "").toString().toStdString(),
+                                  static_cast<double>(item.getProperty("at_seconds", -1.0)),
+                                  item.getProperty("kind", "").toString().toStdString(),
+                                  item.getProperty("text", "").toString().toStdString()};
+                if (const auto why = heardMomentProblem(project, add.regionId, add.atSeconds); !why.empty()) {
+                    stack.setLastErrorMsg(why + " Nothing was added."); return false;
+                }
+                adds.push_back(std::move(add));
+            }
+            return stack.executeCommand(std::make_unique<EditHeardSheetCommand>(SheetDoor::Ai, std::move(adds),
+                                                                                 std::vector<HeardChange>{}), project);
+        }});
+    mRegistry.push_back({"change_heard_point", "Change the words of one of your own points on the What I Heard sheet, "
+        "or remove it with empty text, as one undoable step. Refused for a point the person wrote or changed: that "
+        "point is theirs; ask them, or add a point of your own.", true,
+        makeSchema({{"point_id", makeProp("string", "From read_heard_sheet, e.g. heard_3")},
+                    {"text", makeProp("string", "The new words; empty removes the point")}}, {"point_id", "text"}),
+        [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string&) {
+            std::vector<HeardChange> changes{{args.getProperty("point_id", "").toString().toStdString(),
+                                              args.getProperty("text", "").toString().toStdString()}};
+            return stack.executeCommand(std::make_unique<EditHeardSheetCommand>(SheetDoor::Ai, std::vector<NewHeardPoint>{},
+                                                                                 std::move(changes)), project);
+        }});
+
+    // Hearing H5a: the catalogue of musical ideas, the "hat" (Sowily: "We mine them for your gold"). Read freely;
+    // an AI may add, but its additions stay unchecked until the person checks them in File > Musical Ideas.
+    mRegistry.push_back({"find_musical_ideas", "Look up musical ideas by what you want the music to do or mean (e.g. "
+        "'release after holding back', 'defiant joy', 'grief'). Each idea is an ingredient used across centuries: how it "
+        "looks in notes, what it has meant, where it shows up, and whether the person has checked it. Use it to look "
+        "past your first idea; tie anything you use to a moment in this vocal. No query lists every idea.", false,
+        makeSchema({{"query", makeProp("string", "What the music should do or mean; empty lists everything")},
+                    {"limit", makeProp("number", "Most ideas to return (default 8, at most 50)")}}),
+        [](const juce::var& args, ProjectState&, AudioEngine&, UndoStack&, std::string& out) {
+            std::string error;
+            const auto all = loadMusicalIdeas(error);
+            const auto query = args.getProperty("query", "").toString().toStdString();
+            const auto limit = static_cast<size_t>(juce::jlimit(1, 50, static_cast<int>(args.getProperty("limit", query.empty() ? 50 : 8))));
+            out = musicalIdeasLookupText(findMusicalIdeas(all, query, limit), query, all.size());
+            if (!error.empty()) out += "Note: " + error + " Only the built-in ideas are shown.\n";
+            return true;
+        }});
+    mRegistry.push_back({"read_musical_idea", "Read one musical idea in full, by its id from find_musical_ideas.", false,
+        makeSchema({{"id", makeProp("string", "The idea's id, e.g. sigh")}}, {"id"}),
+        [](const juce::var& args, ProjectState&, AudioEngine&, UndoStack& stack, std::string& out) {
+            std::string error;
+            const auto id = args.getProperty("id", "").toString().toStdString();
+            for (const auto& idea : loadMusicalIdeas(error)) if (idea.id == id) { out = musicalIdeaText(idea); return true; }
+            stack.setLastErrorMsg("There is no musical idea " + id + ". find_musical_ideas lists them.");
+            return false;
+        }});
+    mRegistry.push_back({"add_musical_idea", "Add a musical idea to the catalogue. It is marked 'added by an AI' and "
+        "'unchecked' until the person checks it. Never put in a protected song's melody or words: name songs and years "
+        "only. Give a source if you have one; otherwise it is recorded as your memory.", false,
+        makeSchema({{"name", makeProp("string", "Plain words first, the scholar's word in brackets")},
+                    {"what", makeProp("string", "What it is, for someone who does not read music")},
+                    {"notes", makeProp("string", "How it looks in notes")},
+                    {"meant", makeProp("string", "What it has meant")},
+                    {"set_against", makeProp("string", "What it usually answers or contrasts with")},
+                    {"examples", makeProp("string", "Songs and moments, by name and year only")},
+                    {"source", makeProp("string", "A citable source, if any")}}, {"name", "what", "notes"}),
+        [](const juce::var& args, ProjectState&, AudioEngine&, UndoStack& stack, std::string& out) {
+            auto get = [&args](const char* key) { return args.getProperty(key, "").toString().toStdString(); };
+            MusicalIdea idea{"", get("name"), get("what"), get("notes"), get("meant"), get("set_against"), get("examples"),
+                             get("source"), "an AI", "unchecked"};
+            if (const auto why = saveMusicalIdea(idea); !why.empty()) { stack.setLastErrorMsg(why); return false; }
+            out = "Added " + idea.id + " (\"" + idea.name + "\"), unchecked until the person checks it in File > Musical Ideas.";
+            return true;
+        }});
+
+    // Hearing H5c: the person's correction on the What I Heard sheet, proposed as a catalogue idea. Tocco writes where
+    // it came from; the AI only names the point. It waits for the person's word in File > Musical Ideas.
+    mRegistry.push_back({"propose_idea_from_correction", "Propose a musical idea for the catalogue from the person's "
+        "correction on the What I Heard sheet: a point they wrote, or changed from what an AI wrote (read_heard_sheet "
+        "shows which). Say the general idea their correction teaches, not this song's melody or words. Tocco records "
+        "which point and what they wrote; the idea waits, unchecked, until the person accepts it (Checked: I agree) or "
+        "rejects it (Wrong: leave it out) in File > Musical Ideas. One idea per correction.", false,
+        makeSchema({{"point_id", makeProp("string", "The sheet point the person wrote or changed, e.g. heard_3")},
+                    {"name", makeProp("string", "Plain words first, the scholar's word in brackets")},
+                    {"what", makeProp("string", "What it is, for someone who does not read music")},
+                    {"notes", makeProp("string", "How it looks in notes")},
+                    {"meant", makeProp("string", "What it means, in the person's terms")},
+                    {"set_against", makeProp("string", "What it answers or contrasts with (e.g. what the AI first heard)")},
+                    {"examples", makeProp("string", "Other songs and moments, by name and year only")}},
+                   {"point_id", "name", "what", "notes"}),
+        [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string& out) {
+            auto get = [&args](const char* key) { return args.getProperty(key, "").toString().toStdString(); };
+            MusicalIdea idea{"", get("name"), get("what"), get("notes"), get("meant"), get("set_against"), get("examples"),
+                             "", "an AI", "unchecked"};
+            if (const auto why = proposeIdeaFromCorrection(project, get("point_id"), idea); !why.empty()) {
+                stack.setLastErrorMsg(why); return false;
+            }
+            out = "Proposed " + idea.id + " (\"" + idea.name + "\") from the person's correction " + get("point_id")
+                + ". It waits for their word in File > Musical Ideas; tell them it is there.";
+            return true;
+        }});
+
+    // Hearing H2, both doors: an AI may ASK the person to install a speech reader. The question is
+    // person-only (rule 4): answer_dialog can close it but cannot press an install button.
+    mRegistry.push_back({"ask_to_install_speech_reader", "Ask the person, in Tocco's window, to install a speech reader "
+        "so hear_words can read a vocal's words. The question lists each size (78 MB to 1.5 GB) and what it is good for; "
+        "only the person can choose one, and nothing downloads until they do. Tell the person why you are asking. "
+        "Afterwards, list_jobs shows a speech_model_install job if they chose one.", false,
+        makeSchema({}),
+        [](const juce::var&, ProjectState&, AudioEngine&, UndoStack& stack, std::string& out) {
+            const auto why = showSpeechReaderInstall("An AI");
+            if (!why.empty()) { stack.setLastErrorMsg(why); return false; }
+            out = "The question is open in Tocco's window. Only the person can choose a size; ask them to.";
+            return true;
         }});
 
     // 57. tune_take (F18 - True Pitch)
@@ -6578,7 +6802,7 @@ void McpServer::initializeRegistry() {
         "audit_project_assets",
         "Open every audio asset the project references, measure it, and report per-file peak/RMS/pitch plus any contradiction between the audio and what the project believes about it. Files that could not be opened come back measured:false and carry no measurement.",
         false,
-        makeSchema({}, {}),
+        makeSchema({}),
         [](const juce::var&, ProjectState& proj, AudioEngine&, UndoStack&, std::string& outResult) {
             AuditProjectAssetsCommand cmd;
             cmd.execute(proj);
@@ -6680,6 +6904,19 @@ void McpServer::initializeRegistry() {
             if (!obj) return false;
             int budget = static_cast<int>(obj->getProperty("budget"));
             return stack.executeCommand(std::make_unique<SetServiceBudgetCommand>(budget), proj);
+        }
+    });
+
+    // Hearing H1: the sound check (agent/HearingCheck.h). Read-only.
+    mRegistry.push_back({
+        "what_can_you_hear",
+        "Before you write music for a song, ask what Tocco can hear in it: each recording, how long it is, whether its "
+        "notes and key can be read (analyze_pitch), and which layers Tocco cannot give yet (words, delivery). "
+        "Plain text; it does not change the song.",
+        false, makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine&, UndoStack&, std::string& out) {
+            out = hearingCheck(proj);
+            return true;
         }
     });
 
@@ -8573,6 +8810,7 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
     // Set when the command ran on the message thread for us: the health line is
     // read THERE, beside the command, never from this thread (see below).
     std::optional<std::string> healthFromMessageThread;
+    std::string dialogNote;   // N15: set on the message thread when a pop-up blocks
     if (auto* mm = juce::MessageManager::getInstanceWithoutCreating()) {
         if (mm->isThisTheMessageThread()) {
             projectFilePath = mProject.projectFilePath;
@@ -8651,6 +8889,7 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
                     std::string createdId;
                     std::string errMsg;
                     std::string health;
+                    std::string dialogNote;   // N15
                     juce::WaitableEvent finishedEvent { false };
                     std::atomic<bool> cancelled{false};
                     // F73: queued -> started, or queued -> given up. Whichever side gets there
@@ -8712,6 +8951,8 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
                             // was free to change the song underneath it.
                             MusiqueBox::ScopedSlowSection slowHealth("agent: health line");
                             context->health = projectHealthLine(context->server->mProject);
+                            // N15: a read behind a waiting pop-up looked like an empty song.
+                            if (context->info.name != "list_dialogs" && context->info.name != "answer_dialog") context->dialogNote = blockingDialogNote();
                         }
                         context->projectFilePath = context->server->mProject.projectFilePath;
                     } catch (const std::exception& e) {
@@ -8752,6 +8993,7 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
                 errMsg = context->errMsg;
                 projectFilePath = context->projectFilePath;
                 if (success) healthFromMessageThread = context->health;
+                if (success) dialogNote = context->dialogNote;
             }
         } else {
             try {
@@ -8837,8 +9079,9 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
         // description to double-check is unverifiable and gets skipped; this
         // cannot be. Silent when the project is healthy (Rule 21: one function
         // computes it, every surface states it).
-        const std::string health = healthFromMessageThread ? *healthFromMessageThread
-                                                           : projectHealthLine(mProject);
+        std::string health = healthFromMessageThread ? *healthFromMessageThread
+                                                     : projectHealthLine(mProject);
+        if (!dialogNote.empty()) health = health.empty() ? dialogNote : dialogNote + " " + health;
         // R33: a JSON answer stays valid JSON -- appended words made list_dialogs unparseable --
         // so the health line rides in its own text block after it.
         const bool jsonAnswer = !msg.empty() && (msg.front() == '{' || msg.front() == '[');
@@ -9636,7 +9879,7 @@ void McpServer::executeAnalyzeAudioFile(const juce::var& reqId, const juce::var&
     }
     
     juce::AudioFormatManager fm;
-    fm.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(fm);
     std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(wavFile));
     if (reader == nullptr) {
         sendErrorResponse(reqId, -32602, "Failed to read audio file format: " + relativePath);

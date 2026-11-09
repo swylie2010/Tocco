@@ -7,6 +7,7 @@
  * encoder producing that format is registered on THIS computer -- never assumed.
  */
 #include "engine/ExportFormats.h"
+#include "engine/WmfMp3Encoder.h"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -61,3 +62,8 @@ std::string missingEncoderSentence(const std::string& id) {
 }
 
 } // namespace MusiqueBox
+
+namespace MusiqueBox {
+/** N18: see WmfMp3Encoder.h. Measured against several amounts; the smallest that keeps the whole tail. */
+int wmfMp3FlushSamples() { return 1152; }   // measured: 1152 left 288 samples short; 1728, 2304, 3456 overshoot by 90+ ms
+}

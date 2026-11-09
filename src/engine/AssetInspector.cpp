@@ -1,4 +1,5 @@
 #include "engine/AssetInspector.h"
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include "engine/SongAnalyzer.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -26,7 +27,7 @@ std::string twoDecimals(double v) {
     an empty file, which would otherwise have been "measured" as -120 dBFS. */
 bool readWholeFile(const juce::File& file, juce::AudioBuffer<float>& buf, double& sampleRateOut, std::string& reasonOut) {
     juce::AudioFormatManager mgr;
-    mgr.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(mgr);
     std::unique_ptr<juce::AudioFormatReader> reader(mgr.createReaderFor(file));
     if (!reader || reader->sampleRate <= 0.0 || reader->lengthInSamples == 0) {
         reasonOut = "Failed to open or read audio asset: '" + file.getFullPathName().toStdString() + "'.";

@@ -6,6 +6,7 @@
  */
 
 #include "state/PublishService.h"
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include "state/ProjectArchive.h"
 #include "engine/ExportFormats.h"
 #include "state/PathUtils.h"
@@ -93,7 +94,7 @@ static bool selectPublishSource(const ProjectState& current, const PublishParams
     failed -- or, worse, delivered unchecked. Export Audio can still write it. */
 static std::string undecodableDeliveryRefusal(const std::string& format) {
     juce::AudioFormatManager readers;
-    readers.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(readers);
     const auto* chosen = findExportFormat(format);
     if (chosen == nullptr || readers.findFormatForFileExtension(chosen->extension) != nullptr) return {};
     return "Finish Song checks every file it delivers by playing it back, and Tocco cannot read "
@@ -104,7 +105,7 @@ static std::string undecodableDeliveryRefusal(const std::string& format) {
 static bool verifyPublishedAudio(const juce::File& file, const OfflineRenderResult& rendered,
                                  const std::string& format, std::string& error) {
     juce::AudioFormatManager manager;
-    manager.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(manager);
     auto reader = std::unique_ptr<juce::AudioFormatReader>(manager.createReaderFor(file));
     if (!reader) {
         error = "Could not decode the finished " + format + " file; the export was not accepted.";

@@ -144,8 +144,8 @@ A **region** is a block of audio or MIDI on a track.
 Cut · Copy · Paste · Duplicate · Delete · Split at Playhead · Rename… · Join Regions · Move to Track ▸
 
 On generated audio: Regenerate (as recorded) · Regenerate (from current notes)
-On MIDI: Generate Voice from This Region… · Distribute Lyrics…
-On audio: Tune Take (True Pitch)… · Clear loop tempo (play at native speed)
+On MIDI: Generate Voice from This Region… · Distribute Lyrics… · Check Fit Against a Recording…
+On audio: Tune Take (True Pitch)… · Words… · Musical Ideas Heard… · Clear loop tempo (play at native speed)
 When there is more than one take: Select Take ▸ · Show/Hide Take Lanes · Delete Active Take
 
 **Right-click empty track space** for: Paste · Create Empty MIDI Region (MIDI tracks) · Generate Drummer Pattern (Drummer tracks).
@@ -558,7 +558,7 @@ Saving uses a staged transaction and reports failures. If it fails, keep the son
 
 The **`Jobs: N`** button lives in the status bar. Click it for a small panel headed *"Active & Recent Jobs"* showing up to four jobs, each with a title, status, a progress bar, an estimated time, and a red **Cancel**.
 
-Background jobs are used for: audio export, Tune Take, voice audition, and vocal generation.
+Background jobs are used for: audio export, Tune Take, voice audition, vocal generation, reading a recording's words, and installing a speech reader.
 
 Read each job's status and failure detail. Cancel requests cancellation; completion and cancellation can race near output commit. Check the destination before retrying.
 
@@ -688,6 +688,70 @@ the same command may make four approximate bands, explicitly labelled
 transient, voice-range, and residual. It is a filter-based editing aid, not
 instrument source separation. Each created track shows an isolation estimate
 computed from that band and the remainder of the mix.
+
+## The words of a recording
+
+Tocco can read the words of a recorded vocal with a free speech reader (whisper.cpp) that runs on this computer. Nothing you record is sent anywhere.
+
+**Install a speech reader first.** Choose **Help ▸ Install Speech Reader…** and pick a size: tiny.en (78 MB), base.en (148 MB), small.en (488 MB) or medium.en (1.5 GB). Bigger reads better and takes longer. Nothing downloads until you choose, and each download is checked before it is used. An AI can ask you with this same question, but only you can choose a size.
+
+**Read, correct, put in.** Right-click a recording ▸ **Words…**. Press **Read the Words**: the window says how far it has got, and **Stop Reading** stops it. What the reader heard appears in the window. Words it was unsure of are marked **(?)**. It can mishear, and over music it can write words nobody sang, so fix every marked word and remove the marks. Then press **Put In**. You can also just type the words yourself. Putting words in is one step that **Edit ▸ Undo** takes back (close the window first).
+
+**Where the words came from is kept.** The window and the sound check show it, for example *"Read from take take_1 by the speech reader (tiny.en), then corrected by the person in Tocco's Words window"*. An AI reads the same line, so it knows whether you checked them.
+
+For an AI: `hear_words` reads (it never changes the song), `set_recording_words` puts in words the person agreed to, and `what_can_you_hear` says whether a speech reader is installed.
+
+## What I Heard
+
+**File ▸ What I Heard…** is a sheet of what someone heard in the song: what it is about, its mood, and where it turns. Each point is tied to a moment of a recording, like *0:42.0 in "Vocal"*. Tocco never measures meaning. The sheet is where an AI writes what it thinks it heard, so you can see it and set it right.
+
+- **Change any point's words**, tick **Remove** to take a point out, or add your own at the bottom (recording, moment like `1:23.4`, kind, words). **Save** puts every change in as one step; **Edit ▸ Undo** takes it back (close the window first).
+- **A point you change is yours.** The sheet keeps what the AI had written beside it, and an AI can never change or remove it. An AI can only add points and change its own.
+- **The AI reads your changes.** After you save, an AI that reads the sheet sees each point you changed and what it had said.
+
+For an AI: `read_heard_sheet`, `add_heard_points` and `change_heard_point`; `what_can_you_hear` points to them.
+
+## Musical Ideas
+
+**File ▸ Musical Ideas…** is a catalogue of musical ideas: the ingredients music has used for centuries and keeps reshuffling, like the sigh, the lament bass, the lift into a chorus, or the stop before the hook. Each entry says what the idea is, how it looks in notes, what it has meant, what it is set against, where it shows up (songs by name and year only), and where that knowledge came from.
+
+- **Look up by meaning.** Type what you want the music to do, like *release after holding back*, and the list shows the closest ideas first.
+- **Your word on each.** Mark an idea **Checked: I agree** or **Wrong: leave it out**. An idea marked wrong is never offered to an AI.
+- **Correct or add.** Change any words and **Save**, or press **New Idea** to add your own. The 30 built-in ideas were drafted by an AI from memory and start *unchecked*; some of their examples may be wrong.
+- Your ideas live in Tocco's own data folder, not in a song, so every song and every AI sees them.
+
+For an AI: `find_musical_ideas` (by meaning; no words lists everything), `read_musical_idea`, and `add_musical_idea` (it stays unchecked until you check it). These are ideas to weigh, not recipes, and nothing here stores the melody or words of anyone's song.
+
+### Checking a part against the vocal
+
+Right-click a part (a MIDI region) ▸ **Check Fit Against a Recording…**, choose the recording, and press **Check**. Tocco reads the recording and answers four questions about the part, each with what it measured:
+
+1. **Room where the voice is busy:** does the part play fewer notes while the voice sings than in its rests?
+2. **Busier where the voice pushes:** in each phrase sung 3 dB or more above the usual, does the part play more, or harder?
+3. **A change at each turn:** for each *turn* on the What I Heard sheet, does the part change from the bar before to the bar after (how many notes, how high, how hard)?
+4. **No clash:** is the part ever a half step from the sung note, heard together?
+
+Each answer is *holds*, *does not hold*, or *not measured* (with why). There is no score. A part can break a check on purpose; the check is a question to answer, not a mistake. It also says which notes the part leans on against the notes the voice sings. Nothing in the song changes.
+
+The recording must play at the song's tempo, once: a looped or time-stretched recording is not checked, and the window says so.
+
+For an AI: `check_part_fit` runs the same check and returns the same words. Fix the part and check again.
+
+### Ideas from your corrections
+
+When you change what an AI wrote on the **What I Heard** sheet, or write a point yourself, that is a correction: something you heard that the AI did not. An AI can offer the musical idea your correction teaches to the catalogue (for example, *"not sad, defiant: the line drops low and hard"* becomes **the low defiant drop**). Tocco writes beside it which point it came from and what you wrote.
+
+Nothing is taken on trust. Open **File ▸ Musical Ideas…**: ideas waiting for your word are at the top of the list, marked *waiting for your word*, and the window says how many there are. Read each one. To accept it, choose **Checked: I agree**; to reject it, choose **Wrong: leave it out**; then press **Save**. A rejected idea is never offered to an AI. Only one idea can come from each correction.
+
+For an AI: `read_heard_sheet` shows which points are the person's; `propose_idea_from_correction` offers one.
+
+### Musical ideas heard in a recording
+
+Right-click a recording ▸ **Musical Ideas Heard…** and press **Listen**. Tocco reads the recording's notes and names the ideas from the catalogue it can see in them, each at its time (and its bar and beat, when the recording plays at the song's tempo): a **sigh** (a phrase ending on a falling half or whole step), a **leap** up of a fifth to an octave and a half onto a held note, a falling **lament line** of four or more notes, and a five-note **figure sung three or more times** close together, as a hook comes back. Notes too quiet to be singing (breath, or other sound bleeding into the recording) and notes far below where the voice sits are set aside first, and the listening says how many. Nothing in the song changes.
+
+These are shapes, not meanings. A sigh at 1:12 may be grief, or just where the tune comes to rest; the word sung there and the song decide. **Musical Ideas…** in the same window opens the catalogue, where you can read any idea named, correct it, or mark it wrong. An idea you mark wrong is left out of the next listening, and the listening says it was left out. Tocco listens for these four shapes only, so far.
+
+For an AI: `spot_musical_ideas` runs the same listening and returns the same words.
 
 ## Musical conversation saved with a song (F56)
 

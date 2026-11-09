@@ -6,6 +6,7 @@
 */
 
 #include "engine/OfflineRenderService.h"
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include "engine/WmfAacEncoder.h"
 #include "engine/WmfMp3Encoder.h"
 #include "engine/ExportFormats.h"
@@ -497,7 +498,7 @@ FreezeRenderResult OfflineRenderService::renderFreezeGeneration(
         return result;
     }
     juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formats);
     auto reader = std::unique_ptr<juce::AudioFormatReader>(formats.createReaderFor(output));
     if (!reader || reader->numChannels == 0 || reader->sampleRate <= 0.0
         || reader->lengthInSamples <= 0) {

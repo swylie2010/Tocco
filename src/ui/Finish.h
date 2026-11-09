@@ -139,4 +139,13 @@ inline const juce::Colour kStatusOk{ 0xff10B981 };
 inline const juce::Colour kStatusWarn{ 0xffF59E0B };
 inline const juce::Colour kStatusError{ 0xffEF4444 };
 
+/**
+ * The surface reading text sits on (N30/R35, first in ConnectAiWindow; shared since Hearing H2).
+ * Not the brushed metal: its bands shift under wrapped lines of reading text. The light end of a
+ * light Finish, the dark band of a dark one: the most contrast each Finish's ink can have, in all five.
+ */
+inline juce::Colour readingSurface(const Finish& finish) {
+    return finish.isDark ? finish.c : finish.a;
+}
+
 } // namespace MusiqueBox

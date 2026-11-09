@@ -1,4 +1,5 @@
 #include "LoopBrowserPanel.h"
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <state/CommandVocabulary.h>
 #include <state/LoopFolderRegistry.h>
 #include <state/LibraryPack.h>
@@ -27,7 +28,7 @@ LoopBrowserPanel::LoopBrowserPanel(ProjectState& project, AudioEngine& engine, j
 {
     writeGlobalAppLog("LoopBrowser", "Constructor entry");
     try {
-        mFormatManager.registerBasicFormats();
+        MusiqueBox::registerToccoFormats(mFormatManager);
         writeGlobalAppLog("LoopBrowser", "mFormatManager registered");
     } catch (...) {
         writeGlobalAppLog("LoopBrowser", "ERROR registering mFormatManager");

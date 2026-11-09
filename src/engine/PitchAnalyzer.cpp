@@ -227,6 +227,39 @@ PitchProfile PitchAnalyzer::analyzeBuffer(const juce::AudioBuffer<float>& buffer
     return profile;
 }
 
+namespace {
+/** Each voiced frame's pitch (MIDI) averaged over the voiced frames within `radius` of it, so a
+ *  vibrato swing evens out while a move to another note stays. Unvoiced frames get NaN. */
+std::vector<double> smoothedMidi(const std::vector<PitchFrame>& frames, size_t radius, float floor) {
+    std::vector<double> raw(frames.size(), std::nan("")), out(frames.size(), std::nan(""));
+    for (size_t k = 0; k < frames.size(); ++k)
+        if (frames[k].f0Hz > 0.0f && frames[k].confidence >= floor) raw[k] = 12.0 * std::log2(frames[k].f0Hz / 440.0);
+    for (size_t k = 0; k < frames.size(); ++k) {
+        if (std::isnan(raw[k])) continue;
+        double sum = 0; int n = 0;
+        for (size_t j = k > radius ? k - radius : 0; j <= std::min(frames.size() - 1, k + radius); ++j)
+            if (!std::isnan(raw[j])) { sum += raw[j]; ++n; }
+        out[k] = sum / n;
+    }
+    return out;
+}
+
+/** True when smoothed frames [at, at + hold) are all voiced and all at least 3/4 semitone from
+ *  `averageMidi` on the same side: the singer has moved to another note. Side effects: none. */
+bool movedAndHeld(const std::vector<double>& smooth, size_t at, size_t hold, double averageMidi) {
+    if (at + hold > smooth.size()) return false;
+    int side = 0;
+    for (size_t k = at; k < at + hold; ++k) {
+        if (std::isnan(smooth[k])) return false;
+        const double away = smooth[k] - averageMidi;
+        const int thisSide = away >= 0.75 ? 1 : away <= -0.75 ? -1 : 0;
+        if (thisSide == 0 || (side != 0 && thisSide != side)) return false;
+        side = thisSide;
+    }
+    return true;
+}
+} // namespace
+
 std::vector<PitchNoteEvent> PitchAnalyzer::segmentNotes(const std::vector<PitchFrame>& frames,
                                                          double sampleRate,
                                                          int hopSize,
@@ -236,6 +269,10 @@ std::vector<PitchNoteEvent> PitchAnalyzer::segmentNotes(const std::vector<PitchF
     if (frames.empty() || sampleRate <= 0.0) return notes;
 
     double frameDurationSec = static_cast<double>(hopSize) / sampleRate;
+    const size_t hold = static_cast<size_t>(std::max(1.0, std::ceil(0.08 / frameDurationSec)));
+    const size_t radius = static_cast<size_t>(std::max(1.0, std::ceil(0.1 / frameDurationSec)));
+    const size_t minimumSplit = 2 * radius;
+    const auto smooth = smoothedMidi(frames, radius, confidenceFloor);
 
     size_t i = 0;
     while (i < frames.size()) {
@@ -247,8 +284,19 @@ std::vector<PitchNoteEvent> PitchAnalyzer::segmentNotes(const std::vector<PitchF
         size_t startIdx = i;
         std::vector<double> voicedFrequencies;
 
+        // Hearing H1 follow-up: a note also ends where the pitch moves and stays moved, not only at
+        // silence. Before, a phrase sung without a breath came back as ONE note at its middle
+        // pitch, so the AI read one long note where the singer sang several, and tune_take pulled
+        // the whole phrase toward that one pitch. Rule: at least 3/4 of a semitone from this
+        // note's average, held for 80 ms, measured on pitch smoothed over 0.2 s so that vibrato
+        // (about 6 swings a second) evens out. A note must be 0.2 s long before it can split, so
+        // a very fast legato run can still read as fewer notes than were sung.
+        double midiSum = 0;
         while (i < frames.size() && frames[i].f0Hz > 0.0f && frames[i].confidence >= confidenceFloor) {
+            const size_t sung = i - startIdx;
+            if (sung >= minimumSplit && movedAndHeld(smooth, i, hold, midiSum / static_cast<double>(sung))) break;
             voicedFrequencies.push_back(static_cast<double>(frames[i].f0Hz));
+            midiSum += smooth[i];
             i++;
         }
 

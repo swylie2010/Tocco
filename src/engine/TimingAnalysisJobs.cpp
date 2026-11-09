@@ -1,4 +1,5 @@
 #include <engine/TimingAnalysisJobs.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <engine/MediaAdmission.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <algorithm>
@@ -14,7 +15,7 @@ std::unique_ptr<juce::AudioFormatReader> openRecording(const juce::File& file, j
                 "The take is unchanged.";
         return nullptr;
     }
-    formats.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formats);
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
     if (reader == nullptr || reader->lengthInSamples <= 0 || reader->sampleRate <= 0.0) {
         error = "The recording '" + file.getFileName().toStdString() + "' could not be read as audio. The take is unchanged.";

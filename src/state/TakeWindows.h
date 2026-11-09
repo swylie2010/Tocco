@@ -4,6 +4,7 @@
  */
 #pragma once
 #include <state/StateModels.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <state/PathUtils.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_cryptography/juce_cryptography.h>
@@ -88,7 +89,7 @@ inline std::string takeSourceRefusal(const ProjectState& project, const Region& 
     try {
         const auto file = resolveAssetPath(take.fileReference, project);
         juce::AudioFormatManager formats;
-        formats.registerBasicFormats();
+        MusiqueBox::registerToccoFormats(formats);
         std::unique_ptr<juce::AudioFormatReader> reader(file.existsAsFile() ? formats.createReaderFor(file) : nullptr);
         if (reader && reader->lengthInSamples > 0) return {};
     } catch (const std::exception& e) {

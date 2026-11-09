@@ -4,6 +4,7 @@
  * Limits: 250 MiB, 4096 files, 10 minutes per loop, 2 minutes per operation.
  */
 #include <state/LibraryPack.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <state/LoopLibrary.h>
 #include <state/LoopFolderRegistry.h>
 #include <common/AppPaths.h>
@@ -81,7 +82,7 @@ void checkCancelled(const std::function<bool()>& cancelled) {
 }
 /** Full streaming decode bounds memory independently of the file's length. */
 void decodeLoop(const juce::File& file, const std::function<bool()>& cancelled) {
-    juce::AudioFormatManager formats; formats.registerBasicFormats();
+    juce::AudioFormatManager formats; MusiqueBox::registerToccoFormats(formats);
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
     require(reader && reader->sampleRate >= 8000 && reader->sampleRate <= 192000,
             "Unsupported or unreadable loop: " + file.getFileName());

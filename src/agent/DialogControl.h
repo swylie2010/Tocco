@@ -32,4 +32,21 @@ juce::var listOpenDialogs();
  */
 bool answerOpenDialog(const std::string& dialogId, const std::string& choice, std::string& message);
 
+/**
+ * N15: one sentence naming the pop-ups that block the window, or "" when none does.
+ * Why: with Tocco relaunched, a read answered [] while "Restore Last Session" waited, which
+ * looked exactly like an empty song. Output: the sentence. Side effects: none.
+ */
+std::string blockingDialogNote();
+
+/** Hearing H2: the property that marks a question only the person may answer. */
+inline constexpr const char* kPersonOnlyDialog = "tocco_person_only";
+
+/** Marks `dialog` as the person's alone: answerOpenDialog refuses every choice but "close".
+    Why: a choice that spends the person's disk (a download) must be theirs (plan rule 4). */
+void markPersonOnlyDialog(juce::Component& dialog);
+
+/** True when `dialog` was marked person-only. Side effects: none. */
+bool isPersonOnlyDialog(const juce::Component& dialog);
+
 } // namespace MusiqueBox

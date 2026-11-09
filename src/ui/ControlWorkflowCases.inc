@@ -628,7 +628,7 @@ Heard decodeSpan(const juce::File& file, double fromSec, double toSec)
 {
     Heard heard;
     juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formats);
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
     if (!reader) { heard.error = "could not open " + file.getFullPathName().toStdString(); return heard; }
     const auto first = static_cast<juce::int64>(fromSec * reader->sampleRate);

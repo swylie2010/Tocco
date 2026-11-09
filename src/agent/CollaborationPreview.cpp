@@ -101,9 +101,10 @@ CollaborationPreview renderCollaborationPreview(const ProjectState& source,
     if (!owned(folder) || focusedSongRevision(source) != proposal.sourceRevision) {
         out.error = "Preview folder is not owned or proposal source is stale."; return out;
     }
-    out.sourceFingerprint = collaborationSourceFingerprint(source, out.error);
+    FingerprintMemo memo;   // N19: one read of each recording for this whole preview
+    out.sourceFingerprint = collaborationSourceFingerprint(source, out.error, &memo);
     if (out.sourceFingerprint.empty()) return out;
-    out.candidateFingerprint = collaborationSourceFingerprint(proposal.candidate, out.error);
+    out.candidateFingerprint = collaborationSourceFingerprint(proposal.candidate, out.error, &memo);
     if (out.candidateFingerprint.empty()) return out;
     auto began = std::chrono::steady_clock::now();
     auto deadline = [cancelled, began] {
@@ -125,8 +126,8 @@ CollaborationPreview renderCollaborationPreview(const ProjectState& source,
             failAndClean(out, folder, "Preview cancelled or original/candidate are not range-aligned.");
             return out;
         }
-        if (collaborationSourceFingerprint(source, out.error) != out.sourceFingerprint
-            || collaborationSourceFingerprint(proposal.candidate, out.error) != out.candidateFingerprint) {
+        if (collaborationSourceFingerprint(source, out.error, &memo) != out.sourceFingerprint
+            || collaborationSourceFingerprint(proposal.candidate, out.error, &memo) != out.candidateFingerprint) {
             failAndClean(out, folder, "Comparison source changed while rendering."); return out;
         }
         out.sampleRate = original.sampleRate;

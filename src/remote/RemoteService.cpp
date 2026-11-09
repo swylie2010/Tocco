@@ -6,6 +6,7 @@
 ==============================================================================
 */
 #include <remote/RemoteService.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 
 #include <agent/SongSwitch.h>
 #include <common/AppLogger.h>
@@ -365,7 +366,7 @@ bool ImportScratchCaptureCommand::execute(ProjectState& project) {
     }
 
     juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formats);
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(stagedWav));
     if (reader == nullptr) {
         mErrorMsg = "Refusal: Could not decode staged scratch audio '" + stagedWav.getFileName().toStdString() + "'.";
@@ -2152,7 +2153,7 @@ juce::var RemoteService::stageScratchCapture(const juce::File& sourceWavFile,
     }
 
     juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formats);
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(sourceWavFile));
     if (reader == nullptr) {
         return makeStatusObject("refused", "unsupported_audio_format",
@@ -2361,7 +2362,7 @@ bool RemoteService::auditionScratchCapture(const std::string& captureId,
         return false;
     }
     juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formats);
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(wavFile));
     if (reader == nullptr) {
         outError = "Refusal: Could not decode staged scratch audio for audition.";

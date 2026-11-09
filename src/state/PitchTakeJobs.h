@@ -15,6 +15,18 @@ std::string enqueuePitchTake(ProjectState&, UndoStack&, const PitchTakeOptions&,
 /** An analysis query never dirties the song. Its result includes source SHA and confidence. */
 std::string enqueuePitchAnalysis(const ProjectState&, const std::string& region, const std::string& take,
     std::function<void(const Job&)> completion, std::string& error);
+/** Hearing H4: how a take was sung (phrases, level, breaks, long notes, entries against the beat).
+ *  Read-only job; its result is plain text. */
+std::string enqueueDeliveryReading(const ProjectState&, const std::string& region, const std::string& take,
+    std::function<void(const Job&)> completion, std::string& error);
+/** Hearing H5b: the musical ideas Tocco can see in a take's notes (state/IdeaSpotting.h), by moment.
+ *  Read-only job; its result is plain text. */
+std::string enqueueIdeaSpotting(const ProjectState&, const std::string& region, const std::string& take,
+    std::function<void(const Job&)> completion, std::string& error);
+/** Hearing H5d: measured checks of a part (MIDI region) against a vocal (audio region) and the sheet's turns
+ *  (state/FitChecks.h). Read-only job; its result is plain text. */
+std::string enqueueFitCheck(const ProjectState&, const std::string& vocalRegion, const std::string& partRegion,
+    std::function<void(const Job&)> completion, std::string& error);
 /** Apply the same target-key mapping in the editor and invited render service. */
 std::string quantizePitchProfileToKey(PitchProfile&, const ProjectState&);
 }

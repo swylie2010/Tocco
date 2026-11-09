@@ -98,6 +98,13 @@ if (WIN32)
     endif()
 endif()
 
+# Every fetched library is linked static, as it always was before whisper.cpp arrived. Stated
+# here, once, for the whole project: whisper.cpp's own option() once stored "shared = ON" in
+# the cache, a later configure built Catch2 as Catch2.dll, and unit_tests.exe then would not
+# start (STATUS_DLL_NOT_FOUND). FORCE so an old cache entry cannot win. (Verovio asks for its
+# DLL by name, so this does not touch it.)
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "Tocco links every fetched library static" FORCE)
+
 # 2. Fetch Catch2 v3.4.0 (Modern C++ Test Framework)
 FetchContent_Declare(
     Catch2
@@ -106,6 +113,27 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(Catch2)
 set_property(DIRECTORY "${catch2_SOURCE_DIR}" PROPERTY EXCLUDE_FROM_ALL YES)
+
+# 2b. Hearing H2: whisper.cpp v1.9.5 (MIT), the offline speech reader, pinned by commit.
+# Sowily, 2026-11-07: "sure, let's proceed with whisper for now." It is linked ONLY into
+# ToccoWordsWorker, a separate helper program, so its minutes of full CPU and its memory stay
+# out of the song window. Built static, and for any x86-64 CPU with AVX2 (GGML_NATIVE OFF):
+# a "native" build would use this computer's newest instructions and could crash on another.
+set(WHISPER_BUILD_TESTS OFF CACHE INTERNAL "")
+set(WHISPER_BUILD_EXAMPLES OFF CACHE INTERNAL "")
+set(WHISPER_BUILD_SERVER OFF CACHE INTERNAL "")
+set(GGML_NATIVE OFF CACHE INTERNAL "")
+set(GGML_AVX ON CACHE INTERNAL "")
+set(GGML_AVX2 ON CACHE INTERNAL "")
+set(GGML_FMA ON CACHE INTERNAL "")
+set(GGML_F16C ON CACHE INTERNAL "")
+FetchContent_Declare(
+    whisper
+    GIT_REPOSITORY https://github.com/ggml-org/whisper.cpp.git
+    GIT_TAG d1be6fde11ac6e0407606b4e42fe72d34add8037   # v1.9.5
+)
+FetchContent_MakeAvailable(whisper)
+set_property(DIRECTORY "${whisper_SOURCE_DIR}" PROPERTY EXCLUDE_FROM_ALL YES)
 
 # 2a. Vendor Verovio (in-app sheet music engraving engine under LGPL)
 set(BUILD_AS_LIBRARY ON CACHE BOOL "Build Verovio as library" FORCE)
@@ -164,6 +192,13 @@ set(TOCCO_CORE_SOURCES
     src/engine/LoopAudition.cpp
     src/engine/PitchAnalyzer.cpp
     src/state/PitchTakeJobs.cpp
+    src/state/WordsReading.cpp
+    src/state/HeardSheet.cpp
+    src/state/MusicalIdeas.cpp
+    src/state/MusicalIdeasStarter.cpp
+    src/state/IdeaSpotting.cpp
+    src/state/IdeaFromCorrection.cpp
+    src/state/FitChecks.cpp
     src/engine/Tuner.cpp
     src/engine/RecordFileWriter.cpp
     src/engine/TimingRenderer.cpp
@@ -206,6 +241,12 @@ set(TOCCO_CORE_SOURCES
     src/state/TakeRecovery.cpp
     src/agent/ValueRules.cpp
     src/agent/DialogControl.cpp
+    src/ui/SpeechReaderInstall.cpp
+    src/ui/RecordingWordsWindow.cpp
+    src/ui/HeardSheetWindow.cpp
+    src/ui/MusicalIdeasWindow.cpp
+    src/ui/IdeasHeardWindow.cpp
+    src/ui/FitCheckWindow.cpp
     src/agent/McpServer.cpp
     src/agent/AiConnections.cpp
     src/agent/FocusedMusicalContext.cpp
@@ -323,6 +364,18 @@ target_include_directories(ToccoMovieWorker PRIVATE src)
 target_link_libraries(ToccoMovieWorker PRIVATE juce::juce_core juce::juce_graphics
     juce::juce_audio_formats juce::juce_cryptography juce::juce_events)
 target_compile_definitions(ToccoMovieWorker PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+# Hearing H2: the words reader runs whisper.cpp in its own program, never inside the song window.
+add_executable(ToccoWordsWorker src/app/WordsWorkerMain.cpp)
+target_include_directories(ToccoWordsWorker PRIVATE src)
+target_link_libraries(ToccoWordsWorker PRIVATE whisper juce::juce_core juce::juce_audio_basics
+    juce::juce_audio_formats)
+target_compile_definitions(ToccoWordsWorker PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+# The voice detector (Silero v6.2.0, MIT, 885 KB) ships beside the app: it is small, and with it
+# Whisper reads only where a voice is heard. It is the copy inside the pinned whisper.cpp source;
+# its SHA-256 (2aa269b7...6987) equals Hugging Face's ggml-org/whisper-vad ggml-silero-v6.2.0.bin.
+add_custom_command(TARGET ToccoWordsWorker POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${whisper_SOURCE_DIR}/models/for-tests-silero-v6.2.0-ggml.bin"
+    "$<TARGET_FILE_DIR:ToccoWordsWorker>/ggml-silero-v6.2.0.bin")
 # R32: tocco-mcp.exe, the connector an AI app starts to reach Tocco. Native (no Python),
 # installed beside Tocco.exe, answers the handshake and tool list even before a window is open.
 add_executable(ToccoMcp src/bridge/ToccoMcpMain.cpp src/bridge/ConnectorChannel.cpp src/common/AppPaths.cpp src/common/InstanceLock.cpp src/agent/AiConnections.cpp)
@@ -380,7 +433,7 @@ endfunction()
 tocco_add_app(Tocco "${TOCCO_MOCKS_DISABLED}")
 tocco_add_app(Tocco_testing "${TOCCO_MOCKS_TESTING}")
 target_compile_definitions(Tocco_testing PRIVATE TOCCO_TESTING)
-add_dependencies(Tocco ToccoMovieWorker)
+add_dependencies(Tocco ToccoMovieWorker ToccoWordsWorker)
 add_dependencies(Tocco_testing ToccoMovieWorker)
 
 # Verovio loads its fonts from a data/ folder beside the executable and links
@@ -454,6 +507,14 @@ add_executable(unit_tests
     tests/unit/test_r35_any_ai_at_the_door.cpp
     tests/unit/test_r36_second_retest.cpp
     tests/unit/test_r37_third_retest.cpp
+    tests/unit/test_hearing_h1.cpp
+    tests/unit/test_hearing_h4.cpp
+    tests/unit/test_hearing_h2.cpp
+    tests/unit/test_hearing_h3.cpp
+    tests/unit/test_hearing_h5a.cpp
+    tests/unit/test_hearing_h5b.cpp
+    tests/unit/test_hearing_h5c.cpp
+    tests/unit/test_hearing_h5d.cpp
     tests/unit/test_r32_selection.cpp
     tests/unit/test_r32_harmony.cpp
     tests/unit/test_r32_window_follows_ai.cpp
@@ -711,7 +772,7 @@ add_executable(unit_tests
     ${TOCCO_MOCKS_TESTING}
 )
 target_link_libraries(unit_tests PRIVATE Catch2::Catch2 musique_core)
-add_dependencies(unit_tests ToccoMovieWorker MovieFaultWorker)
+add_dependencies(unit_tests ToccoMovieWorker MovieFaultWorker ToccoWordsWorker)
 if(WIN32)
     target_link_libraries(unit_tests PRIVATE mfplat mfreadwrite mfuuid propsys)
 endif()
@@ -784,9 +845,10 @@ add_dependencies(Tocco control_harness_catalogue_check)
 include(GNUInstallDirs)
 
 # Install executable
-install(TARGETS Tocco ToccoMovieWorker ToccoMcp
+install(TARGETS Tocco ToccoMovieWorker ToccoWordsWorker ToccoMcp
     RUNTIME DESTINATION .
 )
+install(FILES "$<TARGET_FILE_DIR:ToccoWordsWorker>/ggml-silero-v6.2.0.bin" DESTINATION .)
 # R32: the saved tool list tocco-mcp.exe answers with while the window is closed.
 install(FILES "$<TARGET_FILE_DIR:Tocco>/tools-catalogue.json" DESTINATION .)
 
@@ -865,7 +927,7 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "AI-Native Digital Audio Workstation")
 set(CPACK_PACKAGE_VERSION_MAJOR 0)
 set(CPACK_PACKAGE_VERSION_MINOR 1)
 set(CPACK_PACKAGE_VERSION_PATCH 1)
-set(CPACK_PACKAGE_VERSION "0.1.5")
+set(CPACK_PACKAGE_VERSION "0.1.6")
 # R32: the downloaded file is Tocco-Setup.exe; the portable ZIP is named apart from it
 # (cmake/CPackOptions.cmake decides per package).
 set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CPackOptions.cmake")

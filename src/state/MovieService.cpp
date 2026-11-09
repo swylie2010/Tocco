@@ -1,6 +1,7 @@
 /* F77 MovieService: bounded, worker-owned native Windows movie I/O.
    Presentation timestamps, not nominal frame rates, select displayed frames. */
 #include "MovieService.h"
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_cryptography/juce_cryptography.h>
 #include <cmath>
@@ -420,7 +421,7 @@ MovieResult writeAlignedBlocks(const MovieReference& movie,juce::AudioFormatRead
     return {true,{}};
 }
 MovieResult alignedWav(const MovieReference& movie,const juce::File& input,const juce::File& original,const juce::File& output,const std::function<bool()>& cancelled) {
-    juce::AudioFormatManager formats;formats.registerBasicFormats();
+    juce::AudioFormatManager formats;MusiqueBox::registerToccoFormats(formats);
     std::unique_ptr<juce::AudioFormatReader> song(formats.createReaderFor(input));
     if(!song)return failure("Cannot decode rendered soundtrack WAV.");
     std::unique_ptr<juce::AudioFormatReader> reference(original.existsAsFile()?formats.createReaderFor(original):nullptr);

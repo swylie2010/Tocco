@@ -1,5 +1,6 @@
 /** F78 lessons contain authored MIDI, not executable content. Validation precedes publication. */
 #include "LessonService.h"
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <engine/LoopContentDetector.h>
 #include <common/AppPaths.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -123,7 +124,7 @@ juce::var assessLessonAudio(const Lesson& lesson, const juce::File& file, double
     try {
         require(lesson.data["assessment"].toString() == "monophonic_audio", "This lesson does not assess guitar audio");
         require(file.existsAsFile() && file.getSize() <= 48 * 1024 * 1024, "Practice audio missing or exceeds 48 MiB");
-        juce::AudioFormatManager formats; formats.registerBasicFormats();
+        juce::AudioFormatManager formats; MusiqueBox::registerToccoFormats(formats);
         std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
         require(reader != nullptr, "Unsupported practice audio");
         require(reader->numChannels == 1, "Use a mono recording of isolated guitar notes; stereo/polyphonic input not assessed");

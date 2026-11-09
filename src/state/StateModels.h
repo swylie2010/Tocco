@@ -338,6 +338,9 @@ struct Region {
     std::string separationQualityBasis;
     float separationQuality{0.0f};
     bool separationQualityAvailable{false};
+    // Hearing H2: where an audio region's words came from, written by Tocco itself (never by the caller),
+    // e.g. "Typed by the person in Tocco, 2026-11-08." Empty when the region holds no words.
+    std::string lyricsSource;
 
     // F14: Take stack and active take ID
     std::vector<Take> takes;
@@ -537,6 +540,19 @@ struct ArrangementSection {
     double lengthBeats{4.0};
 };
 
+/** Hearing H3: one point on the "What I heard" sheet -- what someone heard at a moment of a recording.
+ *  WHY: meaning is never measured (plan rule 1), so an AI's reading of the song is written down where the
+ *  person can see it and correct it, each point tied to a moment in the vocal (rule 6). */
+struct HeardPoint {
+    std::string id;            // "heard_N" from ProjectState::nextHeardPointId, never reused
+    std::string regionId;      // the recording it points at
+    double atSeconds{0.0};     // how far into that recording
+    std::string kind;          // "about", "mood", "turn" or "other"
+    std::string text;          // what the sheet says now
+    std::string writtenBy;     // "ai" or "person": who first wrote it
+    std::string aiWrote;       // set once the person changes an AI's point: what the AI had written
+};
+
 struct SongAnalysisData {
     bool hasAnalysis{false};
     std::string sourceFilePath;
@@ -667,6 +683,7 @@ struct ProjectState {
     std::string activeMasterPreset;
     std::vector<VcaGroup> vcaGroups;
     std::vector<ArrangementSection> sections;
+    std::vector<HeardPoint> heardSheet;   // Hearing H3: the "What I heard" sheet, both doors
     std::vector<CollaborationDecision> collaborationDecisions;
     std::string collaborationHistoryJson; // F56: bounded durable intentions/candidates; no preview files.
     // F54: tunings the song's notes refer to by id (see MidiNote::tuningSystemId).
@@ -691,6 +708,7 @@ struct ProjectState {
     int nextTempoEventId{1};
     int nextTimeSignatureEventId{1};
     int nextSectionId{1};
+    int nextHeardPointId{1};     // H3: "heard_N", never reused
     int nextTimingAnchorId{1}; // F48 s1: "anc_N", never reused
     int nextTimingGrooveId{1}; // F48 s3: "grv_N", never reused
 

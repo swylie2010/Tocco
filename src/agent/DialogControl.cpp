@@ -80,6 +80,12 @@ bool closeDialog(juce::Component& dialog, std::string& message) {
 
 } // namespace
 
+void markPersonOnlyDialog(juce::Component& dialog) { dialog.getProperties().set(kPersonOnlyDialog, true); }
+
+bool isPersonOnlyDialog(const juce::Component& dialog) {
+    return static_cast<bool>(dialog.getProperties().getWithDefault(kPersonOnlyDialog, false));
+}
+
 juce::var listOpenDialogs() {
     juce::Array<juce::var> list;
     auto& modal = *juce::ModalComponentManager::getInstance();
@@ -92,6 +98,9 @@ juce::var listOpenDialogs() {
         juce::Array<juce::var> buttons;
         for (auto* b : buttonsOf(*c)) buttons.add(b->getButtonText());
         row->setProperty("buttons", buttons);
+        if (isPersonOnlyDialog(*c))
+            row->setProperty("person_only", "Only the person can choose here (it spends their disk or money). "
+                                            "You may close it; you cannot press its other buttons.");
         list.add(juce::var(row.get()));
     }
     juce::DynamicObject::Ptr result = new juce::DynamicObject();
@@ -101,11 +110,29 @@ juce::var listOpenDialogs() {
     return juce::var(result.get());
 }
 
+std::string blockingDialogNote() {
+    auto& modal = *juce::ModalComponentManager::getInstance();
+    juce::StringArray titles;
+    for (auto* c : openDialogs())
+        if (modal.isModal(c)) titles.add("\"" + c->getName() + "\"");
+    if (titles.isEmpty()) return {};
+    return "A pop-up is waiting in Tocco (" + titles.joinIntoString(", ").toStdString()
+         + "), so the song may not be loaded yet and this answer may not show it. "
+           "See it with list_dialogs and answer it with answer_dialog, or ask the person.";
+}
+
 bool answerOpenDialog(const std::string& dialogId, const std::string& choice, std::string& message) {
     juce::Component* dialog = findDialog(dialogId);
     if (dialog == nullptr) { message = "No open dialog has id " + dialogId + "; list_dialogs shows the open ones."; return false; }
     const juce::String wanted = juce::String(choice).trim();
     if (wanted.equalsIgnoreCase("close")) return closeDialog(*dialog, message);
+    // Hearing H2, rule 4: a question that spends the person's disk (a speech model of up to
+    // 1.5 GB) is theirs alone. An AI may ASK it and may close it, never answer it.
+    if (isPersonOnlyDialog(*dialog)) {
+        message = "Only the person can answer \"" + dialog->getName().toStdString() + "\": it spends their disk. "
+                  "Ask them to choose in Tocco's window. You may close it with choice \"close\".";
+        return false;
+    }
     // "AI may miss, never damage": on a dialog about unsaved work, only the buttons that keep it.
     if (dialog->getName().containsIgnoreCase("unsaved") && !(wanted.equalsIgnoreCase("yes")
             || wanted.equalsIgnoreCase("save") || wanted.equalsIgnoreCase("cancel"))) {

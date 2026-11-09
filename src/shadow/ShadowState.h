@@ -56,6 +56,7 @@ namespace ProjectLimits {
     constexpr int kMaxTimeSignatureEvents = 4096;
     constexpr int kMaxSectionMarkers = 4096;
     constexpr int kMaxArrangementSections = 4096;
+    constexpr int kMaxHeardSheetPoints = 500;   // H3: equals kMaxHeardPoints in state/HeardSheet.h
     constexpr int kMaxCollaborationDecisions = 64;
     constexpr int kMaxCollaborationAffectedIds = 32;
     constexpr int kMaxDetectedChords = 65536;
@@ -77,7 +78,7 @@ namespace ProjectLimits {
         "tracks", "regions", "midiNotes", "controllerEvents", "takes",
         "automationLanes", "points", "inserts", "sends", "vcaGroups",
         "masterInserts", "masterAutomationLanes", "events", "sectionMarkers", "detectedChords",
-        "detectedTempoEvents", "sections", "collaborationDecisions", "affectedIds",
+        "detectedTempoEvents", "sections", "heardSheet", "collaborationDecisions", "affectedIds",
         "selectedRegionIds", "selectedTrackIds",
         "selectedAutomationPointIds",
         "anchors", // F48 s1: kMaxTimingAnchorsPerTake, checked before any anchor is read
@@ -725,6 +726,7 @@ inline juce::var serializeRegion(const Region& region, const std::map<std::strin
         derivedLyrics = region.lyrics;
     }
     obj->setProperty("lyrics", juce::String(derivedLyrics));
+    if (!region.lyricsSource.empty()) obj->setProperty("lyrics_source", juce::String(region.lyricsSource));
     
     if (geometries.count(region.id)) {
         juce::DynamicObject::Ptr geom = new juce::DynamicObject();
@@ -1188,6 +1190,20 @@ inline std::string serializeProject(const ProjectState& project, double playhead
         sectionsArr.add(juce::var(sectionObj.get()));
     }
     meta->setProperty("sections", sectionsArr);
+    // Hearing H3: the What I Heard sheet. Saved only when it has points, so older songs keep their exact form.
+    juce::Array<juce::var> heardArr;
+    for (const auto& point : project.heardSheet) {
+        juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+        obj->setProperty("id", juce::String(point.id));
+        obj->setProperty("region_id", juce::String(point.regionId));
+        obj->setProperty("at_seconds", point.atSeconds);
+        obj->setProperty("kind", juce::String(point.kind));
+        obj->setProperty("text", juce::String(point.text));
+        obj->setProperty("written_by", juce::String(point.writtenBy));
+        if (!point.aiWrote.empty()) obj->setProperty("ai_wrote", juce::String(point.aiWrote));
+        heardArr.add(juce::var(obj.get()));
+    }
+    if (!heardArr.isEmpty()) meta->setProperty("heard_sheet", heardArr);
     juce::Array<juce::var> decisions;
     for (const auto& d : project.collaborationDecisions) {
         juce::DynamicObject::Ptr row = new juce::DynamicObject();
@@ -1276,6 +1292,7 @@ inline std::string serializeProject(const ProjectState& project, double playhead
     meta->setProperty("next_tempo_event_id", project.nextTempoEventId);
     meta->setProperty("next_time_signature_event_id", project.nextTimeSignatureEventId);
     meta->setProperty("next_section_id", project.nextSectionId);
+    meta->setProperty("next_heard_point_id", project.nextHeardPointId);
     meta->setProperty("next_timing_anchor_id", project.nextTimingAnchorId);
     serializeTimingGrooves(*meta, project);
     meta->setProperty("metronome_enabled", project.metronomeEnabled);
@@ -1465,6 +1482,7 @@ inline Region deserializeRegion(const juce::var& var, LoadGuard* guard = nullptr
         r.loopBpmPolicy = obj->hasProperty("loop_bpm_policy") ? obj->getProperty("loop_bpm_policy").toString().toStdString() : "";
         r.transposeSemitones = obj->hasProperty("transpose_semitones") ? static_cast<int>(obj->getProperty("transpose_semitones")) : 0;
         r.lyrics = obj->hasProperty("lyrics") ? obj->getProperty("lyrics").toString().toStdString() : "";
+        r.lyricsSource = obj->hasProperty("lyrics_source") ? obj->getProperty("lyrics_source").toString().toStdString() : "";
         r.isGenerated = obj->hasProperty("is_generated") ? static_cast<bool>(obj->getProperty("is_generated")) : false;
         
         if (r.type == RegionType::Audio) {
@@ -1896,6 +1914,7 @@ inline bool checkDeclaredCounts(const juce::var& root, std::string& outError) {
         if (!checkCount(meta, "tempo_events", kMaxTempoEvents, "the tempo map", outError)) return false;
         if (!checkCount(meta, "time_signature_events", kMaxTimeSignatureEvents, "the time signature map", outError)) return false;
         if (!checkCount(meta, "sections", kMaxArrangementSections, "the arrangement", outError)) return false;
+        if (!checkCount(meta, "heard_sheet", kMaxHeardSheetPoints, "the What I Heard sheet", outError)) return false;
         if (!checkCount(meta, "collaboration_decisions", kMaxCollaborationDecisions,
                         "the collaboration record", outError)) return false;
         if (!checkCount(meta, "selected_region_ids", kMaxSelectedRegions, "the selection", outError)) return false;
@@ -2033,6 +2052,22 @@ inline bool deserializeProject(const std::string& jsonString, ProjectState& proj
             }
         }
     }
+    staged.heardSheet.clear();
+    if (auto* heard = meta->getProperty("heard_sheet").getArray()) {
+        for (const auto& item : *heard) {
+            auto* obj = item.getDynamicObject();
+            if (!obj) continue;
+            HeardPoint point;
+            point.id = obj->getProperty("id").toString().toStdString();
+            point.regionId = obj->getProperty("region_id").toString().toStdString();
+            point.atSeconds = readNumber(obj, "at_seconds", 0.0, "What I Heard point '" + point.id + "'", &guard);
+            point.kind = obj->getProperty("kind").toString().toStdString();
+            point.text = obj->getProperty("text").toString().toStdString();
+            point.writtenBy = obj->getProperty("written_by").toString().toStdString();
+            point.aiWrote = obj->getProperty("ai_wrote").toString().toStdString();
+            staged.heardSheet.push_back(std::move(point));
+        }
+    }
     staged.collaborationHistoryJson.clear();
     if (meta->hasProperty("collaboration_history")) {
         staged.collaborationHistoryJson = juce::JSON::toString(meta->getProperty("collaboration_history"), true).toStdString();
@@ -2118,6 +2153,8 @@ inline bool deserializeProject(const std::string& jsonString, ProjectState& proj
     staged.nextTempoEventId = meta->hasProperty("next_tempo_event_id") ? static_cast<int>(meta->getProperty("next_tempo_event_id")) : 1;
     staged.nextTimeSignatureEventId = meta->hasProperty("next_time_signature_event_id") ? static_cast<int>(meta->getProperty("next_time_signature_event_id")) : 1;
     staged.nextSectionId = meta->hasProperty("next_section_id") ? static_cast<int>(meta->getProperty("next_section_id")) : 1;
+    staged.nextHeardPointId = meta->hasProperty("next_heard_point_id") ? static_cast<int>(meta->getProperty("next_heard_point_id")) : 1;
+    for (const auto& point : staged.heardSheet) raisePast(staged.nextHeardPointId, point.id, {"heard_"});
     staged.sectionDeleteChoiceRemembered = meta->hasProperty("section_delete_choice_remembered") ? static_cast<bool>(meta->getProperty("section_delete_choice_remembered")) : false;
     staged.deleteSectionContentsOnDelete = meta->hasProperty("delete_section_contents_on_delete") ? static_cast<bool>(meta->getProperty("delete_section_contents_on_delete")) : false;
     for (const auto& section : staged.sections) raisePast(staged.nextSectionId, section.id, {"section_"});

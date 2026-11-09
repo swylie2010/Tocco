@@ -23,6 +23,7 @@
    --------------------------------------------------------------------------- */
 
 #include <state/CommandVocabulary.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <state/TimingMap.h>
 #include <state/TimingQuantize.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -46,7 +47,7 @@ inline TimingSourceIdentity readTimingSourceIdentity(const std::string& fileRefe
     try {
         const juce::File file = resolveAssetPath(fileReference, project);
         juce::AudioFormatManager formats;
-        formats.registerBasicFormats();
+        MusiqueBox::registerToccoFormats(formats);
         std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
         if (reader == nullptr || reader->lengthInSamples <= 0 || reader->sampleRate <= 0.0) {
             id.reason = "The recording '" + fileReference + "' could not be opened, so timing edits cannot be made against it.";

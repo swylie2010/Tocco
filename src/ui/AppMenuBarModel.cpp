@@ -87,6 +87,8 @@ juce::PopupMenu AppMenuBarModel::buildFileMenu() const {
     m.addItem(kFileExportMovie, "Finish Song: Soundtrack / Movie...");
     m.addItem(kFileArchiveProject, "Archive Project...");
     m.addItem(kFileSongNotes, "Song Notes...");
+    m.addItem(kFileWhatIHeard, "What I Heard...");
+    m.addItem(kFileMusicalIdeas, "Musical Ideas...");   // Hearing H5a: the ideas an AI draws on; the person's word on each   // Hearing H3: an AI's reading of the song, the person corrects it
     m.addSeparator();
     m.addItem(kFileProposeArrangement, "Propose Arrangement");
     m.addItem(kFileGenerateVariation, "Generate Variation");
@@ -197,6 +199,7 @@ juce::PopupMenu AppMenuBarModel::buildHelpMenu() const {
     m.addItem(kHelpLicenceReport, "Licence Report...");
     m.addItem(kHelpVerifyLoopPack, "Verify Loop Pack...");
     m.addItem(kHelpMusicalOperations, "Musical Operations...");
+    m.addItem(kHelpInstallSpeechReader, "Install Speech Reader...");
     m.addItem(kHelpAbout, "About Tocco...");
     return m;
 }
@@ -244,6 +247,8 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
         case kFileFinishSong:         invoke(mCallbacks.finishSong); break;
         case kFileArchiveProject:     invoke(mCallbacks.archiveProject); break;
         case kFileSongNotes:          invoke(mCallbacks.songNotes); break;
+        case kFileWhatIHeard:         invoke(mCallbacks.whatIHeard); break;
+        case kFileMusicalIdeas:       invoke(mCallbacks.musicalIdeas); break;
         case kFileProposeArrangement: invoke(mCallbacks.proposeArrangement); break;
         case kFileGenerateVariation:  invoke(mCallbacks.generateVariation); break;
         case kFileCompareVariation:   invoke(mCallbacks.compareVariation); break;
@@ -297,6 +302,7 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
         case kHelpLicenceReport:      invoke(mCallbacks.showLicenceReport); break;
         case kHelpVerifyLoopPack:     invoke(mCallbacks.verifyLoopPack); break;
         case kHelpMusicalOperations:  invoke(mCallbacks.showMusicalOperations); break;
+        case kHelpInstallSpeechReader: invoke(mCallbacks.installSpeechReader); break;
         case kHelpAbout:              invoke(mCallbacks.showAbout); break;
         default: break; // 0 = dismissed with no selection.
     }
@@ -313,6 +319,8 @@ bool AppMenuBarModel::hasCallbackFor(int menuItemId) const {
         case kFileFinishSong:         return static_cast<bool>(mCallbacks.finishSong);
         case kFileArchiveProject:     return static_cast<bool>(mCallbacks.archiveProject);
         case kFileSongNotes:          return static_cast<bool>(mCallbacks.songNotes);
+        case kFileWhatIHeard:         return static_cast<bool>(mCallbacks.whatIHeard);
+        case kFileMusicalIdeas:       return static_cast<bool>(mCallbacks.musicalIdeas);
         case kFileProposeArrangement: return static_cast<bool>(mCallbacks.proposeArrangement);
         case kFileGenerateVariation:  return static_cast<bool>(mCallbacks.generateVariation);
         case kFileCompareVariation:   return static_cast<bool>(mCallbacks.compareVariation);

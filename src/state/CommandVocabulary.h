@@ -1,4 +1,5 @@
 #include <juce_cryptography/juce_cryptography.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 /**
  * CommandVocabulary defines the core, undoable mutation commands for transport,
  * track structures, parameter mixing, and project sessions in MusiqueBox.
@@ -2138,7 +2139,7 @@ public:
         }
         try {
             juce::AudioFormatManager fm;
-            fm.registerBasicFormats();
+            MusiqueBox::registerToccoFormats(fm);
             std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(file));
             if (!reader) {
                 // F72: say what Tocco reads and what to do, not just that it failed.
@@ -2399,7 +2400,7 @@ public:
         
         juce::File file(region->fileReference);
         juce::AudioFormatManager fm;
-        fm.registerBasicFormats();
+        MusiqueBox::registerToccoFormats(fm);
         std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(file));
         if (reader) {
             double lenSec = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
@@ -8725,7 +8726,7 @@ public:
                             double expectedSec = project.tempoMap.beatsToSecondsSpan(
                                 reg.startBeat, reg.startBeat + reg.lengthBeats, project.bpm);
                             juce::AudioFormatManager mgr;
-                            mgr.registerBasicFormats();
+                            MusiqueBox::registerToccoFormats(mgr);
                             std::unique_ptr<juce::AudioFormatReader> reader(mgr.createReaderFor(tkFile));
                             if (reader && reader->sampleRate > 0) {
                                 double actualSec = reader->lengthInSamples / reader->sampleRate;
@@ -8907,7 +8908,7 @@ public:
             return false;
         }
         juce::AudioFormatManager formats;
-        formats.registerBasicFormats();
+        MusiqueBox::registerToccoFormats(formats);
         auto reader = std::unique_ptr<juce::AudioFormatReader>(formats.createReaderFor(targetFile));
         if (!reader || reader->numChannels == 0 || reader->sampleRate <= 0.0
             || reader->lengthInSamples <= 0) {
@@ -10523,7 +10524,7 @@ public:
                     updateProgress(0.1f);
                     juce::File audioFile(fileRefStr);
                     juce::AudioFormatManager formatManager;
-                    formatManager.registerBasicFormats();
+                    MusiqueBox::registerToccoFormats(formatManager);
                     std::unique_ptr<juce::AudioFormatReader> reader(formatManager.createReaderFor(audioFile));
 
                     if (!reader) {
@@ -13209,7 +13210,7 @@ public:
                 return false;
             }
             juce::AudioFormatManager formats;
-            formats.registerBasicFormats();
+            MusiqueBox::registerToccoFormats(formats);
             auto reader = std::unique_ptr<juce::AudioFormatReader>(formats.createReaderFor(it->second));
             if (!reader || reader->numChannels == 0 || reader->sampleRate <= 0.0
                 || reader->lengthInSamples <= 0) {
@@ -13256,7 +13257,7 @@ public:
             }
             stemRegion.startBeat = 0.0;
             juce::AudioFormatManager formats;
-            formats.registerBasicFormats();
+            MusiqueBox::registerToccoFormats(formats);
             std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(it->second));
             const double seconds = reader && reader->sampleRate > 0.0
                 ? static_cast<double>(reader->lengthInSamples) / reader->sampleRate : 0.0;

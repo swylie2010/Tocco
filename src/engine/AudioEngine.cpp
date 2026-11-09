@@ -1,5 +1,6 @@
 // Force recompile: R18 Sitting 3 sweepOrphanPassFiles
 #include <engine/AudioEngine.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <bitset>
 #include <thread>
 #include <engine/AudioStretcher.h>
@@ -194,7 +195,7 @@ AudioEngine::AudioEngine() {
         logFile.appendText(juce::Time::getCurrentTime().toString(true, true) + " [AudioEngine] " + step + "\n");
     };
     logStep("Step 1: registerBasicFormats");
-    mFormatManager.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(mFormatManager);
     mCurrentInstrumentSnapshot.store(nullptr, std::memory_order_relaxed);
     for (int i = 0; i < kMaxTracks; ++i) {
         mTrackInstrumentSnapshots[i].store(nullptr, std::memory_order_relaxed);
@@ -2929,7 +2930,7 @@ void AudioEngine::collectTakeFile(const EngineRecordTrackInfo& track, size_t pas
     }
     const WavLayout layout = scanWav(wavFile);
     juce::AudioFormatManager fm;
-    fm.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(fm);
     std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(wavFile));
     const int64_t length = reader ? reader->lengthInSamples : 0;
     writeGlobalAppLog("AudioEngine", "stopAudioRecording: path=" + path + " frames=" + std::to_string(length)
@@ -3090,7 +3091,7 @@ std::shared_ptr<const juce::AudioBuffer<float>> readStretchSource(const std::str
         return nullptr;
     }
     juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formats);
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
     if (reader == nullptr) { whyNot = name + " could not be read to stretch it."; return nullptr; }
     // Reverse fitting also holds a reversed input window while making output.
@@ -6479,12 +6480,13 @@ InstrumentSnapshot* AudioEngine::sampledSnapshotFor(int trackIndex) const {
     return snapshot;
 }
 
-float AudioEngine::nextRoundRobinDraw() {
+float AudioEngine::nextRoundRobinDraw(InstrumentSnapshot& snapshot) {
     // xorshift32: a fixed-cost, allocation-free dice roll for lorand/hirand.
-    // Seeded the same in every engine, so an offline render is repeatable.
-    uint32_t x = mRoundRobinSeed.load(std::memory_order_relaxed);
+    // Seeded the same in every new instrument, so an offline render is repeatable,
+    // and kept per instrument, so other tracks' notes never move this one's takes (N23).
+    uint32_t x = snapshot.rollSeed.load(std::memory_order_relaxed);
     x ^= x << 13; x ^= x >> 17; x ^= x << 5;
-    mRoundRobinSeed.store(x, std::memory_order_relaxed);
+    snapshot.rollSeed.store(x, std::memory_order_relaxed);
     return static_cast<float>(x >> 8) / 16777216.0f;   // [0, 1)
 }
 
@@ -6514,7 +6516,7 @@ int AudioEngine::matchSampledLayers(InstrumentSnapshot& snapshot, int pitch, flo
                                     const SampledInstrumentSound* (&out)[kMaxLayersPerNote]) {
     if (pitch < 0 || pitch > 127) return 0;
     const int velInt = static_cast<int>(std::round(velocity * 127.0f));
-    const float draw = nextRoundRobinDraw();
+    const float draw = nextRoundRobinDraw(snapshot);
     // A release belongs to the press it ends, so it reads the count without advancing it.
     auto& presses = snapshot.pressesPerKey[static_cast<size_t>(pitch)];
     const uint32_t press = releasing ? presses.load(std::memory_order_relaxed) - 1u
@@ -7075,7 +7077,7 @@ bool AudioEngine::validateAndParseSFZ(const std::string& sfzFilePath, std::vecto
     std::vector<SampledInstrumentSound> loadedSounds;
     size_t totalBytes = 0;
     juce::AudioFormatManager formatManager;
-    formatManager.registerBasicFormats();
+    MusiqueBox::registerToccoFormats(formatManager);
     std::vector<PendingSfzDecode> pending;   // F64: decoded together after every check passed
     for (const auto& region : doc.regions) {
         if (loadedSounds.size() >= 128) { outErrorMsg = "Region limit (128) exceeded."; return false; }

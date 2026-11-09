@@ -315,6 +315,9 @@ ProjectState buildFullyPopulatedProject() {
     p.nextTimingAnchorId = 42;
     p.ostinatiProjectId = "ost_42";
     p.songNotes = "Bridge: try the minor four.\nTake 3 is the keeper."; // F72
+    // Hearing H3: one AI point the person changed, so every field (ai_wrote too) is off its default.
+    p.heardSheet.push_back({"heard_6", "rgn_1", 42.5, "turn", "It opens up here.", "ai", "The key changes."});
+    p.nextHeardPointId = 7;
     p.derivedFromSource = "audio/original_mix.wav";
     p.derivationType = "variation";
     p.derivationTimestamp = "2026-08-31T09:00:00Z";
@@ -467,6 +470,7 @@ ProjectState buildFullyPopulatedProject() {
     r.loopEnabled = true;
     r.loopLengthBeats = 4.0;
     r.lyrics = "hold on";
+    r.lyricsSource = "Typed or corrected by the person in Tocco's Words window, 2026-11-08.";
     r.isGenerated = true;
     r.voiceId = "fable-tenor-v2";
     r.modelVersion = "v3.1";
@@ -624,7 +628,9 @@ TEST_CASE("R22 s3 - the state's field counts are what the serialiser was written
     // populated true above and asserted by name after load below before this number changed.
     CHECK(countFields<Take>() == 21u);
     // F61: both new flags are populated true above and asserted after load below.
-    CHECK(countFields<Region>() == 39u);
+    // 39 -> 40, Hearing H2 part 2: lyricsSource (where a recording's words came from). Carried as
+    // lyrics_source; populated above and asserted by name after load below before this number changed.
+    CHECK(countFields<Region>() == 40u);
     // 37 -> 40, F57 s1: inputChannelCount, monitorInput and midiChannel. Carried by
     // serializeTrack / deserializeTrack as input_channel_count, monitor_input and
     // midi_channel, and populated above with non-default values, so the exact round
@@ -667,7 +673,9 @@ TEST_CASE("R22 s3 - the state's field counts are what the serialiser was written
     // 69 -> 70, F72: songNotes, saved as song_notes (only when non-empty) and populated
     // above with two lines, so the exact round trip exercises it.
     // 70 -> 71, F77: movie is populated above and round-tripped below by every nested field.
-    CHECK(countFields<ProjectState>() == 71u);
+    // 71 -> 73, Hearing H3: heardSheet (saved as heard_sheet, only when it has points) and nextHeardPointId
+    // (next_heard_point_id). Populated above and asserted by name after load below before this number changed.
+    CHECK(countFields<ProjectState>() == 73u);
     CHECK(countFields<MovieReference>() == 9u);
 }
 
@@ -714,6 +722,7 @@ TEST_CASE("R22 s3 - every field of the state is known to the serialiser", "[r22]
     census("DetectedChordMarker", countFields<DetectedChordMarker>());
     census("SectionMarker", countFields<SectionMarker>());
     census("SongAnalysisData", countFields<SongAnalysisData>());
+    census("HeardPoint", countFields<HeardPoint>());   // Hearing H3
 }
 
 TEST_CASE("R22 s3 - every populated field survives a save and a load", "[r22][r22s3]") {
@@ -790,6 +799,11 @@ TEST_CASE("R22 s3 - the fields the round 28 review named by hand are saved", "[r
     REQUIRE(back.nextTempoEventId == 17);
     REQUIRE(back.tracks.at(0).regions.at(0).reversed);
     REQUIRE(back.tracks.at(0).regions.at(0).timingShortWindow);
+    REQUIRE(back.tracks.at(0).regions.at(0).lyricsSource == "Typed or corrected by the person in Tocco's Words window, 2026-11-08.");
+    REQUIRE(back.heardSheet.size() == 1);
+    REQUIRE(back.heardSheet[0].aiWrote == "The key changes.");
+    REQUIRE(back.heardSheet[0].atSeconds == 42.5);
+    REQUIRE(back.nextHeardPointId == 7);
     REQUIRE(back.tracks.at(0).regions.at(0).fixedPitch);
     REQUIRE(back.nextTimeSignatureEventId == 23);
     REQUIRE(back.tempoMap.events.size() == 2);

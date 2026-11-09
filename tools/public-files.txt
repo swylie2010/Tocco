@@ -91,6 +91,7 @@ tools/prune_test_leftovers.py
 tools/style_pack_hashes.py
 tools/gen_measurement_methods.py
 tools/make_drum_kits.py
+tools/make_gapless_mp3_fixture.py
 # Content-building tools: assets/PROVENANCE.json and THIRD-PARTY-NOTICES.txt name these as
 # how shipped sounds, loops and fixtures were made, so they ship to keep that checkable.
 tools/f52_content

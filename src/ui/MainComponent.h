@@ -351,6 +351,10 @@ public:
 
     void auditionVoice(const std::string& voiceId);
     void showTuneTakeDialog(const std::string& regionId);
+    void showRecordingWords(const std::string& regionId);   // Hearing H2 part 2: the person's Words window
+    void showIdeasHeard(const std::string& regionId);       // Hearing H5b: the ideas Tocco hears in a recording
+    void showFitCheck(const std::string& regionId);         // Hearing H5d: a part checked against a recording
+    void showWhatIHeardWindow();                            // Hearing H3: File > What I Heard...
     void checkProjectAudio();
     // R22 s2 rule 4: point at the file, or at the folder it moved to.
     void relinkMissingAudio();

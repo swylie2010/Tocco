@@ -33,6 +33,8 @@ import tempfile
 import threading
 import time
 
+from harness import parse_or_fail   # H2: Tocco's replies are another program's output
+
 ENVELOPE = {"jsonrpc", "id", "result", "error"}
 failures = []
 
@@ -94,7 +96,9 @@ def phase_smaller_set(exe, ipc_dir):
         tools, _, raw = c.send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
         names = [t["name"] for t in tools["result"]["tools"]]
         tokens = len(raw) // 4
-        check(len(names) == 51 and "find_tools" in names, f"{len(names)} tools listed, find_tools among them")
+        # 52 since Hearing H1 added what_can_you_hear to the smaller list.
+        check(len(names) == 52 and "find_tools" in names, f"{len(names)} tools listed, find_tools among them")
+        check("what_can_you_hear" in names, "the sound check is on the smaller list")
         check("set_sidechain_source" not in names, "a specialist tool is not listed")
         check(tokens < 10000, f"the list costs about {tokens} tokens")
         found, _, _ = c.send({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "find_tools", "arguments": {"query": "sidechain"}}})
@@ -276,6 +280,12 @@ def phase_retest_tools(exe, ipc_dir):
         check("holds steady" in json.dumps(reply), "N9 a ramp with nothing after it says so")
         reply, _, _ = call(c, 62, "dispatch_command", {"command_name": "search_help", "arguments": {"query": "sidechain"}})
         check("No matching help" not in json.dumps(reply), f"N25 help finds the manual: {json.dumps(reply)[:150]}")
+        # Hearing H1: the sound check answers through the real connector, in plain words.
+        reply, _, _ = call(c, 68, "dispatch_command", {"command_name": "what_can_you_hear", "arguments": {}})
+        heard = json.dumps(reply)
+        # H2: the words line names the reader if one is installed, or how the person installs one if not.
+        check("What Tocco can hear" in heard and ("ask_to_install_speech_reader" in heard or "hear_words region_id" in heard),
+              f"H1 what_can_you_hear answers: {heard[:150]}")
         # N4: a note held from beat 0 must still sound when listening from beat 8.
         call(c, 63, "dispatch_command", {"command_name": "add_track", "arguments": {"type": "midi", "id": "trk_held"}})
         call(c, 64, "dispatch_command", {"command_name": "set_track_instrument",
@@ -288,8 +298,39 @@ def phase_retest_tools(exe, ipc_dir):
                                                        "arguments": {"start_beat": 8, "end_beat": 10, "track_id": "trk_held"}})
         print("  held note:", json.dumps(heard)[:260])
         check("-120" not in json.dumps(heard), "N4 a held note is heard from the middle of it")
+        phase_running_h2_words(c)
     finally:
         c.close()
+
+
+def phase_running_h2_words(c):
+    """Hearing H2 through the real connector: hear_words refuses plainly, and the install question,
+    if Tocco has a window to show it in, cannot be answered with an install button by an AI."""
+    reply, _, _ = call(c, 90, "dispatch_command", {"command_name": "hear_words", "arguments": {"region_id": "nope"}})
+    check("There is no region nope" in json.dumps(reply), f"H2 hear_words names a missing region: {json.dumps(reply)[:150]}")
+    reply, _, _ = call(c, 91, "dispatch_command", {"command_name": "ask_to_install_speech_reader", "arguments": {}})
+    asked = json.dumps(reply)
+    if "window is not open" in asked:
+        # A headless Tocco has no window to ask in: it must say so, never pretend the person was asked.
+        check("Ask the person to open Tocco" in asked, f"H2 with no window, the ask says so: {asked[:150]}")
+        print("  (this Tocco is headless: the install question had no window, so the button guard is proven by [h2] only)")
+        return
+    check("Only the person can choose" in asked, f"H2 the install question opened: {asked[:150]}")
+    dialogs, _, _ = call(c, 92, "list_dialogs", {})
+    try:
+        rows = parse_or_fail(dialogs["result"]["content"][0]["text"], "list_dialogs text").get("dialogs", [])
+    except (RuntimeError, KeyError, IndexError, TypeError) as error:
+        check(False, f"H2 list_dialogs answered something unreadable ({error}): {json.dumps(dialogs)[:200]}")
+        return
+    row = next((r for r in rows if r.get("title") == "Install Speech Reader"), None)
+    check(row is not None and "person_only" in row, f"H2 list_dialogs marks it person-only: {json.dumps(rows)[:200]}")
+    if row is None:
+        return
+    install = next((b for b in row.get("buttons", []) if "tiny.en" in str(b)), "tiny.en (78 MB)")
+    reply, _, _ = call(c, 93, "answer_dialog", {"dialog_id": row["dialog_id"], "choice": install})
+    check("Only the person can answer" in json.dumps(reply), f"H2 an AI cannot press install: {json.dumps(reply)[:150]}")
+    reply, _, _ = call(c, 94, "answer_dialog", {"dialog_id": row["dialog_id"], "choice": "close"})
+    check("error" not in reply, f"H2 an AI can close it: {json.dumps(reply)[:150]}")
 
 
 def phase_two_at_once(exe, ipc_dir):

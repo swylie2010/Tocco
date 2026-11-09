@@ -148,6 +148,11 @@ struct InstrumentSnapshot {
     /** Presses so far, per key, for seq_length/seq_position round robin.
      *  Only the audio thread advances these (relaxed atomics, no locks). */
     std::array<std::atomic<uint32_t>, 128> pressesPerKey{};
+    /** R37 N23: this instrument's own dice for lorand/hirand. It was one engine-wide sequence,
+     *  so every other track's notes changed which take this one got: a stem (other tracks
+     *  silent) picked different takes from the mix, and the stems did not add up to it.
+     *  Starts the same for every new instrument, so a render stays repeatable. */
+    std::atomic<uint32_t> rollSeed{0x9E3779B9u};
     bool hasReleaseRecordings{false};   // set once on the message thread
 };
 
@@ -3019,8 +3024,8 @@ private:
 
     /** The track's instrument, or the engine's default one. Audio thread safe. */
     InstrumentSnapshot* sampledSnapshotFor(int trackIndex) const;
-    /** A repeatable [0,1) draw for lorand/hirand. Audio thread; no allocation. */
-    float nextRoundRobinDraw();
+    /** A repeatable [0,1) draw for lorand/hirand, from this instrument's own dice. Audio thread; no allocation. */
+    static float nextRoundRobinDraw(InstrumentSnapshot& snapshot);
     /** Fills `out` with every recording a press (or, with `releasing`, a key
      *  release) of `pitch` should start. Advances the key's press count on a
      *  press. Audio thread; no allocation. Returns how many were found. */
@@ -3032,7 +3037,6 @@ private:
     /** Plays the key-release recordings (trigger=release) for a key let go. */
     void triggerReleaseRecordings(int trackIndex, int pitch, float velocity, int offset,
                                   float attack, float release, double pitchOffsetCents);
-    std::atomic<uint32_t> mRoundRobinSeed{0x9E3779B9u};
     void triggerNoteOff(const ProcessedTrackListState* tracksState, int trackIndex, int pitch, int offset);
     /** Audio-thread controller semantics shared by live and scheduled native voices; no allocation. */
     void applyNativeController(int trackIndex, int type, int number, float value, int offset, float release);

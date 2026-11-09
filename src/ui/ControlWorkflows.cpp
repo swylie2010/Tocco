@@ -24,6 +24,7 @@
  * =============================================================================
  */
 #include <ui/ControlWorkflows.h>
+#include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 
 #include <agent/CollaborationProposals.h>
 #include <agent/FocusedMusicalContext.h>
