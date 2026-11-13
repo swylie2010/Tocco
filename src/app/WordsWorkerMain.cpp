@@ -55,10 +55,14 @@ std::vector<float> readMono16k(const juce::File& file, juce::String& error) {
     for (int c = 0; c < source.getNumChannels(); ++c)
         for (int i = 0; i < length; ++i) mono[static_cast<size_t>(i)] += source.getSample(c, i) / source.getNumChannels();
     const double ratio = reader->sampleRate / kWhisperRate;
-    std::vector<float> out(static_cast<size_t>(length / ratio) + 1);
+    // Whole output samples only: the last one would need input past the end of the file.
+    std::vector<float> out(static_cast<size_t>(std::floor((length - 1) / ratio)));
     juce::LagrangeInterpolator resampler;
-    const int made = resampler.process(ratio, mono.data(), out.data(), static_cast<int>(out.size()), length, 0);
-    out.resize(static_cast<size_t>(std::max(0, made)));
+    // R38 N46: process() returns how many INPUT samples it used, not how many it made. Resizing the
+    // output to that number padded a 48 kHz take with silence to three times its length ("Not read:
+    // 4:35.3 to 13:55.6" for a 4:39 take), and Whisper read the silence too. The output is exactly
+    // the size asked for, so it is kept as it is.
+    resampler.process(ratio, mono.data(), out.data(), static_cast<int>(out.size()), length, 0);
     return out;
 }
 

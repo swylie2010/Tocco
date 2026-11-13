@@ -1267,6 +1267,8 @@ inline std::string serializeProject(const ProjectState& project, double playhead
     // every older song's file is unchanged byte for byte.
     if (!project.movie.path.empty()) meta->setProperty("movie", serializeMovie(project.movie));
     if (!project.songNotes.empty()) meta->setProperty("song_notes", juce::String::fromUTF8(project.songNotes.c_str()));
+    // R39: the person's word on how the song walks. Written only when given, so older songs are unchanged.
+    if (!project.songFeel.empty()) meta->setProperty("song_feel", juce::String::fromUTF8(project.songFeel.c_str()));
     if (!project.ostinatiProjectId.empty()) {
         meta->setProperty("ostinati_project_id", juce::String(project.ostinatiProjectId));
     }
@@ -2211,6 +2213,10 @@ inline bool deserializeProject(const std::string& jsonString, ProjectState& proj
     { std::string movieError; if (!deserializeMovie(meta->getProperty("movie"), staged.movie, movieError)) guard.refuse(movieError); }
     staged.songNotes = meta->getProperty("song_notes").toString().toStdString();
     if (staged.songNotes.size() > kSongNotesMaxBytes) guard.refuse("Song notes exceed " + std::to_string(kSongNotesMaxBytes) + " bytes.");
+    // R39: kept as written. A word this version does not know (from a newer Tocco) is carried, not dropped:
+    // song_feel::effectiveFeel ignores it, and the next save writes it back unchanged.
+    staged.songFeel = meta->getProperty("song_feel").toString().toStdString();
+    if (staged.songFeel.size() > 64) guard.refuse("The song's feel is longer than 64 characters.");
     staged.ostinatiProjectId = meta->hasProperty("ostinati_project_id") ? meta->getProperty("ostinati_project_id").toString().toStdString() : "";
     staged.derivedFromSource = meta->hasProperty("derived_from_source") ? meta->getProperty("derived_from_source").toString().toStdString() : "";
     staged.derivationType = meta->hasProperty("derivation_type") ? meta->getProperty("derivation_type").toString().toStdString() : "";

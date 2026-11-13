@@ -188,13 +188,10 @@ bool readChoices(Context& ctx, std::vector<std::string>& assumptions, std::strin
 // ---- the cost bound, before anything runs --------------------------------------------------
 
 size_t maxOnsets(const Context& ctx, const juce::var& onsets) {
-    if (isParamRef(onsets)) {
-        size_t most = 0;
-        if (const auto* p = ctx.pack.findParameter(onsets.getProperty("param", "").toString().toStdString()))
-            for (const auto& c : p->choices) if (auto* l = c.value.getArray()) most = std::max(most, static_cast<size_t>(l->size()));
-        return most;
-    }
-    const auto* l = onsets.getArray();
+    // R38 N50: count the pulse the person CHOSE (or the pack's default). Counting the busiest
+    // choice (sixteenths) refused 16 bars of quarters as "up to 1024 notes", so the guidance's
+    // "up to 16 bars" was really 8. The choices are read before this runs (readChoices).
+    const auto* l = resolve(ctx, onsets).getArray();
     return l ? static_cast<size_t>(l->size()) : 0;
 }
 

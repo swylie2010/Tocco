@@ -411,6 +411,37 @@ void addStrategies(const std::vector<ChordGroup>& groups, const VoicingLimits& l
         out.candidates.push_back(std::move(candidate));
     }
 }
+/**
+ * R38 N48: an open voicing needs room (15 semitones or more), and the default register is only the passage's
+ * own range widened by 7 each way. Chords voiced high and close together (Bb C Eb around C5, with the bass
+ * pitch class kept) have no open voicing there, so the groove pack's off-beat stabs were never made on
+ * Claude2's song. When no register was declared and open found nothing, try once more with 12 more
+ * semitones each way, and say so. Anything that already worked is untouched: this runs only after a miss.
+ */
+void retryOpenWider(const OperationInput& in, const VoicingLimits& lim, OperationOutcome& out) {
+    if (has(in.hardConstraints, "register_low") || has(in.hardConstraints, "register_high")) return;
+    if (static_cast<int>(out.candidates.size()) >= in.maxResults) return;
+    for (const auto& c : out.candidates) if (c.strategy == "open_position") return;
+    VoicingLimits wide = lim;
+    wide.low = std::max(0, lim.low - 12); wide.high = std::min(127, lim.high + 12);
+    if (wide.high - wide.low > 48) return;
+    auto groups = buildGroups(in);
+    groups.erase(std::remove_if(groups.begin(), groups.end(), [](const auto& g) { return g.fixedInPlace; }), groups.end());
+    OperationOutcome scratch;   // a second listing's own notes stay out of the answer
+    if (groups.empty() || !applyHarmony(groups, wide, in, scratch)) return;
+    for (auto& g : groups) if (!listVoicings(g, wide, scratch)) return;
+    const auto chain = bestChain(groups, "open_position", wide, in.seed);
+    if (chain.empty()) return;
+    auto candidate = makeCandidate(groups, chain, "open_position", wide);
+    if (candidate.edits.size() > in.editCeiling) return;
+    candidate.id = std::string(1, static_cast<char>('A' + out.candidates.size()));
+    // The first try's "no open voicing fits" is no longer true; the assumption below says what changed.
+    out.unsupported.erase(std::remove(out.unsupported.begin(), out.unsupported.end(),
+                                      std::string("No open_position voicing fits every declared limit.")), out.unsupported.end());
+    out.assumptions.push_back("Open voicing needed more room: used " + pitchName(wide.low) + " to " + pitchName(wide.high)
+        + " for it (the passage's range widened by 19 semitones each way).");
+    out.candidates.push_back(std::move(candidate));
+}
 } // namespace
 
 OperationOutcome runVoicingOperation(const OperationInput& in) {
@@ -431,6 +462,7 @@ OperationOutcome runVoicingOperation(const OperationInput& in) {
     if (!applyHarmony(groups, lim, in, out)) return out;
     for (auto& g : groups) if (!listVoicings(g, lim, out)) return out;
     addStrategies(groups, lim, in, out);
+    if (out.refusal.empty()) retryOpenWider(in, lim, out);
     if (out.refusal.empty() && out.candidates.empty()) out.refusal = "No voicing option differs from the original within these limits.";
     return out;
 }

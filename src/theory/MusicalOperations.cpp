@@ -54,6 +54,7 @@ juce::var rhythmEntry() {
         {field("pulse_grid", "required, beats per grid step, 1/32..4 (0.5 = eighth notes)"),
          field("density", "required, onset count after / before, 0.25..2"),
          field("swing", "0..0.49 of a grid step, applied to every second step; default 0"),
+         field("pitch_motion", "what an ADDED note plays: repeat (default), octave (an octave up), root_fifth (the fifth above; a pickup from the fifth below)"),
          field("protected_note_ids / protect_velocity_at_least", "accents that keep their exact time, pitch and length")},
         "variants strong_pulses and off_pulses; checks: onset count, onset beats, protected accents kept, on grid");
 }

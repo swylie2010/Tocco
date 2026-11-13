@@ -5,6 +5,7 @@
  * track structures, parameter mixing, and project sessions in MusiqueBox.
  */
 #pragma once
+#include <state/SongFeel.h>   // R39: a new drummer starts in the song's feel
 #include <algorithm>
 #include <set>
 #include <memory>
@@ -1733,6 +1734,10 @@ private:
 // 2. TRACK COMMANDS
 // ==========================================
 
+/** The kit a new Drummer track plays. Named once, because the stems-folder import (R39) gives its drum notes the
+    same kit: song_feel only reads a MIDI track as drums when it plays a drum-kit sound. */
+inline constexpr const char* kDefaultDrumKitSfz = "assets/sounds/drum_kit/ColomboADK FreePats 20200530.sfz";
+
 class AddTrackCommand : public DescriptiveCommand {
 public:
     AddTrackCommand(std::string id, std::string name, TrackType type) 
@@ -1770,8 +1775,9 @@ public:
         }
         Track newTrack{mId, mName, mType, 0.0f, 0.0f, false, false, {}};
         if (mType == TrackType::Drummer) {
-            newTrack.sfzPath = "assets/sounds/drum_kit/ColomboADK FreePats 20200530.sfz";
+            newTrack.sfzPath = kDefaultDrumKitSfz;
             newTrack.synthWaveShape = 4;
+            startInTheSongsFeel(project, newTrack);
         } else if (mType == TrackType::Midi) {
             newTrack.sfzPath = "assets/sounds/acoustic_piano/PianoFB small 20200401.sfz";
             newTrack.synthWaveShape = 4;
@@ -1781,6 +1787,28 @@ public:
     }
 
     std::string getCreatedId() const override { return mId; }
+    std::string getResultMessage() const override { return mResultMessage; }
+
+    /**
+     * R39, Sowily: "If an instrument begins and the system detects halftime, it seems reasonable to start that way."
+     * A NEW drummer starts in the half_time style when the song walks at half-time, and says why and how to change
+     * it (his "after check, in case it gets it wrong"). An existing drummer is never changed.
+     */
+    void startInTheSongsFeel(const ProjectState& project, Track& track) {
+        const auto feel = song_feel::effectiveFeel(project);
+        if (feel.feel.empty()) {
+            // R39 review: an AI adding a drummer must hear "ask the person" too; the window asks before this.
+            const bool hasParts = std::any_of(project.tracks.begin(), project.tracks.end(),
+                                              [](const Track& t) { return !t.regions.empty(); });
+            if (hasParts) mResultMessage = "The song's feel is not known (" + feel.why + "), so this drummer starts in the "
+                                           "usual style. Ask the person whether the song walks at half-time, then set_song_feel.";
+            return;
+        }
+        if (feel.feel != song_feel::kHalfTime) return;
+        track.drummerStyle = song_feel::kHalfTime;
+        mResultMessage = "This drummer starts in the half_time style (snare on beat 3), because the song walks at "
+                         "half-time: " + feel.why + ". If that is wrong, choose another style, or set the song's feel.";
+    }
     
     bool undo(ProjectState& project) override {
         auto it = std::find_if(project.tracks.begin(), project.tracks.end(), 
@@ -1796,6 +1824,7 @@ public:
     std::string getName() const override { return "Add Track"; }
 
 private:
+    std::string mResultMessage;   // R39: says when the song's feel chose the drummer's style
     std::string mId;
     std::string mName;
     TrackType mType;
@@ -2060,6 +2089,34 @@ inline LoopTempoChoice loopTempoChoiceForPerson(double loopBpm, double songBpm) 
     return c;
 }
 
+/**
+ * R39 (the R38 review's #6, Sowily 2026-11-12): what the import is told for each answer.
+ * "Keep as recorded" used to pass the SONG's tempo as the file's, so the file was written
+ * down as 120 and [Tempo-locked] while it really ran at its named 128. Sowily: "if it lists a
+ * tempo its safe to keep it." So Keep plays it at its own speed, unlocked, and says the named tempo.
+ */
+inline constexpr const char* kKeepAsRecordedPolicy = "keep_as_recorded";
+
+/**
+ * R39 stems folder: the caller KNOWS this recording runs on its own clock (seconds from the start of the song), so
+ * nothing in its file name may talk Tocco into stretching it. A stem called "Song 132bpm (Bass).wav" would otherwise be
+ * fitted to the song's first tempo and slide out of time under a tempo map. It lands in the same region shape as audio
+ * of no known tempo: plays at its own speed, true length in seconds.
+ */
+inline constexpr const char* kOwnClockPolicy = "own_clock";
+
+struct LoopTempoAnswer {
+    double fileBpm = 0.0;   // the file's own tempo, 0 = not known
+    std::string policy;     // "" = stretch to the song when a tempo is stated
+};
+
+/** Input: the person's answer and the tempo the name or pack states. Output: what to import with. No side effects. */
+inline LoopTempoAnswer loopTempoForAnswer(bool matchSong, double statedBpm) {
+    if (statedBpm <= 0.0) return {};   // nothing stated: never invent one (the N41 rule measures it instead)
+    if (matchSong) return {statedBpm, ""};
+    return {statedBpm, kKeepAsRecordedPolicy};
+}
+
 class ImportAudioFileCommand : public DescriptiveCommand {
 public:
     /**
@@ -2184,7 +2241,7 @@ public:
             const LoopAnnotation packAnnotation = lookupPackAnnotation(file);
             const LoopPreparation prep =
                 prepareLoop(file.getFileNameWithoutExtension().toStdString(),
-                            LoopAnnotation{mLoopKey, mLoopOriginalBpm}, packAnnotation,
+                            LoopAnnotation{mLoopKey, mLoopOriginalBpm, mLoopBpmPolicy == kOwnClockPolicy}, packAnnotation,
                             project, mStartBeat);
 
             double detected = 0.0;
@@ -2199,7 +2256,10 @@ public:
             // A person's or an AI's explicit "ignore" keeps its old meaning: that is a decision.
             const bool tempoUnknown = !mIsGenerated && !prep.freeTime && mLoopBpmPolicy != "ignore"
                 && decision == LoopBpmDecision::ignored && detected <= 0.0;
-            const bool playsAtOwnSpeed = prep.freeTime || tempoUnknown;
+            // R39: the person chose "Keep as recorded" for a file whose tempo is stated.
+            const bool keepsRecorded = !mIsGenerated && !prep.freeTime
+                && mLoopBpmPolicy == kKeepAsRecordedPolicy && mLoopOriginalBpm > 0.0;
+            const bool playsAtOwnSpeed = prep.freeTime || tempoUnknown || keepsRecorded;
 
             double finalLoopBpm = mLoopOriginalBpm;
             bool autoBpm = false;
@@ -2208,6 +2268,8 @@ public:
                 if (finalLoopBpm <= 0.0) {
                     finalLoopBpm = projectBpmAtDrop;
                 }
+            } else if (keepsRecorded) {
+                finalLoopBpm = mLoopOriginalBpm;   // its own tempo, written down, never stretched
             } else {
                 if (decision == LoopBpmDecision::applied) {
                     if (mLoopOriginalBpm > 0.0) {
@@ -2228,7 +2290,11 @@ public:
             }
             
             std::string displayName = file.getFileNameWithoutExtension().toStdString();
-            if (autoBpm) {
+            if (keepsRecorded) {
+                if (!mResultMessage.empty()) mResultMessage += " ";
+                mResultMessage += "Kept as recorded at " + juce::String(finalLoopBpm, 1).toStdString()
+                    + " BPM: it plays at its own speed, and changing the song's tempo will not stretch it.";
+            } else if (autoBpm) {
                 displayName += " (" + std::to_string(static_cast<int>(finalLoopBpm)) + " BPM)";
                 displayName += " [Auto-tempo]";
             } else if (!tempoUnknown) {
@@ -2271,6 +2337,9 @@ public:
                      mStartBeat, lengthBeats, storedRef, {}, 0.0, finalLoopBpm};
             r.transposeSemitones = transposeSemitones;
             r.fixedPitch = prep.fixedPitch;
+            // R39 review: "ignore" with a stamped tempo unlike the song's is a state the waveform, split, trim and
+            // transpose readers take as "the file's own beats" and get wrong. Kept audio is the same as audio of no
+            // known tempo to every reader; the named tempo is told in words, not written into the region.
             if (playsAtOwnSpeed) { r.loopBpmPolicy = "ignore"; r.loopOriginalBpm = 0; }
             r.isGenerated = mIsGenerated;
             r.voiceId = mVoiceId;
@@ -2398,7 +2467,10 @@ public:
         region->loopOriginalBpm = 0.0;
         region->name = stripBpmSuffix(mOldName) + " [Tempo-locked]";
         
-        juce::File file(region->fileReference);
+        // R38 N47: the stored reference is relative to the song (R22: files live in the project).
+        // juce::File of a relative path found nothing, so the length was never re-measured and
+        // a 612.7-beat vocal kept 674 beats, playing silence past its end.
+        juce::File file = resolveAssetPath(region->fileReference, project);
         juce::AudioFormatManager fm;
         MusiqueBox::registerToccoFormats(fm);
         std::unique_ptr<juce::AudioFormatReader> reader(fm.createReaderFor(file));
@@ -2554,6 +2626,93 @@ private:
     std::string mAppendedTakeId;
 };
 
+/**
+ * R38 N41: put the song on a recording's own tempo, measured by measure_recording_tempo.
+ *
+ * WHY one command: the two-step workaround (set the region's loop BPM, then the song's tempo)
+ * stretched the region's length twice, 558 beats x 1.1 x 1.1 = 674 for a 612.7-beat vocal (N47),
+ * so it played silence past its end. Here the recording keeps its own speed and its true length in
+ * seconds; the song's tempo changes to match it; and, if asked, the recording moves later by less
+ * than a beat so its measured beats land on the grid's beats. Which beat starts a bar is not
+ * measured, so the result says to move it by whole beats if the bar lines feel off.
+ * Undo puts back the tempo and every track as they were.
+ */
+class AdoptRecordingTempoCommand : public DescriptiveCommand {
+public:
+    AdoptRecordingTempoCommand(AudioEngine& engine, std::string regionId, double bpm, double firstBeatSec, bool alignBeats)
+        : mEngine(engine), mSetTempo(engine, bpm), mRegionId(std::move(regionId)), mBpm(bpm),
+          mFirstBeatSec(firstBeatSec), mAlign(alignBeats) {}
+
+    bool execute(ProjectState& project) override {
+        auto [track, region] = findRegion(project, mRegionId);
+        if (!region || region->type != RegionType::Audio) { mErrorMsg = "Region " + mRegionId + " is not a recording (an audio region)."; return false; }
+        if (!(mBpm >= 30.0 && mBpm <= 300.0)) { mErrorMsg = "The tempo must be 30 to 300 BPM (got " + juce::String(mBpm, 2).toStdString() + ")."; return false; }
+        // Review, 2026-11-11: a song with tempo changes plays from its tempo map, and setting the song's one tempo does
+        // not move that grid, so this would have said "the song is now 132 BPM" while nothing changed. Refuse, by name.
+        if (!project.tempoMap.events.empty()) {
+            mErrorMsg = "This song changes tempo (" + std::to_string(project.tempoMap.events.size()) + " tempo change(s)), so one "
+                        "tempo would not move its grid. Remove the tempo changes first (list_tempo_map), or leave the recording "
+                        "at its own speed.";
+            return false;
+        }
+        if (mFirstBeatSec < 0.0) { mErrorMsg = "first_beat_sec must be 0 or more."; return false; }
+        mSavedTracks = project.tracks;
+        const double startSec = project.tempoMap.beatsToSeconds(region->startBeat, project.bpm);
+        const double seconds = project.tempoMap.beatsToSecondsSpan(region->startBeat, region->startBeat + region->lengthBeats, project.bpm);
+        if (!mSetTempo.execute(project)) { mErrorMsg = "The song's tempo could not be set."; return false; }
+        region = findRegion(project, mRegionId).second;   // found again: the tempo change may have moved it
+        // Its own speed, at its own length: the same seconds, counted in the new beats.
+        region->startBeat = project.tempoMap.secondsToBeats(startSec, project.bpm);
+        region->lengthBeats = project.tempoMap.beatsSpanForSeconds(region->startBeat, seconds, project.bpm);
+        region->loopOriginalBpm = mBpm;
+        region->loopBpmPolicy = "ignore";   // plays at its own speed; a later tempo change does not stretch a voice
+        mShiftBeats = mAlign ? alignShift(project, *region) : 0.0;
+        region->startBeat += mShiftBeats;
+        syncEngineTracks(project, mEngine);
+        mResultMessage = resultSentence();
+        return true;
+    }
+
+    bool undo(ProjectState& project) override {
+        if (!mSetTempo.undo(project)) return false;
+        project.tracks = mSavedTracks;
+        syncEngineTracks(project, mEngine);
+        return true;
+    }
+
+    std::string getName() const override { return "Use the Recording's Tempo"; }
+    std::string getResultMessage() const override { return mResultMessage; }
+
+private:
+    /** How far later the region must move (under one beat) so the file's measured beat lands on a grid beat. */
+    double alignShift(const ProjectState& project, const Region& region) const {
+        // Where the file's measured beat plays on the song's clock, asked of the tempo map
+        // (the clip offset is read flat, the way CapturedTakeClock reads it).
+        const double clipSec = TempoMap{}.beatsToSeconds(region.clipStartBeat, project.bpm);
+        const double beatSec = project.tempoMap.beatsToSeconds(region.startBeat, project.bpm) + mFirstBeatSec - clipSec;
+        const double lands = project.tempoMap.secondsToBeats(beatSec, project.bpm);
+        const double shift = std::ceil(lands - 1e-6) - lands;
+        return shift < 1e-6 ? 0.0 : shift;
+    }
+
+    std::string resultSentence() const {
+        std::string s = "The song is now " + juce::String(mBpm, 2).toStdString() + " BPM, the recording's own tempo; "
+                        "the recording plays at its own speed, at its own length.";
+        if (mShiftBeats > 0.0)
+            s += " It moved " + juce::String(mShiftBeats, 3).toStdString() + " beats later so its beats land on the grid's beats.";
+        return s + " Which beat starts a bar is not measured: if the bar lines feel off, move it by whole beats.";
+    }
+
+    AudioEngine& mEngine;
+    SetTempoCommand mSetTempo;
+    std::string mRegionId;
+    double mBpm, mFirstBeatSec;
+    bool mAlign;
+    double mShiftBeats{0.0};
+    std::vector<Track> mSavedTracks;
+    std::string mResultMessage;
+};
+
 class SetRegionLoopBpmCommand : public DescriptiveCommand {
 public:
     SetRegionLoopBpmCommand(std::string trackId, std::string regionId, double loopBpm)
@@ -2615,7 +2774,83 @@ public:
         int smfTrackIdx;
         std::vector<MidiNote> notes;
         std::vector<MidiControllerEvent> controllerEvents;
+        std::string name;    // R38 N55: the file's own track name ("Acoustic Grand Piano"), "" when none
+        int program = -1;    // the first General MIDI program change, -1 when none
+        int channel = 0;     // the channel of the first note (10 = General MIDI drums)
     };
+
+    /** R39 stems folder: everything one MIDI file says, read without touching any track or tempo of a song. */
+    struct FileContents {
+        std::vector<TrackData> tracks;                         // each MIDI track that holds notes or controller moves
+        std::vector<std::pair<double, double>> tempoBeatBpm;   // the file's tempo changes as (beat, BPM); empty = none written
+        int numerator = 4, denominator = 4;                    // the file's first time signature
+        bool tempoOutOfRange = false;                          // some tempo is outside the 10..999 BPM Tocco plays
+    };
+
+    /**
+     * Reads a MIDI file with the same parsers execute() uses, so a folder import cannot read a file differently.
+     * Input: the file path. Output: `out`, or false with `error` saying why in plain words.
+     * Side effect: takes note and controller ids from `project`'s counters, and nothing else.
+     */
+    static bool readFileContents(ProjectState& project, const std::string& filePath, FileContents& out, std::string& error) {
+        ImportMidiFileCommand reader("", filePath, 0.0, "");
+        reader.initializeExecution();
+        juce::MidiFile mf;
+        double ppq = 0.0, firstBpm = 120.0;
+        if (!reader.parseMidiFile(mf, ppq)) { error = reader.mErrorMsg; return false; }
+        const auto tempos = scanMidiTempos(mf);
+        for (const auto& t : tempos) out.tempoOutOfRange = out.tempoOutOfRange || t.bpm < 10.0 || t.bpm > 999.0;
+        reader.applyMidiInfo(tempos, ppq, firstBpm);
+        reader.scanTimeSignature(mf, out.numerator, out.denominator);
+        reader.parseTracks(project, mf, ppq, out.tracks);
+        out.tempoBeatBpm = reader.mFileTempoBeatBpm;
+        return true;
+    }
+
+    /**
+     * Writes tempo steps (beat, BPM) into the song's tempo map, replacing what was there.
+     * One tempo is a BPM, not a map, so fewer than two steps writes nothing. Output: true when the map was written.
+     * Side effect: takes tempo-event ids from the project's counter.
+     */
+    static bool writeTempoMap(ProjectState& project, const std::vector<std::pair<double, double>>& steps) {
+        if (steps.size() < 2) return false;
+        project.tempoMap.events.clear();
+        for (const auto& be : steps) {
+            TempoEvent ev;
+            ev.id = "tempo_ev_" + std::to_string(project.nextTempoEventId++);
+            ev.startBeat = be.first;
+            ev.bpm = be.second;
+            ev.curveType = TempoCurveType::Step;   // a MIDI tempo meta event is a step
+            project.tempoMap.events.push_back(ev);
+        }
+        project.tempoMap.sortEvents();
+        return true;
+    }
+
+    /** How many beats a parsed track needs: the end of its last note or controller move (4 when it holds nothing). */
+    static double calculateMaxLen(const TrackData& trackNotes) {
+        double maxLen = 0.0;
+        for (const auto& n : trackNotes.notes) {
+            maxLen = std::max(maxLen, n.startBeat + n.lengthBeats);
+        }
+        for (const auto& e : trackNotes.controllerEvents) {
+            maxLen = std::max(maxLen, e.beat);
+        }
+        return maxLen <= 0.0 ? 4.0 : maxLen;
+    }
+
+    /** The MIDI region one parsed track becomes. Pure: the caller chooses the id, the name and where it starts. */
+    static Region regionFromTrackData(const std::string& regId, const std::string& regName, double startBeat, double lengthBeats, const TrackData& trackNotes) {
+        return Region{regId, RegionType::Midi, regName,
+                      startBeat, lengthBeats, "", trackNotes.notes, 0.0, 0.0, 1.0f, 0.0, 0.0, false, 0.0, trackNotes.controllerEvents};
+    }
+
+    /** One clause per imported part saying which instrument the file names, so it can be chosen in Tocco. */
+    static std::string fileInstrumentWords(const TrackData& data, const std::string& trackId) {
+        if (data.channel == 10) return trackId + ": General MIDI drums (channel 10)";
+        if (data.program < 0) return "";
+        return trackId + ": " + juce::MidiMessage::getGMInstrumentName(data.program) + " (program " + std::to_string(data.program) + ")";
+    }
 
     /** Preview requests one part; ordinary import retains all musical tracks. */
     ImportMidiFileCommand(std::string trackId, std::string filePath, double startBeat, std::string regionId, AudioEngine* engine = nullptr, std::string tempoPolicy = "", bool singlePartOnly = false)
@@ -2788,9 +3023,21 @@ private:
                 std::vector<MidiControllerEvent> controllerEvents;
                 parseMidiSequence(project, *seq, ppq, notes, controllerEvents);
                 if (!notes.empty() || !controllerEvents.empty()) {
-                    allTrackNotes.push_back({ i, std::move(notes), std::move(controllerEvents) });
+                    TrackData data{ i, std::move(notes), std::move(controllerEvents) };
+                    readTrackIdentity(*seq, data);
+                    allTrackNotes.push_back(std::move(data));
                 }
             }
+        }
+    }
+
+    /** R38 N55: what the file says this track is: its name, its first program and channel. */
+    static void readTrackIdentity(const juce::MidiMessageSequence& seq, TrackData& data) {
+        for (int j = 0; j < seq.getNumEvents(); ++j) {
+            const auto& m = seq.getEventPointer(j)->message;
+            if (data.name.empty() && m.isTrackNameEvent()) data.name = m.getTextFromTextMetaEvent().trim().toStdString();
+            if (data.program < 0 && m.isProgramChange()) data.program = m.getProgramChangeNumber();
+            if (data.channel == 0 && m.isNoteOn()) data.channel = m.getChannel();
         }
     }
 
@@ -2869,20 +3116,8 @@ private:
         return true;
     }
 
-    double calculateMaxLen(const TrackData& trackNotes) {
-        double maxLen = 0.0;
-        for (const auto& n : trackNotes.notes) {
-            maxLen = std::max(maxLen, n.startBeat + n.lengthBeats);
-        }
-        for (const auto& e : trackNotes.controllerEvents) {
-            maxLen = std::max(maxLen, e.beat);
-        }
-        return maxLen <= 0.0 ? 4.0 : maxLen;
-    }
-
     Region createImportedRegion(const std::string& regId, const std::string& regName, double maxLen, const TrackData& trackNotes) {
-        return Region{regId, RegionType::Midi, regName,
-                      mStartBeat, maxLen, "", trackNotes.notes, 0.0, 0.0, 1.0f, 0.0, 0.0, false, 0.0, trackNotes.controllerEvents};
+        return regionFromTrackData(regId, regName, mStartBeat, maxLen, trackNotes);
     }
 
     /** Library annotations share audio's key calculation; ordinary MIDI is untouched. */
@@ -2912,21 +3147,40 @@ private:
                     updateNextRegionIdFromId(project, mRegionId);
                 }
                 regId = mRegionId;
-                Region r = createImportedRegion(regId, file.getFileNameWithoutExtension().toStdString(), maxLen, trackNotes);
+                Region r = createImportedRegion(regId, trackNotes.name.empty() ? file.getFileNameWithoutExtension().toStdString() : trackNotes.name,
+                                                maxLen, trackNotes);
                 prepareLibraryMidi(r, loop, project);
                 targetTrack->regions.push_back(r);
                 mAddedRegionIds.push_back({ mTrackId, regId });
             } else {
                 std::string newTrackId = "trk_" + std::to_string(project.nextTrackId++);
-                project.tracks.push_back(Track{newTrackId, targetName + " " + std::to_string(k + 1), TrackType::Midi, 0.0f, 0.0f, false, false, {}});
+                // R38 N55: "MIDI Track 10 2" told nobody what the part was; the file's own name does.
+                const std::string partName = trackNotes.name.empty() ? targetName + " " + std::to_string(k + 1) : trackNotes.name;
+                project.tracks.push_back(Track{newTrackId, partName, TrackType::Midi, 0.0f, 0.0f, false, false, {}});
                 mAddedTrackIds.push_back(newTrackId);
                 regId = "rgn_" + std::to_string(project.nextRegionId++);
-                Region r = createImportedRegion(regId, file.getFileNameWithoutExtension().toStdString() + " " + std::to_string(k + 1), maxLen, trackNotes);
+                Region r = createImportedRegion(regId, trackNotes.name.empty() ? file.getFileNameWithoutExtension().toStdString()
+                                                + " " + std::to_string(k + 1) : trackNotes.name, maxLen, trackNotes);
                 prepareLibraryMidi(r, loop, project);
                 project.tracks.back().regions.push_back(r);
                 mAddedRegionIds.push_back({ newTrackId, regId });
             }
         }
+        reportFileParts(allTrackNotes);
+    }
+
+    /** R38 N55: say how many tracks one file made, and which instruments it names (not yet chosen for them). */
+    void reportFileParts(const std::vector<TrackData>& parts) {
+        std::string named;
+        for (size_t k = 0; k < parts.size() && k < mAddedRegionIds.size(); ++k) {
+            const auto words = fileInstrumentWords(parts[k], mAddedRegionIds[k].first);
+            if (!words.empty()) named += (named.empty() ? "" : "; ") + words;
+        }
+        std::string said = "This file made " + std::to_string(parts.size()) + (parts.size() == 1 ? " part." : " parts, one track each.");
+        if (!named.empty())
+            said += " The file names these instruments: " + named + ". Tocco has not chosen sounds for them: "
+                    "list_instrument_presets (family) and set_track_instrument.";
+        mResultMessage += (mResultMessage.empty() ? "" : " ") + said;
     }
 
     void initializeExecution() {
@@ -2973,16 +3227,7 @@ private:
         if (mFileTempoBeatBpm.size() < 2) return;   // one tempo is a BPM, not a map
         mOldTempoMap = project.tempoMap;
         mOldNextTempoEventId = project.nextTempoEventId;
-        project.tempoMap.events.clear();
-        for (const auto& be : mFileTempoBeatBpm) {
-            TempoEvent ev;
-            ev.id = "tempo_ev_" + std::to_string(project.nextTempoEventId++);
-            ev.startBeat = be.first;
-            ev.bpm = be.second;
-            ev.curveType = TempoCurveType::Step;   // a MIDI tempo meta event is a step
-            project.tempoMap.events.push_back(ev);
-        }
-        project.tempoMap.sortEvents();
+        writeTempoMap(project, mFileTempoBeatBpm);   // the one writer; the stems-folder import (R39) uses it too
         mAdoptedTempoMap = project.tempoMap;
         mAdoptedNextTempoEventId = project.nextTempoEventId;
         mChangedTempoMap = true;
@@ -12936,6 +13181,14 @@ public:
     }
 
     std::string getName() const override { return "Analyze Imported Song"; }
+    /** R38 (Claude2's 0.1.6 test): analysing a mix also made it the reference track and switched A/B ON, so the
+        next Play played that mix instead of the song, and nobody was told. The behaviour stays (it is how A/B
+        works); the answer now says so, with the way back. */
+    std::string getResultMessage() const override {
+        if (mPrevRefActive) return "";
+        return "This recording is now the song's reference track, and A/B is ON: Play plays it instead of your song. "
+               "set_reference_track_active active=false (or the A/B switch) goes back to your song.";
+    }
 
 private:
     std::string mAudioPath;

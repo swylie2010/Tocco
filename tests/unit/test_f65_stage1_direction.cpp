@@ -136,7 +136,8 @@ TEST_CASE("F65 s1: the eight styles play eight different bars", "[f65][f65_s1]")
             grid.insert({n.pitch, static_cast<int>(std::lround(n.startBeat * 4.0))});
         grids.insert(grid);
     }
-    CHECK(grids.size() == 8);
+    // R38: the rule, not the census (a ninth style, half_time, came): every style plays its own bar.
+    CHECK(grids.size() == DrummerPatternEngine::getAvailableStyles().size());
 }
 
 TEST_CASE("F65 s1: a drummer plays its kit's recordings -- the same sound as that instrument", "[f65][f65_s1][rule25]") {

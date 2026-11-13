@@ -31,6 +31,7 @@ namespace {
 struct RhythmParams {
     double grid{0.5}, density{1.0}, swing{0.0}, accentAt{2.0};
     std::set<std::string> protectedIds;
+    std::string motion{"repeat"};   // R38 N52: what pitch an ADDED note takes: repeat, octave or root_fifth
 };
 
 /** One note as the variant sees it: on a grid step unless protected. */
@@ -41,6 +42,7 @@ struct Slot {
     long long step{0};
     double length{0.0};
     float velocity{0.8f};
+    int pitchShift{0};      // R38 N52: an added note's semitones from the note it copies
     bool collided{false};   // dropped because another note of its track already owns this step
 };
 
@@ -76,6 +78,12 @@ bool readParams(const OperationInput& in, RhythmParams& p, std::string& error) {
     if ((in.endBeat - in.startBeat) / p.grid > 1024.0) { error = "The passage has more than 1024 grid steps; select less."; return false; }
     if (p.density < 0.25 || p.density > 2.0) { error = "'density' must be from 0.25 to 2."; return false; }
     if (p.swing < 0.0 || p.swing >= 0.5) { error = "'swing' must be from 0 up to (not including) 0.5 of a step."; return false; }
+    if (has(c, "pitch_motion")) {
+        p.motion = c.getProperty("pitch_motion", "").toString().toStdString();
+        if (p.motion != "repeat" && p.motion != "octave" && p.motion != "root_fifth") {
+            error = "'pitch_motion' must be repeat, octave or root_fifth (got '" + p.motion + "')."; return false;
+        }
+    }
     return readProtected(c, p, error);
 }
 
@@ -154,6 +162,18 @@ bool stepTaken(const OperationInput& in, const RhythmParams& p, const std::vecto
 }
 
 /** strong_pulses thickening: split the longest unprotected notes in two, on the grid. */
+/**
+ * R38 N52: the pitch an added note takes. Claude2: at density 2 every added note repeated its source
+ * (C2 C2 C2...), a pulse but never a bass line. "octave" answers a note an octave up (and a pickup leads
+ * in from an octave up); "root_fifth" answers with the fifth above (and a pickup comes from the fifth
+ * below, the usual way a bass walks into a root). "repeat" is the old behaviour and the default.
+ */
+int motionShift(const RhythmParams& p, bool pickup) {
+    if (p.motion == "octave") return 12;
+    if (p.motion == "root_fifth") return pickup ? -5 : 7;
+    return 0;
+}
+
 void splitLongest(const OperationInput& in, const RhythmParams& p, std::vector<Slot>& slots, int target) {
     std::vector<size_t> order;
     for (size_t i = 0; i < slots.size(); ++i) if (!slots[i].isProtected && slots[i].length >= 2.0 * p.grid - 1e-9) order.push_back(i);
@@ -167,6 +187,7 @@ void splitLongest(const OperationInput& in, const RhythmParams& p, std::vector<S
         Slot added; added.like = slots[i].note; added.step = slots[i].step + half;
         added.length = slots[i].length - static_cast<double>(half) * p.grid;
         added.velocity = slots[i].velocity;
+        added.pitchShift = motionShift(p, false);
         slots[i].length = static_cast<double>(half) * p.grid;
         slots.push_back(added);
     }
@@ -183,6 +204,7 @@ void addPickups(const OperationInput& in, const RhythmParams& p, std::vector<Slo
         if (beat < in.startBeat - 1e-9 || beat < src.regionStart - 1e-9 || stepTaken(in, p, slots, src, step)) continue;
         Slot added; added.like = &src; added.step = step; added.length = p.grid;
         added.velocity = static_cast<float>(src.velocity * 0.8);
+        added.pitchShift = motionShift(p, true);
         slots.push_back(added);
     }
 }
@@ -213,8 +235,11 @@ void describeOriginal(const OperationInput& in, const RhythmParams& p, const Slo
 void describeAdded(const OperationInput& in, const RhythmParams& p, const Slot& s, OperationCandidate& c) {
     double start = placedBeat(in, p, s), length = s.length;
     if (!fitLength(in, *s.like, start, length)) return;
-    c.edits.add(addEdit(*s.like, s.like->pitch, start, length, s.velocity));
-    c.changed.push_back("Added " + pitchName(s.like->pitch, s.like->cents) + " at " + beatText(start));
+    // A shift that would leave the MIDI range repeats the note instead of being clamped to a wrong one.
+    const int shifted = s.like->pitch + s.pitchShift;
+    const int pitch = shifted >= 0 && shifted <= 127 ? shifted : s.like->pitch;
+    c.edits.add(addEdit(*s.like, pitch, start, length, s.velocity));
+    c.changed.push_back("Added " + pitchName(pitch, s.like->cents) + " at " + beatText(start));
 }
 
 /** The onset beats of every note after the edit, including fixed tracks' notes. */
@@ -294,7 +319,7 @@ OperationCandidate buildVariant(const OperationInput& in, const RhythmParams& p,
 OperationOutcome runRhythmOperation(const OperationInput& in) {
     OperationOutcome out;
     RhythmParams p;
-    out.requirements = {"pulse_grid", "density", "swing", "protected_note_ids", "protect_velocity_at_least", "preserved_note_ids"};
+    out.requirements = {"pulse_grid", "density", "swing", "pitch_motion", "protected_note_ids", "protect_velocity_at_least", "preserved_note_ids"};
     if (!readParams(in, p, out.refusal)) return out;
     const auto editable = std::count_if(in.notes.begin(), in.notes.end(), [](const auto& n) { return n.editable; });
     if (editable == 0) { out.refusal = "The selection has no notes on an editable track."; return out; }

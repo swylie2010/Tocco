@@ -315,6 +315,7 @@ ProjectState buildFullyPopulatedProject() {
     p.nextTimingAnchorId = 42;
     p.ostinatiProjectId = "ost_42";
     p.songNotes = "Bridge: try the minor four.\nTake 3 is the keeper."; // F72
+    p.songFeel = "half_time"; // R39: the person's word on how the song walks
     // Hearing H3: one AI point the person changed, so every field (ai_wrote too) is off its default.
     p.heardSheet.push_back({"heard_6", "rgn_1", 42.5, "turn", "It opens up here.", "ai", "The key changes."});
     p.nextHeardPointId = 7;
@@ -675,7 +676,9 @@ TEST_CASE("R22 s3 - the state's field counts are what the serialiser was written
     // 70 -> 71, F77: movie is populated above and round-tripped below by every nested field.
     // 71 -> 73, Hearing H3: heardSheet (saved as heard_sheet, only when it has points) and nextHeardPointId
     // (next_heard_point_id). Populated above and asserted by name after load below before this number changed.
-    CHECK(countFields<ProjectState>() == 73u);
+    // 73 -> 74, R39: songFeel, saved as song_feel (only when given) and populated above, so the exact round trip
+    // exercises it.
+    CHECK(countFields<ProjectState>() == 74u);
     CHECK(countFields<MovieReference>() == 9u);
 }
 

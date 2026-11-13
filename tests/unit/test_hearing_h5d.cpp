@@ -62,8 +62,9 @@ FitInput writtenForTheVoice() {
 
 TEST_CASE("H5d: a steady part like the first song's fails every check, and says why", "[hearing][h5d]") {
     const auto checks = fitChecks(steadyPart());
-    REQUIRE(checks.size() == 4);
-    for (const auto& c : checks) { INFO(c.question << ": " << c.measured); CHECK(c.verdict == FitVerdict::DoesNotHold); }
+    REQUIRE(checks.size() == 5);   // R39 added a fifth: does a drum part walk the way the song does
+    for (size_t i = 0; i < 4; ++i) { INFO(checks[i].question << ": " << checks[i].measured); CHECK(checks[i].verdict == FitVerdict::DoesNotHold); }
+    CHECK(checks[4].verdict == FitVerdict::NotMeasured);   // a keys part is not drums, so its walk is not read
     const auto text = fitCheckText(steadyPart());
     INFO(text);
     CHECK(has(text, "How the part \"Keys\" (region m1) fits the vocal \"Vocal\" (region r1), from bar 1 beat 1 to bar 4 beat 1 where both play."));
@@ -82,8 +83,8 @@ TEST_CASE("H5d: a steady part like the first song's fails every check, and says 
 
 TEST_CASE("H5d: a part written for the voice holds every check", "[hearing][h5d]") {
     const auto checks = fitChecks(writtenForTheVoice());
-    REQUIRE(checks.size() == 4);
-    for (const auto& c : checks) { INFO(c.question << ": " << c.measured); CHECK(c.verdict == FitVerdict::Holds); }
+    REQUIRE(checks.size() == 5);
+    for (size_t i = 0; i < 4; ++i) { INFO(checks[i].question << ": " << checks[i].measured); CHECK(checks[i].verdict == FitVerdict::Holds); }
     const auto text = fitCheckText(writtenForTheVoice());
     INFO(text);
     CHECK(has(text, "while the voice sings (8 beats) and 2 a beat in its rests"));

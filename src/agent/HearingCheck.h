@@ -52,7 +52,9 @@ inline std::string recordingLine(const ProjectState& song, const Track& track, c
     out << ": " << clock(static_cast<double>(reader->lengthInSamples) / reader->sampleRate) << " long.\n";
     const auto refusal = pitchAnalysisRefusal(reader.get());
     if (refusal.empty())
-        out << "  Notes and key: yes. analyze_pitch region_id=" << region.id << " reads every note to the end, with "
+        out << "  Song card: read_song_card region_id=" << region.id << " gives its tempo, key, range, rests and big "
+            << "moments on one short card; start there.\n"
+            << "  Notes and key: yes. analyze_pitch region_id=" << region.id << " reads every note to the end, with "
             << "confidence, and key_reading names the key and scale of these notes.\n"
             << "  Delivery: yes. hear_delivery region_id=" << region.id << " gives each phrase's level, breaks, long "
             << "notes and entries against the beat.\n"

@@ -10,6 +10,9 @@
 #include <state/ReverseRegionCommand.h>
 #include <agent/McpHandshake.h>
 #include <agent/McpInitializeResult.h>
+#include <agent/McpResourceList.h>
+#include <state/SongFeelCommand.h>
+#include <state/StemsFolderImport.h>   // R39: import_stems_folder
 /**
  * McpServer implementation handling JSON-RPC 2.0 stdio stream processing
  * and routing incoming tool actions to core DAW commands.
@@ -19,6 +22,9 @@
 #include <agent/ValueRules.h>
 #include <agent/DialogControl.h>
 #include <agent/HearingCheck.h>   // Hearing H1: what_can_you_hear
+#include <agent/JobReply.h>       // R38 N38/N39: how much of a job answer a reply carries
+#include <agent/BriefReplies.h>   // R38 N45: short preset rows by default
+#include <agent/PlayingCheck.h>   // R38 N43: what_can_you_play
 #include <agent/OpenedSongTidy.h>
 #include <atomic>
 #include <cmath>
@@ -849,6 +855,25 @@ std::vector<double> numberList(const juce::var& v) {
     through unchanged so the command refuses them by name rather than being clamped here. */
 double percentArg(juce::DynamicObject* obj, const char* name, double fallbackPercent) {
     return (obj->hasProperty(name) ? static_cast<double>(obj->getProperty(name)) : fallbackPercent) / 100.0;
+}
+
+/**
+ * R38 N41: after an import whose tempo nobody knows (it plays at its own speed), Tocco measures the
+ * tempo itself, in a job, and the import's answer says so. Nothing is changed: the AI and the person
+ * decide. An explicit "ignore" from the caller is a decision, so nothing is measured then.
+ * Side effects: may queue a read-only job and add one sentence to the result message.
+ */
+void measureTempoIfUnknown(const ProjectState& proj, UndoStack& stack, const std::string& regionId, const std::string& policy) {
+    if (policy == "ignore") return;
+    const Region* region = nullptr;
+    for (const auto& t : proj.tracks) for (const auto& r : t.regions) if (r.id == regionId) region = &r;
+    if (!region || region->type != RegionType::Audio || region->isGenerated || region->loopOriginalBpm > 0) return;
+    std::string error;
+    const auto job = enqueueTempoMeasurement(proj, regionId, nullptr, error);
+    if (job.empty()) return;   // a recording too odd to measure is still imported; nothing to add
+    const auto said = stack.getLastResultMessage();
+    stack.setLastResultMessage(said + (said.empty() ? "" : " ") + "Tocco is measuring its tempo from the sound (a few "
+        "seconds): get_job job_id=" + job + ". Until then its bar numbers use the song's tempo, not the recording's.");
 }
 
 /** Runs a version command outside the UndoStack (it does not edit the song) and reports as a tool. */
@@ -2587,14 +2612,18 @@ void McpServer::initializeRegistry() {
             LibraryPackCommand command(action, args["target"].toString().toStdString());
             return runVersionStoreCommand(command, song, stack, created);
         }});
-    mRegistry.push_back({"list_instrument_presets", "Installed instrument presets, stable IDs, family, tags, measured insertion trim, sample availability and preview-level policy. Search with query (every word must match name, group, family or a tag) and/or family. Read-only.", false,
+    mRegistry.push_back({"list_instrument_presets", "Installed instrument presets: name, stable ID (asset_id), family, tags, type and whether it is ready. detail=full adds measured trim, sample paths, effects and audition levels (about 10 times longer). Search with query (every word must match name, group, family or a tag) and/or family. Read-only.", false,
         makeSchema({{"offset", makeProp("number", "Zero-based offset.")}, {"limit", makeProp("number", "Page size 1-100.")},
                     {"query", makeProp("string", "Words to find, e.g. \"soft piano\" or \"pizz\". Same search as the Find Instrument window.")},
-                    {"family", makeProp("string", "piano, electric_piano, organ, plucked_strings, electric_guitar, bass, bowed_strings, brass, winds, tuned_percussion, synth_lead, synth_pad, or other.")}}, {}),
+                    {"family", makeProp("string", "piano, electric_piano, organ, plucked_strings, electric_guitar, bass, bowed_strings, brass, winds, tuned_percussion, synth_lead, synth_pad, or other.")},
+                    {"detail", makeProp("string", "Optional: brief (default) or full.")}}, {}),
         [](const juce::var& args, ProjectState&, AudioEngine&, UndoStack& stack, std::string&) {
-            const auto result = instrumentAuditionCatalog(int(args.getProperty("offset", 0)), int(args.getProperty("limit", 24)),
-                                                          args.getProperty("query", "").toString(), args.getProperty("family", "").toString());
+            const auto detail = args.getProperty("detail", "brief").toString().trim().toLowerCase();
+            if (detail != "brief" && detail != "full") { stack.setLastErrorMsg("detail must be brief or full (got \"" + detail.toStdString() + "\")."); return false; }
+            auto result = instrumentAuditionCatalog(int(args.getProperty("offset", 0)), int(args.getProperty("limit", 24)),
+                                                    args.getProperty("query", "").toString(), args.getProperty("family", "").toString());
             if (result.hasProperty("error")) { stack.setLastErrorMsg(result["error"].toString().toStdString()); return false; }
+            if (detail == "brief") briefPresetRows(result);   // R38 N45: ~80 characters a preset, not ~800
             stack.setLastResultMessage(juce::JSON::toString(result, true).toStdString()); return true;
         }});
     // F64 stage 2: the same save the instrument menu's "Save this sound as my patch" runs.
@@ -2738,7 +2767,10 @@ void McpServer::initializeRegistry() {
             double loopOriginalBpm = obj->hasProperty("loop_original_bpm") ? static_cast<double>(obj->getProperty("loop_original_bpm")) : 0.0;
             std::string loopBpmPolicy = obj->hasProperty("loop_bpm_policy") ? obj->getProperty("loop_bpm_policy").toString().toStdString() : "";
             
-            return stack.executeCommand(std::make_unique<ImportAudioFileCommand>(trackId, resolvedFile.getFullPathName().toStdString(), startBeat, regionId, loopOriginalBpm, loopBpmPolicy), proj, &outCreatedId);
+            if (!stack.executeCommand(std::make_unique<ImportAudioFileCommand>(trackId, resolvedFile.getFullPathName().toStdString(), startBeat, regionId, loopOriginalBpm, loopBpmPolicy), proj, &outCreatedId))
+                return false;
+            measureTempoIfUnknown(proj, stack, outCreatedId, loopBpmPolicy);
+            return true;
         }
     });
 
@@ -2802,6 +2834,46 @@ void McpServer::initializeRegistry() {
             std::string regionId = obj->getProperty("region_id").toString().toStdString();
             std::string tempoPolicy = obj->getProperty("tempo_policy").toString().toStdString();
             return stack.executeCommand(std::make_unique<ImportMidiFileCommand>(trackId, resolvedFile.getFullPathName().toStdString(), startBeat, regionId, &eng, tempoPolicy), proj, &outCreatedId);
+        }
+    });
+
+    // R39: a whole exported stems folder at once, on one clock. The folder follows the same rule as import_audio_file
+    // and import_midi_file (inside the song's own folder); a folder anywhere else is the person's to bring in.
+    mRegistry.push_back({
+        "import_stems_folder",
+        "Import a stems folder: the audio and MIDI files one music service exported together for one song. They share "
+        "one clock, so everything lands at beat 0: the song takes the MIDI files' tempo map, MIDI tracks of the same "
+        "instrument merge into one MUTED track (the notes are for reading; the recordings play), and each recording "
+        "plays at its own speed. Only into an EMPTY song (new_project first); files that disagree on the tempo are "
+        "refused by name. preview (the default) changes nothing and says what would happen; preview=false imports as "
+        "one Undo step. The folder must be inside the song's own folder; for a folder anywhere else, ask the person "
+        "to use File > Import a Stems Folder... in Tocco. Reply under 1 KB.",
+        true,
+        makeSchema({
+            {"folder", makePathProp("Absolute path to the stems folder, inside the song's own folder.", PathPolicy::kInProject)},
+            {"preview", makeProp("boolean", "true (default): change nothing, say what would happen. false: import.")}
+        }, {"folder"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
+            auto* obj = args.getDynamicObject();
+            if (!obj) return false;
+            const std::string folderPath = obj->getProperty("folder").toString().toStdString();
+            juce::File folder;
+            if (!isPathSafe(folderPath, proj, folder, false)) {
+                stack.setLastErrorMsg("Security Violation (SEC2): Path is outside project root: '" + folderPath + "'. An AI may "
+                    "read a stems folder only inside the song's own folder; ask the person to use File > Import a Stems Folder... for this one.");
+                return false;
+            }
+            const bool preview = !obj->hasProperty("preview") || static_cast<bool>(obj->getProperty("preview"));
+            if (preview) {
+                const auto plan = stems_folder::previewPlan(proj, folder);
+                if (!plan.refusal.empty()) { stack.setLastErrorMsg(plan.refusal); return false; }
+                stack.setLastResultMessage(stems_folder::aiReply(stems_folder::describe(plan), true));
+                return true;
+            }
+            if (!stack.executeCommand(std::make_unique<stems_folder::ImportStemsFolderCommand>(folder.getFullPathName().toStdString(), &eng), proj))
+                return false;
+            stack.setLastResultMessage(stems_folder::aiReply(stack.getLastResultMessage(), false));
+            return true;
         }
     });
 
@@ -4646,7 +4718,7 @@ void McpServer::initializeRegistry() {
         true,
         makeSchema({
             {"track_id", makeProp("string", "Target Drummer track ID.")},
-            {"style", makeProp("string", "Drummer style id (list_drummer_styles): straight_acoustic, pop_rock, heavy_rock, swung_acoustic, sparse, hip_hop, electronic_dance, percussion. Older names (Rock, jack_rock...) resolve to the closest style.")},
+            {"style", makeProp("string", "Drummer style id (list_drummer_styles): straight_acoustic, pop_rock, heavy_rock, swung_acoustic, sparse, hip_hop, electronic_dance, percussion, half_time (backbeat on 3). Older names (Rock, jack_rock...) resolve to the closest style.")},
             {"intensity", makeProp("number", "Soft (0) to Loud (1).")},
             {"complexity", makeProp("number", "Simple (0) to Busy (1). Simpler parts drop their least important hits first; the backbeat stays.")},
             {"swing", makeProp("number", "0 straight .. 1 full 2:1 triplet swing, or the string \"style\" for the style's own feel.")},
@@ -5407,7 +5479,7 @@ void McpServer::initializeRegistry() {
         true,
         makeSchema({
             {"track_id", makeProp("string", "Target Drummer track ID.")},
-            {"character_id", makeProp("string", "Drummer style id (list_drummer_styles): straight_acoustic, pop_rock, heavy_rock, swung_acoustic, sparse, hip_hop, electronic_dance, percussion. Older names (Rock, jack_rock...) resolve to the closest style.")},
+            {"character_id", makeProp("string", "Drummer style id (list_drummer_styles): straight_acoustic, pop_rock, heavy_rock, swung_acoustic, sparse, hip_hop, electronic_dance, percussion, half_time (backbeat on 3). Older names (Rock, jack_rock...) resolve to the closest style.")},
             {"follow_track_id", makeProp("string", "Optional track ID for drummer rhythm alignment.")}
         }, {"track_id", "character_id"}),
         [](const juce::var& args, ProjectState& proj, AudioEngine& eng, UndoStack& stack, std::string&) {
@@ -5890,16 +5962,15 @@ void McpServer::initializeRegistry() {
             {"source_path", makePathProp("Optional audio path for analysis if no song active in project.", PathPolicy::kAnywhere)},
             {"neighbourhood_radius", makeProp("number", "Optional radius offset fraction (default 0.05).")}
         }),
-        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string& err) {
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
             auto* obj = args.getDynamicObject();
             std::string srcPath = (obj && obj->hasProperty("source_path")) ? obj->getProperty("source_path").toString().toStdString() : "";
             double radius = (obj && obj->hasProperty("neighbourhood_radius")) ? static_cast<double>(obj->getProperty("neighbourhood_radius")) : 0.05;
             auto cmd = std::make_unique<ProposeArrangementCommand>(srcPath, radius);
-            bool ok = stack.executeCommand(std::move(cmd), proj);
-            if (!ok) {
-                err = "Propose arrangement failed";
-            }
-            return ok;
+            // R38 N44: this used to write "Propose arrangement failed" into the out text, which the
+            // door shows INSTEAD of the command's own reason, so an AI never learned why. The
+            // command's refusal (stack.getLastErrorMsg) now reaches it unchanged.
+            return stack.executeCommand(std::move(cmd), proj);
         }
     });
 
@@ -5975,14 +6046,58 @@ void McpServer::initializeRegistry() {
     mRegistry.push_back({"hear_delivery", "Read how a recorded take was sung, without changing it: each phrase with its "
         "time and level against the take's typical phrase (pushes / holds back), short breaks where the pitch drops out "
         "while the voice keeps sounding, how each long note is held (vibrato width and speed, or straight), and where "
-        "each phrase comes in against the beat. Measured, never graded. Returns a cancellable job; its result is text.", false,
-        makeSchema({{"region_id", makeProp("string", "Audio region")}, {"take_id", makeProp("string", "Optional take; active by default")}}, {"region_id"}),
+        "each phrase comes in against the beat. Breaks are counted per phrase with the longest three named; breaks=all "
+        "lists every one. Measured, never graded. Returns a cancellable job; its result is text.", false,
+        makeSchema({{"region_id", makeProp("string", "Audio region")}, {"take_id", makeProp("string", "Optional take; active by default")},
+                    {"breaks", makeProp("string", "Optional: summary (default: count and the longest three per phrase) or all (every break on its own line).")}}, {"region_id"}),
         [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string& id) {
             std::string error;
+            const auto breaks = args.getProperty("breaks", "summary").toString().trim().toLowerCase();
+            if (breaks != "summary" && breaks != "all") {   // R38 N40: refused, never guessed
+                stack.setLastErrorMsg("breaks must be summary or all (got \"" + breaks.toStdString() + "\").");
+                return false;
+            }
             id = enqueueDeliveryReading(project, args.getProperty("region_id", "").toString().toStdString(),
-                args.getProperty("take_id", "").toString().toStdString(), nullptr, error);
+                args.getProperty("take_id", "").toString().toStdString(), nullptr, error, breaks == "all");
             if (id.empty()) stack.setLastErrorMsg(error);
             return !id.empty();
+        }});
+
+    // R38 N41: a recording's tempo, measured from its sound. Read-only job, a short JSON answer.
+    mRegistry.push_back({"measure_recording_tempo", "Measure a recording's tempo from its sound, without changing it "
+        "(no AI call): BPM to 0.05, where a beat falls, whether each minute agrees (steady), and the half or double "
+        "reading when it is close. Tocco runs this by itself after an import whose tempo is not known. Returns a "
+        "cancellable job. To put the song on the recording's grid, ask the person, then adopt_recording_tempo with the "
+        "measured bpm and first_beat_sec (not set_region_loop_bpm then set_tempo: that stretches the length twice).", false,
+        makeSchema({{"region_id", makeProp("string", "Audio region")}}, {"region_id"}),
+        [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string& id) {
+            std::string error;
+            id = enqueueTempoMeasurement(project, args.getProperty("region_id", "").toString().toStdString(), nullptr, error);
+            if (id.empty()) stack.setLastErrorMsg(error);
+            return !id.empty();
+        }});
+    mRegistry.push_back({"read_song_card", "Everything Tocco can measure about a recorded vocal, on one card of about "
+        "1.5 KB: its tempo (and whether the song follows it), key and range of the sung notes, phrases and where the voice "
+        "rests, where it pushes, and big moments (leaps, sighs), each line naming the tool for the detail. Start here "
+        "instead of several long reads. Read-only; returns a job whose result is text.", false,
+        makeSchema({{"region_id", makeProp("string", "Audio region (the vocal)")}}, {"region_id"}),
+        [](const juce::var& args, ProjectState& project, AudioEngine&, UndoStack& stack, std::string& id) {
+            std::string error;
+            id = enqueueSongCard(project, args.getProperty("region_id", "").toString().toStdString(), nullptr, error);
+            if (id.empty()) stack.setLastErrorMsg(error);
+            return !id.empty();
+        }});
+    mRegistry.push_back({"adopt_recording_tempo", "Set the song's tempo to a recording's own tempo (from "
+        "measure_recording_tempo) in one undoable step. The recording keeps its own speed and length; with align_beats "
+        "(default true) it moves later by under a beat so its beats land on the grid's beats. Which beat starts a bar is "
+        "not measured. Changes the song: ask the person first.", true,
+        makeSchema({{"region_id", makeProp("string", "Audio region")}, {"bpm", makeProp("number", "The measured tempo, 30-300.")},
+                    {"first_beat_sec", makeProp("number", "Where a beat falls in the file, seconds (from the measurement). Default 0.")},
+                    {"align_beats", makeProp("boolean", "Move the recording so its beats land on the grid. Default true.")}}, {"region_id", "bpm"}),
+        [](const juce::var& args, ProjectState& project, AudioEngine& engine, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<AdoptRecordingTempoCommand>(engine,
+                args.getProperty("region_id", "").toString().toStdString(), double(args.getProperty("bpm", 0.0)),
+                double(args.getProperty("first_beat_sec", 0.0)), bool(args.getProperty("align_beats", true))), project);
         }});
 
     // Hearing H5b: the catalogue's ideas Tocco can see in a take's notes, by moment. Read-only job, plain text.
@@ -6919,6 +7034,42 @@ void McpServer::initializeRegistry() {
             return true;
         }
     });
+    // R38 N43: the partner of what_can_you_hear: which parts Tocco plays, and what the AI writes.
+    mRegistry.push_back({
+        "what_can_you_play",
+        "Before you write a part, ask what Tocco can play by itself: per part (drums, chords, bass, melody) which tool "
+        "plays it and what you must write, and what it cannot play yet. Plain text, about 2 KB; it does not change the song.",
+        false, makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine&, UndoStack&, std::string& out) {
+            out = playingCheck(proj);
+            return true;
+        }
+    });
+
+    // R39: how the song walks (normal, half-time, double-time), never its tempo. Sowily: ask when it cannot tell.
+    mRegistry.push_back({
+        "read_song_feel",
+        "How the song walks: normal (backbeat on 2 and 4), half-time (one big backbeat on 3, felt at half the tempo) or "
+        "double-time, and where Tocco got it (the person, or the drum notes). One line, under 250 characters. When it "
+        "says not known, ask the person and then call set_song_feel. It does not change the song.",
+        false, makeSchema({}),
+        [](const juce::var&, ProjectState& proj, AudioEngine&, UndoStack&, std::string& out) {
+            out = song_feel::feelLine(proj);
+            return true;
+        }
+    });
+    mRegistry.push_back({
+        "set_song_feel",
+        "Record how the person says the song walks. Use only the person's answer, never a guess. A new drummer then "
+        "starts in that feel (half_time style for half-time). Changes no tempo and no notes; one Undo.",
+        true,
+        makeSchema({
+            {"feel", makeProp("string", "normal, half_time, double_time, or not_known to clear the person's word.")}
+        }, {"feel"}),
+        [](const juce::var& args, ProjectState& proj, AudioEngine&, UndoStack& stack, std::string&) {
+            return stack.executeCommand(std::make_unique<SetSongFeelCommand>(args["feel"].toString().toStdString()), proj);
+        }
+    });
 
     // R33 #3: an AI can see and answer the pop-ups a person sees (Sowily's ask, 2026-11-05).
     mRegistry.push_back({
@@ -7762,6 +7913,8 @@ void McpServer::processLine(const std::string& line, bool isFileIpc) {
         handleToolsCall(reqId, params);
     } else if (method == "resources/list") {
         handleResourcesList(reqId);
+    } else if (method == "resources/templates/list") {
+        sendResultObject(reqId, mcp_resources::makeResourceTemplatesListResult());  // R39: none, said plainly
     } else if (method == "resources/read") {
         handleResourcesRead(reqId, params);
     } else {
@@ -8136,7 +8289,7 @@ void McpServer::handleToolsList(const juce::var& reqId) {
     // list_jobs
     juce::DynamicObject::Ptr toolListJobs = new juce::DynamicObject();
     toolListJobs->setProperty("name", "list_jobs");
-    toolListJobs->setProperty("description", "List the latest jobs with status, progress, cost estimate and results. Shows 50 unless limit says otherwise; total counts them all.");
+    toolListJobs->setProperty("description", "List the latest jobs with status and progress. A result longer than a short line is not pasted here (read it with get_job). Shows 50 unless limit says otherwise; total counts them all.");
     toolListJobs->setProperty("inputSchema", makeSchema({
         {"limit", makeProp("integer", "How many jobs, 1-200. Default 50.")},
         {"offset", makeProp("integer", "How many of the newest jobs to skip. Default 0.")}
@@ -8146,9 +8299,12 @@ void McpServer::handleToolsList(const juce::var& reqId) {
     // get_job
     juce::DynamicObject::Ptr toolGetJob = new juce::DynamicObject();
     toolGetJob->setProperty("name", "get_job");
-    toolGetJob->setProperty("description", "Get details and status of a specific job by jobId.");
+    toolGetJob->setProperty("description", "Get a job's status and result. A long result is summarised, not pasted: a pitch reading gives its key, note count and range; other answers give their fields or a first page, and say how to read on.");
     toolGetJob->setProperty("inputSchema", makeSchema({
-        {"job_id", makeProp("string", "The jobId to inspect (e.g. 'job_1')")}
+        {"job_id", makeProp("string", "The jobId to inspect (e.g. 'job_1')")},
+        {"include", makeProp("string", "Optional: summary (default), notes or frames (a pitch reading, one row each, in pages), full (the answer exactly as stored, in pages).")},
+        {"offset", makeProp("integer", "Optional: where the page starts: a row for notes/frames, a character for full. Default 0.")},
+        {"limit", makeProp("integer", "Optional: page size: rows (notes 200, frames 400, at most 2000) or characters for full (12000, at most 60000).")}
     }, {"job_id"}));
     tools.add(juce::var(toolGetJob.get()));
 
@@ -9099,7 +9255,12 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
         }
         result->setProperty("isError", false);
         // N17: a read tool's whole JSON answer is not an id, and sending it twice doubled the reply.
-        if (!createdId.empty() && createdId.front() != '{' && createdId.front() != '[') {
+        // R38: the same for a plain-text answer (what_can_you_hear, what_can_you_play ...): it went out in the text
+        // AND again in created_id, so every such read cost twice. An id (job_7, trk_3) is short and still sent.
+        // R39 review: read_song_feel's line is short, so length alone missed it; an id never holds a space.
+        const bool answerAlreadyInText = (createdId.size() > 200 || createdId.find(' ') != std::string::npos)
+                                         && msg.rfind(createdId, 0) == 0;
+        if (!createdId.empty() && createdId.front() != '{' && createdId.front() != '[' && !answerAlreadyInText) {
             result->setProperty("created_id", juce::String(createdId));
         }
     } else {
@@ -9114,80 +9275,9 @@ void McpServer::executeDispatchCommand(const juce::var& reqId, const std::string
 }
 
 void McpServer::handleResourcesList(const juce::var& reqId) {
-    juce::DynamicObject::Ptr root = new juce::DynamicObject();
-    root->setProperty("jsonrpc", "2.0");
-    root->setProperty("id", reqId);
-    
-    juce::DynamicObject::Ptr result = new juce::DynamicObject();
-    juce::Array<juce::var> resourcesList;
-    
-    juce::DynamicObject::Ptr res1 = new juce::DynamicObject();
-    res1->setProperty("uri", "tocco://project/shadow_state");
-    res1->setProperty("name", "Project Shadow State");
-    res1->setProperty("description", "The complete current project shadow state, including all tracks, regions, and playback parameters.");
-    res1->setProperty("mimeType", "application/json");
-    resourcesList.add(juce::var(res1.get()));
-    
-    juce::DynamicObject::Ptr res2 = new juce::DynamicObject();
-    res2->setProperty("uri", "tocco://docs/command_reference");
-    res2->setProperty("name", "Command Reference");
-    res2->setProperty("description", "Documentation listing all available commands and schemas.");
-    res2->setProperty("mimeType", "text/markdown");
-    resourcesList.add(juce::var(res2.get()));
-    
-    juce::DynamicObject::Ptr res3 = new juce::DynamicObject();
-    res3->setProperty("uri", "tocco://theory/scales");
-    res3->setProperty("name", "Theory Scales");
-    res3->setProperty("description", "A reference database of musical scales and their step intervals.");
-    res3->setProperty("mimeType", "application/json");
-    resourcesList.add(juce::var(res3.get()));
-
-    juce::DynamicObject::Ptr resOps = new juce::DynamicObject();
-    resOps->setProperty("uri", "tocco://theory/operations");
-    resOps->setProperty("name", "Musical Operations Catalogue");
-    resOps->setProperty("description", "F54: the versioned catalogue of bounded musical operations Tocco can calculate.");
-    resOps->setProperty("mimeType", "application/json");
-    resourcesList.add(juce::var(resOps.get()));
-
-    juce::DynamicObject::Ptr resPacks = new juce::DynamicObject();
-    resPacks->setProperty("uri", "tocco://packs/schema");
-    resPacks->setProperty("name", "Style Pack Contract");
-    resPacks->setProperty("description", "F55: tocco.style-pack.1 -- the operations, checks, measures and limits a pack may use.");
-    resPacks->setProperty("mimeType", "application/json");
-    resourcesList.add(juce::var(resPacks.get()));
-
-    juce::DynamicObject::Ptr res4 = new juce::DynamicObject();
-    res4->setProperty("uri", "tocco://theory/chords");
-    res4->setProperty("name", "Theory Chords");
-    res4->setProperty("description", "A reference database of musical chords and their semitone offsets.");
-    res4->setProperty("mimeType", "application/json");
-    resourcesList.add(juce::var(res4.get()));
-
-    juce::DynamicObject::Ptr res5 = new juce::DynamicObject();
-    res5->setProperty("uri", "tocco://theory/rhythms");
-    res5->setProperty("name", "Theory Rhythms");
-    res5->setProperty("description", "A reference database of standard rhythm patterns.");
-    res5->setProperty("mimeType", "application/json");
-    resourcesList.add(juce::var(res5.get()));
-
-    juce::DynamicObject::Ptr res6 = new juce::DynamicObject();
-    res6->setProperty("uri", "tocco://theory/tunings");
-    res6->setProperty("name", "Theory Tunings");
-    res6->setProperty("description", "A reference database of tuning systems and cents offsets.");
-    res6->setProperty("mimeType", "application/json");
-    resourcesList.add(juce::var(res6.get()));
-
-    juce::DynamicObject::Ptr res7 = new juce::DynamicObject();
-    res7->setProperty("uri", "tocco://docs/how_to_compose");
-    res7->setProperty("name", "How to Compose Guide");
-    res7->setProperty("description", "A guide for AI agents on how to compose music inside Tocco using MCP.");
-    res7->setProperty("mimeType", "text/markdown");
-    resourcesList.add(juce::var(res7.get()));
-
-    result->setProperty("resources", resourcesList);
-    injectResponseMeta(result);
-    root->setProperty("result", juce::var(result.get()));
-    sendResponse(juce::var(root.get()));
+    // R39 / N56: built in McpResourceList.h, so the connector answers with the same list
+    // while Tocco is closed instead of opening the window to read it.
+    sendResultObject(reqId, mcp_resources::makeResourcesListResult());
 }
 
 void McpServer::handleResourcesRead(const juce::var& reqId, const juce::var& params) {
@@ -9724,25 +9814,27 @@ void McpServer::executeGetMidiNotes(const juce::var& reqId, const juce::var& par
     juce::Array<juce::var> noteList;
     int notesCount = 0;
     int notesSkipped = 0;
-    
+    int notesTotal = 0;   // R38 N53: every note that matches, so a cut page says it was cut
+
     for (const auto& region : targetTrack->regions) {
         if (region.type != RegionType::Midi) continue;
-        
+
         for (const auto& note : region.midiNotes) {
             double absoluteStartBeat = region.startBeat + note.startBeat;
-            
+
             if (queryStartBeat >= 0.0 && absoluteStartBeat < queryStartBeat) continue;
             if (queryEndBeat >= 0.0 && absoluteStartBeat >= queryEndBeat) continue;
-            
+            ++notesTotal;
+
             if (notesSkipped < offset) {
                 notesSkipped++;
                 continue;
             }
-            
+
             if (notesCount >= limit) {
-                break;
+                continue;   // keep counting the total; add no more notes
             }
-            
+
             juce::DynamicObject::Ptr noteObj = new juce::DynamicObject();
             noteObj->setProperty("id", juce::String(note.id));
             noteObj->setProperty("region_id", juce::String(region.id));
@@ -9760,19 +9852,21 @@ void McpServer::executeGetMidiNotes(const juce::var& reqId, const juce::var& par
             noteList.add(juce::var(noteObj.get()));
             notesCount++;
         }
-        
-        if (notesCount >= limit) {
-            break;
-        }
     }
-    
+
     juce::DynamicObject::Ptr root = new juce::DynamicObject();
     root->setProperty("jsonrpc", "2.0");
     root->setProperty("id", reqId);
-    
+
     juce::DynamicObject::Ptr result = new juce::DynamicObject();
     result->setProperty("notes", noteList);
     result->setProperty("count", notesCount);
+    result->setProperty("total", notesTotal);
+    const bool more = offset + notesCount < notesTotal;
+    result->setProperty("has_more", more);
+    // R38 N53: Claude2 read 100 of 494 notes as "the import lost notes". The page says it is a page.
+    result->setProperty("shown", juce::String(notesCount) + " of " + juce::String(notesTotal) + " shown, from " + juce::String(offset));
+    if (more) result->setProperty("next_offset", offset + notesCount);
     result->setProperty("track_id", juce::String(trackId));
     
     injectResponseMeta(result);
@@ -10921,7 +11015,7 @@ void McpServer::executeListJobs(const juce::var& reqId, const juce::var& args) {
         jobObj->setProperty("status", juce::String(jobStatusToString(j.status)));
         jobObj->setProperty("progress", j.progress);
         jobObj->setProperty("cost_estimate_sec", j.costEstimateSec);
-        if (!j.resultRef.empty()) jobObj->setProperty("result_ref", juce::String(j.resultRef));
+        jobreply::addListResult(*jobObj, j);   // R38 N39: a status list never pastes a long answer
         if (!j.error.empty()) jobObj->setProperty("error", juce::String(j.error));
         // F53 s3: the same words the Jobs drawer shows while a job waits for memory.
         if (!j.waitingFor.empty()) jobObj->setProperty("waiting_for", juce::String(j.waitingFor));
@@ -11005,6 +11099,8 @@ void McpServer::executeGetJob(const juce::var& reqId, const juce::var& params) {
         sendErrorResponse(reqId, -32602, "Job not found: " + jobId);
         return;
     }
+    const auto page = jobreply::readRequest(params);   // R38 N38: how much of the answer to send
+    if (!page.error.empty()) { sendErrorResponse(reqId, -32602, page.error); return; }
 
     juce::DynamicObject::Ptr jobObj = new juce::DynamicObject();
     jobObj->setProperty("job_id", juce::String(jobSnap.jobId));
@@ -11013,7 +11109,9 @@ void McpServer::executeGetJob(const juce::var& reqId, const juce::var& params) {
     jobObj->setProperty("status", juce::String(jobStatusToString(jobSnap.status)));
     jobObj->setProperty("progress", jobSnap.progress);
     jobObj->setProperty("cost_estimate_sec", jobSnap.costEstimateSec);
-    if (!jobSnap.resultRef.empty()) jobObj->setProperty("result_ref", juce::String(jobSnap.resultRef));
+    std::string pageError;
+    jobreply::addResult(*jobObj, jobSnap, page, pageError);
+    if (!pageError.empty()) { sendErrorResponse(reqId, -32602, pageError); return; }
     if (!jobSnap.error.empty()) jobObj->setProperty("error", juce::String(jobSnap.error));
     // F53 s3: the same words the Jobs drawer shows while a job waits for memory.
     if (!jobSnap.waitingFor.empty()) jobObj->setProperty("waiting_for", juce::String(jobSnap.waitingFor));

@@ -47,9 +47,11 @@ Read cheaply:
 - Then use get_state_delta(since_version) instead of re-reading. Use get_shadow_state only when it reports full_state_required (summary=true gives a compact view).
 - search_help answers "how do I..." from the offline manual.
 
-Write efficiently:
+Let Tocco play:
+- Call what_can_you_play first. Write the skeleton (sections, a chord chart, bass roots, a hook) and let Tocco play drums, patterns and comping. Write every note only for hooks and melodies.
 - add_track (type "midi") -> create_midi_region -> add_notes with every note in one call. Beats are quarter notes; a note's start_beat is relative to its region.
-- Find sounds with list_instrument_presets (query or family), then set_track_instrument.
+- Find sounds with list_instrument_presets (query or family), then set_track_instrument. Style packs need a saved song (save_project).
+- Long answers come short: get_job gives a pitch reading's key and counts first; it says how to page for more.
 
 Music theory (built in, offline):
 - Reference data: tocco://theory/scales, /chords, /rhythms, /tunings (exact ratios and cents).
@@ -58,7 +60,8 @@ Music theory (built in, offline):
 
 Listening:
 - listen renders a range and measures loudness (LUFS), true peak, clipping and brightness. It cannot yet name chords or key in polyphonic audio; for harmony, read the notes.
-- Before writing for a recorded vocal, call what_can_you_hear: it says what Tocco can and cannot hear in this song.
+- Before writing for a recorded vocal, call what_can_you_hear: it says what Tocco can and cannot hear in this song. Then read_song_card: one short card of its tempo, key, rests and big moments.
+- check_part_fit measures a part against a vocal. A check that does not hold is a question for the person: fix the part or ask; never explain it away.
 
 If calls wait or time out, a pop-up may be open in the window: list_dialogs shows it, answer_dialog presses one of its buttons.
 
@@ -67,11 +70,12 @@ With a person: say what you intend before large changes, treat their notes as so
 /** Tool names the instructions promise, so the conformance test can check each one is
     really in tools/list. Operation names (propose_voicings, ...) are checked separately
     against the musical-operation catalogue. */
-inline constexpr std::array<std::string_view, 19> kToolsNamedInInstructions{
+inline constexpr std::array<std::string_view, 24> kToolsNamedInInstructions{
     "get_selected_musical_context", "set_selection", "get_state_delta", "get_shadow_state",
     "search_help", "add_track", "create_midi_region", "add_notes",
     "list_instrument_presets", "set_track_instrument", "request_musical_options",
     "list_musical_operations", "submit_musical_option", "render_musical_proposal",
-    "accept_musical_proposal", "listen", "list_dialogs", "answer_dialog", "what_can_you_hear"};
+    "accept_musical_proposal", "listen", "list_dialogs", "answer_dialog", "what_can_you_hear",
+    "what_can_you_play", "save_project", "get_job", "check_part_fit", "read_song_card"};
 
 } // namespace mcp_handshake

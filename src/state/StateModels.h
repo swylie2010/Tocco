@@ -637,6 +637,9 @@ struct ProjectState {
     // F72 stage 3: the musician's own notes about the song (plain text, UTF-8). Saved with the
     // song and exported beside it as NOTES.txt. Nothing reads meaning into them.
     std::string songNotes;
+    // R39: how the song walks, in the PERSON's word ("normal", "half_time", "double_time"; "" = they have not
+    // said). Only their word is saved; a reading from the drums is worked out fresh each time (state/SongFeel.h).
+    std::string songFeel;
     MovieReference movie; // F77: one owned reference movie, timed in seconds.
 
     // Milestone F41 Sitting 2: Optional Ostinati project ID link

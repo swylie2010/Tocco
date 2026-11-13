@@ -4,6 +4,8 @@
  */
 #include <ui/MainComponent.h>
 #include <state/SectionPlacement.h>
+#include <state/SongFeelCommand.h>   // R39
+#include <state/StemsFolderImport.h> // R39: Import a Stems Folder
 #include <ui/HelpContentComponent.h>
 #include <ui/ConnectAiWindow.h>
 #include <ui/SpeechReaderInstall.h>
@@ -841,6 +843,7 @@ void MainComponent::initMenuBar() {
     cb.saveProject    = [this] { saveProject(); };
     cb.saveProjectAs  = [this] { saveProjectAs(); };
     cb.importFile     = [this] { triggerImportFileDialog(); };
+    cb.importStemsFolder = [this] { triggerImportStemsFolderDialog(); };   // R39
     cb.analyzeSong    = [this] { triggerAnalyzeSongCommand(); };
     cb.adoptAnalysis  = [this] { mUndoStack.executeCommand(std::make_unique<AdoptAnalysisCommand>(), mProject); };
     cb.separateStems  = [this] { triggerSeparateStemsCommand(); };
@@ -867,6 +870,7 @@ void MainComponent::initMenuBar() {
     cb.finishSong         = [this] { triggerPublishSongCommand(); };
     cb.archiveProject     = [this] { triggerArchiveProjectCommand(); };
     cb.songNotes          = [this] { showSongNotesWindow(); };
+    cb.songFeel           = [this] { showSongFeelQuestion(); };   // R39
     cb.whatIHeard         = [this] { showWhatIHeardWindow(); };
     cb.musicalIdeas       = [] { showMusicalIdeasWindow(); };
     cb.proposeArrangement = [this] { triggerProposeArrangementCommand(); };
@@ -2440,6 +2444,51 @@ void MainComponent::triggerSeparateStemsCommand() {
                          jobId.empty() ? MetalStatusBar::Severity::Warn : MetalStatusBar::Severity::Ok);
 }
 
+/**
+ * R38 N41: a recording came in and nobody knows its tempo, so it plays at its own speed. Measure it
+ * from its sound in a job (the window never waits) and, when the answer is steady, ask whether the
+ * song should use it. The status bar says it is measuring, so the person knows something is happening.
+ */
+void MainComponent::offerMeasuredTempo(const std::string& regionId) {
+    if (gIsHeadlessTesting) return;
+    std::string error;
+    std::weak_ptr<int> alive = mAliveToken;
+    MainComponent* component = this;
+    const auto job = enqueueTempoMeasurement(mProject, regionId,
+        [alive, component, regionId](const Job& done) {
+            if (alive.expired() || done.status != JobStatus::Done) return;
+            component->answerMeasuredTempo(regionId, juce::JSON::parse(juce::String(done.resultRef)));
+        }, error);
+    if (!job.empty())
+        mStatusBar.setStatus("Measuring the recording's tempo from its sound...", MetalStatusBar::Severity::Ok);
+}
+
+/** The measured tempo, told: a question when it is steady, otherwise one line in the status bar. */
+void MainComponent::answerMeasuredTempo(const std::string& regionId, const juce::var& reading) {
+    auto [track, region] = findRegion(mProject, regionId);
+    if (!track || !region || region->loopOriginalBpm > 0) return;   // changed meanwhile: nothing to offer
+    const auto sentence = reading["sentence"].toString();
+    if (!static_cast<bool>(reading["known"]) || !static_cast<bool>(reading["steady"])) {
+        // A one-shot or a short sample has no tempo to tell; a warning for each would only be noise.
+        if (sentence.contains("shorter than 8 seconds")) return;
+        mStatusBar.setStatus(sentence, MetalStatusBar::Severity::Warn);
+        return;
+    }
+    const double bpm = reading["bpm"], firstBeat = reading["first_beat_sec"];
+    const auto bpmText = juce::String(bpm, 1);
+    juce::AlertWindow::showOkCancelBox(juce::AlertWindow::QuestionIcon, "This recording's tempo",
+        sentence + "\n\nSet the song to " + bpmText + " BPM so its bar lines follow this recording? The recording "
+        "keeps its own speed, and moves less than a beat so its beats sit on the grid. Undo puts it all back.",
+        "Set the song to " + bpmText + " BPM", "Leave it as it is", this,
+        juce::ModalCallbackFunction::create([this, regionId, bpm, firstBeat](int choice) {
+            if (choice != 1) return;
+            if (executeCommandWithGUIFeedback(std::make_unique<AdoptRecordingTempoCommand>(mEngine, regionId, bpm, firstBeat, true)))
+                mStatusBar.setStatus(mUndoStack.getLastResultMessage(), MetalStatusBar::Severity::Ok);
+            resized();
+            repaint();
+        }));
+}
+
 void MainComponent::triggerFreezeTrackCommand(const std::string& trackId) {
     if (gIsHeadlessTesting) {
         executeCommandWithGUIFeedback(std::make_unique<FreezeTrackCommand>(mEngine, trackId));
@@ -3994,7 +4043,39 @@ void MainComponent::triggerAddAudioTrackCommand() {
 }
 
 void MainComponent::triggerAddDrummerTrackCommand() {
-    mUndoStack.executeCommand(std::make_unique<AddTrackCommand>("", "", TrackType::Drummer), mProject);
+    // R39, Sowily: "it is safe to ask if it unable to determine." A drummer starts in the song's walk, so when the
+    // drums cannot say and the song already holds something to walk with, ask first. An empty song is not asked.
+    const auto addIt = [this] {
+        executeCommandWithGUIFeedback(std::make_unique<AddTrackCommand>("", "", TrackType::Drummer), nullptr);
+    };
+    const bool songHasParts = std::any_of(mProject.tracks.begin(), mProject.tracks.end(),
+                                          [](const Track& t) { return !t.regions.empty(); });
+    if (songHasParts && song_feel::effectiveFeel(mProject).feel.empty()) {
+        askSongFeel("Before the drummer starts: Tocco could not tell from the drums how this song walks.", addIt);
+        return;
+    }
+    addIt();
+}
+
+void MainComponent::askSongFeel(const juce::String& why, std::function<void()> then) {
+    const juce::String message = why + "\n\n"
+        "Normal: the backbeat lands on beats 2 and 4.\n"
+        "Half-time: one big backbeat each bar, on beat 3. It feels half as fast as the tempo.\n\n"
+        "This changes no tempo and no notes. You can change it any time in File > Song Feel...";
+    juce::AlertWindow::showYesNoCancelBox(juce::AlertWindow::QuestionIcon, "How does this song walk?", message,
+        "Normal", "Half-time", "Not sure", this,
+        juce::ModalCallbackFunction::create([this, then](int result) {
+            // JUCE: 1 = the first button, 2 = the second, 0 = "Not sure" (or the window closed).
+            if (result == 1 || result == 2)
+                executeCommandWithGUIFeedback(std::make_unique<SetSongFeelCommand>(result == 1 ? song_feel::kNormal : song_feel::kHalfTime), nullptr);
+            else if (!mProject.songFeel.empty())   // R39 review: "Not sure" takes back an earlier answer, so the drums decide again
+                executeCommandWithGUIFeedback(std::make_unique<SetSongFeelCommand>("not_known"), nullptr);
+            if (then) then();
+        }));
+}
+
+void MainComponent::showSongFeelQuestion() {
+    askSongFeel(juce::String::fromUTF8(song_feel::feelLine(mProject).c_str()), nullptr);
 }
 
 // F34c s2: `getLastRegionEnd` moved to `state/CommandVocabulary.h`. The punch
@@ -7584,6 +7665,39 @@ void MainComponent::triggerImportFileDialog() {
         });
 }
 
+void MainComponent::triggerImportStemsFolderDialog() {
+    mFileChooser = std::make_unique<juce::FileChooser>(
+        "Choose the folder that holds the exported stems...",
+        juce::File::getSpecialLocation(juce::File::userHomeDirectory));
+    mFileChooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+        [this](const juce::FileChooser& fc) {
+            const juce::File folder = fc.getResult();
+            if (folder.isDirectory()) confirmStemsFolderImport(folder);   // Cancel gives no folder: nothing happens
+        });
+}
+
+/**
+ * R39. The person sees what the folder holds BEFORE anything changes, then chooses Import or Cancel.
+ * A folder that cannot be imported (the song already has parts, two files disagree on the tempo) says why here,
+ * in the same words an AI is given. Side effects: none until Import; then one Undo step.
+ */
+void MainComponent::confirmStemsFolderImport(const juce::File& folder) {
+    const auto plan = stems_folder::previewPlan(mProject, folder);
+    if (!plan.refusal.empty()) { showImportError(juce::String::fromUTF8(plan.refusal.c_str())); return; }
+    const int parts = static_cast<int>(plan.midiParts.size() + plan.audioParts.size());
+    const juce::String found = "I found " + juce::String(parts) + (parts == 1 ? " part" : " parts") + " in \"" + folder.getFileName()
+        + "\". I will line them all up at the start of the song and use the folder's own beat.\n\n"
+        + juce::String::fromUTF8(stems_folder::describe(plan).c_str());
+    juce::AlertWindow::showOkCancelBox(juce::AlertWindow::QuestionIcon, "Import a Stems Folder", found, "Import", "Cancel", this,
+        juce::ModalCallbackFunction::create([this, path = folder.getFullPathName().toStdString()](int result) {
+            if (result != 1) return;   // Cancel: the song is untouched
+            if (!executeCommandWithGUIFeedback(std::make_unique<stems_folder::ImportStemsFolderCommand>(path, &mEngine)))
+                showImportError(mUndoStack.getLastErrorMsg());
+            resized();
+            repaint();
+        }));
+}
+
 static juce::String decodePercentEncoding(const juce::String& s) {
     juce::String result;
     auto* src = s.toRawUTF8();
@@ -7622,6 +7736,7 @@ static juce::String sanitizeFilePath(const juce::String& path) {
 bool MainComponent::isInterestedInFileDrag(const juce::StringArray& files) {
     for (const auto& file : files) {
         juce::File f(sanitizeFilePath(file));
+        if (f.isDirectory()) return true;   // R39: a dropped folder is a stems folder
         juce::String ext = f.getFileExtension();
         if (ext.equalsIgnoreCase(".wav") || ext.equalsIgnoreCase(".mp3") ||
             ext.equalsIgnoreCase(".aif") || ext.equalsIgnoreCase(".aiff") ||
@@ -7652,6 +7767,9 @@ void MainComponent::filesDropped(const juce::StringArray& files, int x, int y) {
 
     for (const auto& file : files) {
         juce::File f(sanitizeFilePath(file));
+        // R39: a dropped FOLDER used to be ignored without a word. It is a stems folder: every file in it goes to
+        // beat 0 on one clock (not to where the mouse was), after the person has seen the list and pressed Import.
+        if (f.isDirectory()) { confirmStemsFolderImport(f); return; }
         if (isSupportedFile(f)) {
             mActiveTrackId = targetTrackId;
             importFile(f, startBeat);
@@ -7809,9 +7927,10 @@ void MainComponent::importFile(const juce::File& file, double startBeat) {
                 juce::String::fromUTF8(choice.matchButton.c_str()),
                 juce::String::fromUTF8(choice.keepButton.c_str()),
                 this,
-                juce::ModalCallbackFunction::create([this, filePath, startBeat, trackId, isMidi, trackName, detectedBpm, sectionBpm](int result) {
-                    double finalBpm = (result == 1) ? detectedBpm : sectionBpm;
-                    auto cmd = std::make_unique<ImportFileCompositeCommand>(filePath, startBeat, trackId, isMidi, trackName, &mEngine, "", finalBpm);
+                juce::ModalCallbackFunction::create([this, filePath, startBeat, trackId, isMidi, trackName, detectedBpm](int result) {
+                    // R39: "Keep as recorded" passed sectionBpm (the SONG's tempo) as the file's own.
+                    const auto answer = MusiqueBox::loopTempoForAnswer(result == 1, detectedBpm);
+                    auto cmd = std::make_unique<ImportFileCompositeCommand>(filePath, startBeat, trackId, isMidi, trackName, &mEngine, "", answer.fileBpm, answer.policy);
                     std::string createdId;
                     if (executeCommandWithGUIFeedback(std::move(cmd), &createdId)) {
                         mActiveRegionId = createdId;
@@ -7831,9 +7950,16 @@ void MainComponent::importFile(const juce::File& file, double startBeat) {
             // An annotated loop is an asserted source tempo, even when no dialog
             // is needed. Passing sectionBpm here stamped it "already matched" and
             // skipped the stretch that preview preparation had disclosed.
+            //
+            // R38 N41: when nothing is known (no pack, no tempo in the name), this used to pass
+            // sectionBpm, the SONG's tempo, as the file's own. The command took it as a stated
+            // tempo and locked a 132 BPM vocal at 120 ("[Tempo-locked]"), so the grid lied and a
+            // tempo change stretched the voice. Sowily: "whatever tempo it comes in at somehow
+            // becomes a standard." 0 means "not known": the command plays it at its own speed
+            // (the N32 rule the agent's door already had) and says so.
             const double sourceBpm = decision == MusiqueBox::LoopBpmDecision::applied
                                           && detectedBpm > 0.0
-                                      ? detectedBpm : sectionBpm;
+                                      ? detectedBpm : 0.0;
             auto cmd = std::make_unique<ImportFileCompositeCommand>(filePath, startBeat, trackId, isMidi, trackName, &mEngine, "", sourceBpm);
             std::string createdId;
             if (executeCommandWithGUIFeedback(std::move(cmd), &createdId)) {
@@ -7841,6 +7967,7 @@ void MainComponent::importFile(const juce::File& file, double startBeat) {
                 if (!trackId.empty()) mActiveTrackId = trackId;
                 else if (auto [createdTrack, createdRegion] = findRegion(mProject, createdId); createdTrack && createdRegion)
                     mActiveTrackId = createdTrack->id;
+                if (sourceBpm <= 0.0) offerMeasuredTempo(createdId);   // R38 N41: measure what nobody knew
             } else {
                 juce::String errMsg = mUndoStack.getLastErrorMsg();
                 if (errMsg.isEmpty()) errMsg = "Failed to import file.";

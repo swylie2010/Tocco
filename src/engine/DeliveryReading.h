@@ -31,6 +31,7 @@ namespace MusiqueBox {
 struct DeliveryMoment {
     double sec = 0;        // seconds into the take
     std::string what;      // what was measured, in words
+    double breakMs = 0;    // R38 N40: a break's length; 0 for any other moment
 };
 
 struct DeliveryPhrase {
@@ -125,7 +126,7 @@ inline void findBreaks(const std::vector<PitchFrame>& frames, const std::vector<
             std::ostringstream what;
             what << "the pitch drops out for " << static_cast<int>(std::lround((k - gap) * hopSec * 1000))
                  << " ms while the voice keeps sounding (a break, rasp or breathy sound)";
-            out.push_back({frames[gap].timeSec, what.str()});
+            out.push_back({frames[gap].timeSec, what.str(), (k - gap) * hopSec * 1000});
         }
     }
 }
@@ -183,8 +184,43 @@ inline DeliveryReading readDelivery(const std::vector<PitchFrame>& frames, const
     return out;
 }
 
-/** The reading as plain lines, phrase by phrase, each moment under its phrase. Side effects: none. */
-inline std::string deliveryText(const DeliveryReading& r) {
+namespace delivery {
+constexpr size_t kBreaksShown = 3;   // R38 N40: breaks named per phrase in the short reading
+
+/** One line for a phrase's breaks: the longest few, at their times. */
+inline std::string breaksLine(std::vector<DeliveryMoment> breaks) {
+    std::stable_sort(breaks.begin(), breaks.end(), [](const auto& a, const auto& b) { return a.breakMs > b.breakMs; });
+    if (breaks.size() > kBreaksShown) breaks.resize(kBreaksShown);
+    std::sort(breaks.begin(), breaks.end(), [](const auto& a, const auto& b) { return a.sec < b.sec; });
+    std::ostringstream out;
+    out << (breaks.size() == 1 ? std::string("at ") : "longest " + std::to_string(breaks.size()) + ": ");
+    for (size_t i = 0; i < breaks.size(); ++i)
+        out << (i ? ", " : "") << clock(breaks[i].sec) << " for " << std::lround(breaks[i].breakMs) << " ms";
+    return out.str();
+}
+
+/** A phrase's moments: each long note on its own line, the breaks counted on one line (or all, if asked). */
+inline void phraseMoments(std::ostringstream& out, const std::vector<DeliveryMoment>& moments, bool allBreaks,
+                          bool& anyCut) {
+    std::vector<DeliveryMoment> breaks;
+    for (const auto& m : moments) {
+        if (m.breakMs > 0 && !allBreaks) { breaks.push_back(m); continue; }
+        out << "  " << clock(m.sec) << " " << m.what << ".\n";
+    }
+    if (breaks.empty()) return;
+    anyCut = anyCut || breaks.size() > kBreaksShown;
+    out << "  " << breaks.size() << (breaks.size() == 1 ? " break" : " breaks")
+        << " (the pitch drops out while the voice keeps sounding: a break, rasp or breathy sound), "
+        << breaksLine(breaks) << ".\n";
+}
+} // namespace delivery
+
+/**
+ * The reading as plain lines, phrase by phrase, each moment under its phrase. Breaks are counted per phrase
+ * with the longest three named (R38 N40: on a real 4:39 vocal, 373 one-line breaks were 93% of a 41 KB reply);
+ * `allBreaks` lists every one on its own line. Side effects: none.
+ */
+inline std::string deliveryText(const DeliveryReading& r, bool allBreaks = false) {
     std::ostringstream out;
     out << "How this take was sung, phrase by phrase. Measured, not judged: what a moment means is for you and "
            "the person. Levels are against this take's typical phrase.\n";
@@ -193,6 +229,7 @@ inline std::string deliveryText(const DeliveryReading& r) {
     if (!r.barsNote.empty()) out << r.barsNote << "\n";
     if (r.phrases.empty()) out << "No phrases found: the take is silent or too quiet to read.\n";
     size_t m = 0;
+    bool anyCut = false;
     for (size_t i = 0; i < r.phrases.size(); ++i) {
         const auto& p = r.phrases[i];
         const double d = p.againstTypicalDb;
@@ -201,9 +238,13 @@ inline std::string deliveryText(const DeliveryReading& r) {
             << (d >= 0 ? "+" : "") << std::lround(d * 10) / 10.0 << " dB";
         if (!p.entry.empty()) out << "; " << p.entry;
         out << ".\n";
+        std::vector<DeliveryMoment> inPhrase;
         for (; m < r.moments.size() && r.moments[m].sec < p.end; ++m)
-            if (r.moments[m].sec >= p.start) out << "  " << delivery::clock(r.moments[m].sec) << " " << r.moments[m].what << ".\n";
+            if (r.moments[m].sec >= p.start) inPhrase.push_back(r.moments[m]);
+        delivery::phraseMoments(out, inPhrase, allBreaks, anyCut);
     }
+    if (anyCut) out << "\nOnly the longest " << delivery::kBreaksShown << " breaks of a phrase are named; "
+                       "hear_delivery with breaks=all lists every one.\n";
     return out.str();
 }
 

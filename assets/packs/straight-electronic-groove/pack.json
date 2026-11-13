@@ -2,7 +2,7 @@
   "$comment": "A Tocco style pack: data only. Tocco plays it with its own operations. See docs/style-packs/AUTHORING.md.",
   "schema": "tocco.style-pack.1",
   "id": "tocco.straight-electronic-groove",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Straight Electronic Groove",
   "description": "Re-plays a chords part as short, even, machine-steady repeated chords (straight, no swing), kept below the melody. Option A pulses on a steady grid; option B plays thinner chords only on the off-beats. It is one simple way to make chords drive a groove; it does not claim to capture any whole genre.",
   "creator": "Tocco project (written with Claude, F55)",
@@ -129,8 +129,8 @@
           "id": "high",
           "label": "High",
           "value": {
-            "low": 48,
-            "high": 72
+            "low": 55,
+            "high": 79
           }
         }
       ]

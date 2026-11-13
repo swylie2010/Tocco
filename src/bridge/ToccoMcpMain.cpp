@@ -15,9 +15,14 @@
  *     the hello comes from the same builder the window uses (McpInitializeResult.h) and the
  *     tool list from tools-catalogue.json, which the build wrote from the real window code
  *     and checked against strict-client rules.
- *   - Everything else (doing things to the song) goes to the open Tocco window through this
- *     connection's own folder (ConnectorChannel). If no window is open it opens Tocco --
- *     the Tocco.exe beside this file, never one found on PATH -- and waits for it.
+ *   - Also answers `resources/list` and `resources/templates/list` itself (R39 / N56): AI
+ *     apps ask these on their own at start-up, and opening Tocco for them popped the window
+ *     up every time Claude Desktop started.
+ *   - Only a tool call or a resource read (the AI really asking for something) goes to the
+ *     Tocco window through this connection's own folder (ConnectorChannel). If no window is
+ *     open it opens Tocco -- the Tocco.exe beside this file, never one found on PATH -- and
+ *     waits for it. Any other method goes to an open window, or gets "Method not found" at
+ *     once; it never opens one.
  *   - `tocco-mcp.exe --check` walks the whole connection and prints each step in plain words.
  *
  *   Nothing here guesses from the machine: Tocco is found beside this program, the data
@@ -29,6 +34,7 @@
 #include <agent/AiConnections.h>
 #include <agent/McpToolSets.h>
 #include <agent/McpInitializeResult.h>
+#include <agent/McpResourceList.h>
 #include <agent/McpToolResult.h>
 #include <common/AppPaths.h>
 #include <common/Version.h>
@@ -196,6 +202,26 @@ juce::var answerRunTool(ConnectorChannel& channel, const juce::var& msg) {
     return name == mcp_tool_sets::kFindTools ? answerFindTools(call) : relayToWindow(channel, call);
 }
 
+/**
+ * R39 / N56: the ONLY requests that may open Tocco. Everything an AI app asks on its own
+ * when it starts (lists, probes, a method from a newer protocol such as server/discover)
+ * must never pop the window up. This is an allow list on purpose: a block list let every
+ * new or unknown method open Tocco, which is how Claude Desktop opened it at every start.
+ */
+bool needsTheSong(const juce::String& method) {
+    return method == "tools/call" || method == "resources/read";
+}
+
+/**
+ * A request that does not need the song: the open window answers it if there is one,
+ * otherwise "Method not found" at once. Output: the reply. Never starts Tocco.
+ */
+juce::var answerWithoutOpening(ConnectorChannel& channel, const juce::var& msg) {
+    std::string why;
+    if (channel.windowAlive(why)) return relayToWindow(channel, msg);
+    return makeError(msg["id"], -32601, "Method not found");
+}
+
 /** Route one incoming message. Output: the reply to write, or void for none (notifications). */
 juce::var handleMessage(ConnectorChannel& channel, const juce::var& msg, ListChoice list) {
     const juce::String method = msg["method"].toString();
@@ -210,7 +236,10 @@ juce::var handleMessage(ConnectorChannel& channel, const juce::var& msg, ListCho
     if (method == "tools/list") return answerList(channel, msg, list);
     if (method == "tools/call" && msg["params"]["name"].toString() == mcp_tool_sets::kFindTools) return answerFindTools(msg);
     if (method == "tools/call" && msg["params"]["name"].toString() == mcp_tool_sets::kRunTool) return answerRunTool(channel, msg);
-    return relayToWindow(channel, msg);
+    if (method == "resources/list") return makeResult(msg["id"], mcp_resources::makeResourcesListResult());
+    if (method == "resources/templates/list") return makeResult(msg["id"], mcp_resources::makeResourceTemplatesListResult());
+    if (needsTheSong(method)) return relayToWindow(channel, msg);
+    return answerWithoutOpening(channel, msg);
 }
 
 /** Write one reply as a single line, which is how MCP over stdio frames messages. */

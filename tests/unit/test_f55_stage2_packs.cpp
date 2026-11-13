@@ -395,7 +395,7 @@ TEST_CASE("F55 s2: both packs survive preview, Keep, Undo/Redo, save/reopen, pac
         REQUIRE(song.collaborationDecisions.size() == 1);
         const auto generator = juce::JSON::parse(juce::String(song.collaborationDecisions[0].generatorJson));
         REQUIRE(generator.getProperty("pack_id", "").toString().toStdString() == packId);
-        REQUIRE(generator.getProperty("pack_version", "").toString() == "1.0.0");
+        REQUIRE(generator.getProperty("pack_version", "").toString() == juce::String(store.find(packId)->version));   // R38: the groove pack is 1.0.1
         REQUIRE(generator.getProperty("pack_sha256", "").toString().length() == 64);
         REQUIRE(generator.getProperty("alternative", "").toString() == "B");
         REQUIRE(static_cast<int>(generator.getProperty("seed", 0)) == 11);
@@ -430,4 +430,65 @@ TEST_CASE("F55 s2: both packs survive preview, Keep, Undo/Redo, save/reopen, pac
         REQUIRE(edit.execute(song));
     }
     queue.shutdown();
+}
+
+// ---- R38 (Claude2's 0.1.6 test): held chords voiced G4-D#5, no MIDI melody (the vocal is audio) ----
+namespace {
+/** Claude2's keys region k010: 8 bars, Cm7 / F9 held, four notes each, voiced G4 to D#5. */
+ProjectState highChordsSong() {
+    ProjectState song; song.projectId = "r38_high_chords"; song.bpm = 120;
+    Track keys; keys.id = "trk_keys"; keys.name = "Keys";
+    Region chords; chords.id = "k010"; chords.name = "Cm7 F9"; chords.startBeat = 0; chords.lengthBeats = 32;
+    const std::vector<std::vector<int>> voicings = {{67, 70, 72, 75}, {67, 69, 72, 75}};   // Cm7, F9 (no root)
+    for (int bar = 0; bar < 8; ++bar)
+        for (size_t v = 0; v < 4; ++v)
+            chords.midiNotes.push_back({"c" + std::to_string(bar) + "_" + std::to_string(v), voicings[bar % 2][v], bar * 4.0, 4.0, 0.7f});
+    keys.regions.push_back(chords);
+    song.tracks = {keys};
+    song.nextNoteId = 1000;
+    ProjectState loaded; std::string error;
+    deserializeProject(serializeProject(song, 0.0, false), loaded, &error);
+    loaded.selection.clear();
+    loaded.selection.selectedTrackIds = {"trk_keys"};
+    loaded.selection.selectedRegionIds = {"k010"};
+    return loaded;
+}
+
+/** Option `alt` of the groove pack at one register, keys only as harmony. Output: its keys notes, or empty + `error`. */
+std::vector<Note> grooveKeysOnly(ProjectState song, const std::string& alt, const std::string& registerChoice, std::string& error) {
+    auto req = request(song, kGroove, {{"register", registerChoice}}, 11);
+    juce::DynamicObject::Ptr roles = new juce::DynamicObject();
+    roles->setProperty("trk_keys", "harmony");
+    req.getDynamicObject()->setProperty("track_roles", juce::var(roles.get()));
+    const auto result = MusicalOptionStore::instance().request(song, req);
+    if (!result) { error = result.error; return {}; }
+    juce::DynamicObject::Ptr args = new juce::DynamicObject();
+    args->setProperty("result_id", result.data.getProperty("result_id", ""));
+    args->setProperty("candidate_id", juce::String(alt));
+    const auto sent = MusicalOptionStore::instance().submit(song, juce::var(args.get()));
+    if (!sent) { error = sent.error + " | unsupported: " + juce::JSON::toString(result.data.getProperty("unsupported", {}), true).toStdString(); return {}; }
+    const auto id = sent.data.getProperty("proposal_id", "").toString().toStdString();
+    const auto notes = keysOf(CollaborationWorkspace::instance().find(id)->candidate);
+    CollaborationWorkspace::instance().reject(id, song);
+    CollaborationWorkspace::instance().clearForTests();
+    return notes;
+}
+} // namespace
+
+TEST_CASE("R38 N48/N49: on chords voiced above middle C, the groove pack makes option B, and 'high' sits higher than 'middle'", "[f55][r38]") {
+    Clean clean; PackHome home;
+    const auto song = highChordsSong();
+    std::map<std::string, double> meanA;
+    for (const char* reg : {"low", "middle", "high"}) {
+        for (const char* alt : {"A", "B"}) {
+            std::string error;
+            const auto notes = grooveKeysOnly(song, alt, reg, error);
+            INFO("register " << reg << ", option " << alt << ": " << error);
+            CHECK_FALSE(notes.empty());   // N48: B answered "No open_position voicing fits every declared limit"
+            if (std::string(alt) == "A" && !notes.empty()) meanA[reg] = measure("mean_pitch", notes);
+        }
+    }
+    INFO("mean pitch of option A: low " << meanA["low"] << ", middle " << meanA["middle"] << ", high " << meanA["high"]);
+    CHECK(meanA["high"] > meanA["middle"] + 3);   // N49: high gave the same notes as middle
+    CHECK(meanA["middle"] > meanA["low"] + 3);
 }

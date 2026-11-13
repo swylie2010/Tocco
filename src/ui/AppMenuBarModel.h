@@ -106,6 +106,10 @@ public:
         kFileWhatIHeard,
         // Hearing H5a (2026-11-08): the catalogue of musical ideas. Appended to preserve IDs.
         kFileMusicalIdeas,
+        // R39 (2026-11-12): how the song walks, in the person's word. Appended to preserve IDs.
+        kFileSongFeel,
+        // R39 (2026-11-12): a whole exported folder of stems, on one clock. Appended to preserve IDs.
+        kFileImportStemsFolder,
     };
 
     /** One callback per menu action, filled in by MainComponent. The state
@@ -120,6 +124,7 @@ public:
         std::function<void()> saveProject;
         std::function<void()> saveProjectAs;
         std::function<void()> importFile;
+        std::function<void()> importStemsFolder;   // R39
         std::function<void()> importMovie, showMovie, exportMovie, showLessons, showRemote;
         std::function<void()> analyzeSong;
         std::function<void()> adoptAnalysis;
@@ -140,6 +145,7 @@ public:
         std::function<void()> finishSong;
         std::function<void()> archiveProject;
         std::function<void()> songNotes; // F72
+        std::function<void()> songFeel;  // R39
         std::function<void()> proposeArrangement;
         std::function<void()> generateVariation;
         std::function<void()> keepVariation;

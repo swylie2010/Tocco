@@ -6,6 +6,8 @@ WHY THIS EXISTS
   "The MCP should be accessible and usable at the earliest moment." Unit tests check the
   window's replies; this checks the real connector program over real pipes:
 
+    A0. (R39 / N56) An AI app starting up sends lists and probes on its own; the connector
+       answers each at once and Tocco is still closed 30 s later.
     A. Tocco closed: initialize, notifications/initialized, ping and tools/list are all
        answered by the connector at once (strict JSON-RPC envelope, one line each).
     B. Tocco running: a read tool and a write tool go through the connector to Tocco and back.
@@ -96,8 +98,10 @@ def phase_smaller_set(exe, ipc_dir):
         tools, _, raw = c.send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
         names = [t["name"] for t in tools["result"]["tools"]]
         tokens = len(raw) // 4
-        # 52 since Hearing H1 added what_can_you_hear to the smaller list.
-        check(len(names) == 52 and "find_tools" in names, f"{len(names)} tools listed, find_tools among them")
+        # 52 since Hearing H1 added what_can_you_hear to the smaller list; 55 since R38 added
+        # what_can_you_play, read_song_card and check_part_fit (the introduction names them).
+        # 57 since R39 added read_song_feel and set_song_feel (what_can_you_play names them).
+        check(len(names) == 57 and "find_tools" in names, f"{len(names)} tools listed, find_tools among them")
         check("what_can_you_hear" in names, "the sound check is on the smaller list")
         check("set_sidechain_source" not in names, "a specialist tool is not listed")
         check(tokens < 10000, f"the list costs about {tokens} tokens")
@@ -368,6 +372,64 @@ def tocco_pids():
     return {int(line.split('","')[1]) for line in out.splitlines() if line.startswith('"Tocco.exe"')}
 
 
+# R39 / N56: what a real AI app sends on its own at start-up (Claude Desktop, 2026-11-12).
+STARTUP_SET = [
+    {"jsonrpc": "2.0", "id": "server-discover-probe-1", "method": "server/discover", "params": {}},
+    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
+    {"jsonrpc": "2.0", "method": "notifications/initialized"},
+    {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+    {"jsonrpc": "2.0", "id": 3, "method": "resources/list", "params": {}},
+    {"jsonrpc": "2.0", "id": 4, "method": "resources/templates/list", "params": {}},
+    {"jsonrpc": "2.0", "id": 5, "method": "prompts/list", "params": {}},
+    {"jsonrpc": "2.0", "id": 6, "method": "ping"},
+]
+QUIET_WAIT_S = 30  # Claude2's test: after the start-up set, Tocco must still be closed 30 s later
+
+
+def send_for_id(c, message, timeout):
+    """Like Connector.send, but a late reply to an EARLIER question is skipped, not taken as this one's."""
+    reply, secs, raw = c.send(message, timeout=timeout)
+    while reply is not None and "id" in message and reply.get("id") != message["id"] and secs < timeout:
+        started = time.perf_counter()
+        try:
+            raw = c.lines.get(timeout=timeout - secs)
+        except queue.Empty:
+            return None, timeout, ""
+        reply, secs = json.loads(raw), secs + time.perf_counter() - started
+    return reply, secs, raw
+
+
+def phase_startup_never_opens(exe, ipc_dir, data_root):
+    """N56: an AI app starting up must not open Tocco. Every reply comes at once, from the connector."""
+    print("A0. An AI app starts up: every start-up request answered, and Tocco stays closed")
+    before = tocco_pids()
+    # If the connector wrongly opens Tocco, that copy gets a throwaway data folder, never Sowily's.
+    c = Connector(exe, ipc_dir, env=dict(os.environ, TOCCO_APP_DATA_ROOT=data_root))
+    replies = {}
+    try:
+        for message in STARTUP_SET:
+            reply, secs, raw = send_for_id(c, message, timeout=5.0)
+            if "id" in message:
+                replies[message["method"]] = reply
+                check(reply is not None and secs < 2.0, f"{message['method']} answered in {secs:.2f} s")
+                if reply is not None:
+                    strict(reply, raw, message["method"])
+        resources = ((replies.get("resources/list") or {}).get("result") or {}).get("resources", [])
+        check(len(resources) == 9 and all("uri" in r for r in resources), f"resources/list: {len(resources)} resources")
+        templates = ((replies.get("resources/templates/list") or {}).get("result") or {}).get("resourceTemplates")
+        check(templates == [], "resources/templates/list: an empty list, said plainly")
+        for unknown in ("server/discover", "prompts/list"):
+            code = ((replies.get(unknown) or {}).get("error") or {}).get("code")
+            check(code == -32601, f"{unknown}: Method not found ({code})")
+        time.sleep(QUIET_WAIT_S)
+        started = tocco_pids() - before
+        check(not started, f"Tocco still closed {QUIET_WAIT_S} s later (new Tocco.exe: {sorted(started)})")
+    finally:
+        c.close()
+        for pid in tocco_pids() - before:  # a failure must not leave a stray window behind
+            subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=30)
+
+
 def phase_busy(exe, ipc_dir, data_root):
     print("D. Tocco busy (heartbeat a minute old): reached, and no second Tocco started")
     with open(os.path.join(ipc_dir, "gui_alive.json"), "w", encoding="utf-8") as f:
@@ -405,6 +467,7 @@ def main():
     stop = threading.Event()
     tocco_proc = None
     try:
+        phase_startup_never_opens(connector, ipc_dir, root)
         phase_closed(connector, ipc_dir)
         phase_smaller_set(connector, ipc_dir)
         tocco_proc, ready = start_tocco(tocco, root)

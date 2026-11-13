@@ -31,6 +31,10 @@ struct FitInput {
     std::vector<FitTurn> turns;
     int beatsPerBar = 4;
     std::string partName, vocalName;   // e.g. "\"Keys\" (region m1)"
+    // R39, the fifth check (Sowily's "after check, in case it gets it wrong"): filled by the caller from SongFeel.h.
+    bool partIsDrums = false;
+    std::string songFeel, songFeelFrom, songFeelWhy;   // the feel Tocco goes by, leaving this part out ("" = not known)
+    std::string partFeel, partFeelWhy;                 // how this drum part itself walks ("" = not known)
 };
 
 enum class FitVerdict { Holds, DoesNotHold, NotMeasured };
@@ -38,7 +42,7 @@ enum class FitVerdict { Holds, DoesNotHold, NotMeasured };
 /** One question, what was measured for it, and whether it holds. */
 struct FitCheck { std::string question; FitVerdict verdict = FitVerdict::NotMeasured; std::string measured; };
 
-/** The four checks, in order: room, pushes, turns, clashes. */
+/** The five checks, in order: room, pushes, turns, clashes, and (R39) whether a drum part walks the way the song does. */
 std::vector<FitCheck> fitChecks(const FitInput& in);
 
 /** The checks as plain text, with which notes the part leans on, for an AI or the person to read. */

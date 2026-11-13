@@ -1,0 +1,28 @@
+{
+  "id": "half_time",
+  "version": 1,
+  "order": 9,
+  "displayName": "Half-time: backbeat on 3",
+  "description": "Kick on 1, the snare only on beat 3, soft eighth hats: the slow walk of soul, R&B and many ballads, felt at half the tempo. Recorded acoustic kit.",
+  "kit": "acoustic",
+  "replaces": [],
+  "swing": 0.0,
+  "swingGrid": 8,
+  "pushPull": 0.01,
+  "velocityVar": 0.08,
+  "fill": "toms",
+  "groove": {
+    "kick": "9.........5.....",
+    "snare": "........9.......",
+    "ghost": "...........3....",
+    "closed_hat": "6.3.5.3.6.3.5.3."
+  },
+  "variation": {
+    "kick": "9.....4...5....."
+  },
+  "intense": {
+    "closed_hat": "7.4.6.4.7.4.6.4.",
+    "open_hat": "..............5.",
+    "kick": "9.....5...6....."
+  }
+}

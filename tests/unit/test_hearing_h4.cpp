@@ -79,7 +79,8 @@ TEST_CASE("H4: each phrase's level, its breaks, its long notes and its entry are
     CHECK(has(text, ": pushes, +"));
     CHECK(has(text, "Phrase 3, 0:08.1 to "));             // planted at 8.06 s; times round to the tenth
     CHECK(has(text, ": holds back, -"));
-    CHECK(has(text, "the pitch drops out for "));         // planted 100 ms inside phrase 2; length checked below
+    CHECK(has(text, "1 break (the pitch drops out while the voice keeps sounding")); // planted 100 ms inside phrase 2
+    CHECK(has(text, "at 0:05.6 for "));                   // R38 N40: counted on one line, its time and length named
     // Planted: 40 cents each way, 5.5 swings a second. A few cents or a fraction of a swing off is a fair reading.
     bool vibratoFound = false;
     for (const auto& m : reading.moments) {

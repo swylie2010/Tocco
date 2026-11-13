@@ -71,7 +71,7 @@ def reference_failures(preset, data):
 
 
 def measure_patches(session):
-    catalog=session.content(session.command('list_instrument_presets',limit=100))
+    catalog=session.content(session.command('list_instrument_presets',limit=100,detail='full'))  # R38 N45: levels are in the full rows
     sampled=[row for row in catalog['items'] if row['type'] in ('sfz','sampler')]
     assert len(sampled)>=12,catalog
     readings=[];failures=[]

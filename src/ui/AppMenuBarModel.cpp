@@ -61,6 +61,7 @@ juce::PopupMenu AppMenuBarModel::buildFileMenu() const {
     m.addItem(kFileShowVersions, "Versions...");
     m.addSeparator();
     addMenuItem(m, kFileImport, "Import Audio/MIDI File...", "Ctrl+I");
+    m.addItem(kFileImportStemsFolder, "Import a Stems Folder...");   // R39: every file of one export, lined up at the start
     m.addItem(kFileImportMovie, "Import Movie...");
     m.addItem(kViewMovie, "Movie Window...");
     addMenuItem(m, kFileAnalyzeSong, "Import Song...", "Ctrl+Shift+I");
@@ -87,6 +88,7 @@ juce::PopupMenu AppMenuBarModel::buildFileMenu() const {
     m.addItem(kFileExportMovie, "Finish Song: Soundtrack / Movie...");
     m.addItem(kFileArchiveProject, "Archive Project...");
     m.addItem(kFileSongNotes, "Song Notes...");
+    m.addItem(kFileSongFeel, "Song Feel...");   // R39
     m.addItem(kFileWhatIHeard, "What I Heard...");
     m.addItem(kFileMusicalIdeas, "Musical Ideas...");   // Hearing H5a: the ideas an AI draws on; the person's word on each   // Hearing H3: an AI's reading of the song, the person corrects it
     m.addSeparator();
@@ -247,6 +249,8 @@ void AppMenuBarModel::menuItemSelected(int menuItemID, int /*topLevelMenuIndex*/
         case kFileFinishSong:         invoke(mCallbacks.finishSong); break;
         case kFileArchiveProject:     invoke(mCallbacks.archiveProject); break;
         case kFileSongNotes:          invoke(mCallbacks.songNotes); break;
+        case kFileSongFeel:           invoke(mCallbacks.songFeel); break;
+        case kFileImportStemsFolder:  invoke(mCallbacks.importStemsFolder); break;
         case kFileWhatIHeard:         invoke(mCallbacks.whatIHeard); break;
         case kFileMusicalIdeas:       invoke(mCallbacks.musicalIdeas); break;
         case kFileProposeArrangement: invoke(mCallbacks.proposeArrangement); break;
@@ -319,6 +323,8 @@ bool AppMenuBarModel::hasCallbackFor(int menuItemId) const {
         case kFileFinishSong:         return static_cast<bool>(mCallbacks.finishSong);
         case kFileArchiveProject:     return static_cast<bool>(mCallbacks.archiveProject);
         case kFileSongNotes:          return static_cast<bool>(mCallbacks.songNotes);
+        case kFileSongFeel:           return static_cast<bool>(mCallbacks.songFeel);
+        case kFileImportStemsFolder:  return static_cast<bool>(mCallbacks.importStemsFolder);
         case kFileWhatIHeard:         return static_cast<bool>(mCallbacks.whatIHeard);
         case kFileMusicalIdeas:       return static_cast<bool>(mCallbacks.musicalIdeas);
         case kFileProposeArrangement: return static_cast<bool>(mCallbacks.proposeArrangement);

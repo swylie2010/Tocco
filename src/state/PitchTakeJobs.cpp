@@ -6,6 +6,7 @@
 #include <state/CommandVocabulary.h>
 #include <common/ToccoAudioFormats.h>   // R37 N35: mp3 without its lead-in
 #include <state/PitchTakeJobs.h>
+#include <state/SongFeel.h>
 #include <agent/SongSwitch.h>
 #include <theory/TuningMath.h>
 #include <engine/PitchRevision.h>
@@ -16,6 +17,9 @@
 #include <state/MusicalIdeas.h>
 #include <state/FitChecks.h>           // Hearing H5d: the part against the vocal and the sheet
 #include <state/CapturedTakeClock.h>
+#include <engine/RecordingTempo.h>    // R38 N41: a recording's tempo, measured
+#include <engine/SongCard.h>         // R38: the song card
+#include <sstream>
 #include <juce_cryptography/juce_cryptography.h>
 #include <stdexcept>
 
@@ -438,6 +442,22 @@ static bool analysisRequest(const ProjectState& project, const std::string& regi
     return true;
 }
 
+/**
+ * R38 N42: every listening job said it would take 2 seconds, a 4:39 vocal included. Measured on Sowily's main PC
+ * (2026-11-10): the song card of a 4:21 vocal (pitch, levels, tempo) took about 20 s, so about 0.08 s of work per
+ * second of audio. A guess from that rate, stated as an estimate, beats a constant that is always wrong.
+ * Side effects: reads the file's header.
+ */
+static int listeningCostSeconds(const PitchRequest& q, double perAudioSecond) {
+    try {
+        juce::AudioFormatManager formats; registerToccoFormats(formats);
+        std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(juce::File(q.sourcePath)));
+        if (!reader || reader->sampleRate <= 0) return 2;
+        const double seconds = static_cast<double>(reader->lengthInSamples) / reader->sampleRate;
+        return std::max(1, static_cast<int>(std::lround(seconds * perAudioSecond)));
+    } catch (const std::exception&) { return 2; }
+}
+
 std::string enqueuePitchAnalysis(const ProjectState& project, const std::string& regionId, const std::string& takeId,
         std::function<void(const Job&)> completion, std::string& error) {
     error.clear();
@@ -445,7 +465,7 @@ std::string enqueuePitchAnalysis(const ProjectState& project, const std::string&
         const Region* selected = nullptr; PitchRequest q;
         if (!analysisRequest(project, regionId, takeId, selected, q, error)) return {};
         ++(*q.revisionToken);
-        return JobQueue::getSharedJobQueue().enqueue("pitch_analyze", "Analyze pitch: " + q.label, 2,
+        return JobQueue::getSharedJobQueue().enqueue("pitch_analyze", "Analyze pitch: " + q.label, listeningCostSeconds(q, 0.07),
             [q](auto cancelled, auto progress, std::string& failure, std::string& output) {
                 PitchProfile profile;
                 progress(.05f);
@@ -485,21 +505,21 @@ static DeliveryClock deliveryClock(const ProjectState& project, const Region& re
 }
 
 std::string enqueueDeliveryReading(const ProjectState& project, const std::string& regionId, const std::string& takeId,
-        std::function<void(const Job&)> completion, std::string& error) {
+        std::function<void(const Job&)> completion, std::string& error, bool allBreaks) {
     error.clear();
     try {
         const Region* selected = nullptr; PitchRequest q;
         if (!analysisRequest(project, regionId, takeId, selected, q, error)) return {};
         const auto clock = deliveryClock(project, *selected);
-        return JobQueue::getSharedJobQueue().enqueue("delivery_read", "Read delivery: " + q.label, 2,
-            [q, clock](auto cancelled, auto progress, std::string& failure, std::string& output) {
+        return JobQueue::getSharedJobQueue().enqueue("delivery_read", "Read delivery: " + q.label, listeningCostSeconds(q, 0.07),
+            [q, clock, allBreaks](auto cancelled, auto progress, std::string& failure, std::string& output) {
                 PitchProfile profile; std::vector<float> levels;
                 progress(.05f);
                 if (!analyzeSourceInPieces(q, cancelled, progress, profile, failure, &levels) || cancelled()) return false;
                 if (!sourceUnchanged(q)) { failure = "The take changed while it was being read; read it again."; return false; }
                 const double hopSec = static_cast<double>(pitchOptionsFor(profile.sampleRate).hopSize) / profile.sampleRate;
                 const auto reading = readDelivery(profile.frames, levels, hopSec, profile.noteEvents, clock);
-                output = deliveryText(reading) + "\nSource: take " + q.sourceTake + ", sha256 "
+                output = deliveryText(reading, allBreaks) + "\nSource: take " + q.sourceTake + ", sha256 "
                        + juce::SHA256(juce::File(q.sourcePath)).toHexString().toStdString() + ".\n";
                 progress(1); return true;
             }, std::move(completion));
@@ -515,7 +535,7 @@ std::string enqueueIdeaSpotting(const ProjectState& project, const std::string& 
         const Region* selected = nullptr; PitchRequest q;
         if (!analysisRequest(project, regionId, takeId, selected, q, error)) return {};
         const auto clock = deliveryClock(project, *selected);
-        return JobQueue::getSharedJobQueue().enqueue("ideas_spot", "Listen for musical ideas: " + q.label, 2,
+        return JobQueue::getSharedJobQueue().enqueue("ideas_spot", "Listen for musical ideas: " + q.label, listeningCostSeconds(q, 0.07),
             [q, clock](auto cancelled, auto progress, std::string& failure, std::string& output) {
                 PitchProfile profile; std::vector<float> levels;
                 progress(.05f);
@@ -534,6 +554,122 @@ std::string enqueueIdeaSpotting(const ProjectState& project, const std::string& 
             }, std::move(completion));
     } catch (const std::exception& e) { error = std::string("Cannot listen for musical ideas: ") + e.what(); return {}; }
 }
+/** R38 N41: the reading as the short JSON answer a get_job reply carries (well under 1 KB). */
+static std::string tempoReadingJson(const TempoReading& r, const std::string& regionId) {
+    juce::DynamicObject::Ptr o = new juce::DynamicObject();
+    o->setProperty("region_id", juce::String(regionId));
+    o->setProperty("known", r.known);
+    if (r.known) {
+        o->setProperty("bpm", r.bpm);
+        o->setProperty("first_beat_sec", std::round(r.firstBeatSec * 1000) / 1000);
+        o->setProperty("steady", r.steady);
+        if (r.otherBpm > 0) o->setProperty("other_bpm", r.otherBpm);
+        juce::Array<juce::var> minutes;
+        for (const double m : r.perMinuteBpm) minutes.add(m);
+        o->setProperty("per_minute", minutes);
+    }
+    o->setProperty("confidence", std::round(r.confidence * 100) / 100);
+    o->setProperty("sentence", juce::String(tempoReadingSentence(r)));
+    return juce::JSON::toString(juce::var(o.get()), true).toStdString();
+}
+
+std::string enqueueTempoMeasurement(const ProjectState& project, const std::string& regionId,
+        std::function<void(const Job&)> completion, std::string& error) {
+    error.clear();
+    try {
+        const Region* selected = nullptr; PitchRequest q;
+        if (!analysisRequest(project, regionId, "", selected, q, error)) {
+            if (!selected || selected->type != RegionType::Audio) error = "Select an audio region to measure its tempo.";
+            return {};
+        }
+        const auto path = q.sourcePath;
+        return JobQueue::getSharedJobQueue().enqueue("tempo_measure", "Measure tempo: " + q.label, listeningCostSeconds(q, 0.005),
+            [path, regionId](auto cancelled, auto progress, std::string& failure, std::string& output) {
+                progress(.05f);
+                const auto reading = measureFileTempo(path);
+                if (cancelled()) { failure = "Tempo measurement cancelled."; return false; }
+                output = tempoReadingJson(reading, regionId);
+                progress(1); return true;
+            }, std::move(completion));
+    } catch (const std::exception& e) { error = std::string("Cannot measure the tempo: ") + e.what(); return {}; }
+}
+
+/** R38 song card: the words line, from what the song already holds (no speech reading is run here). */
+static std::string cardWordsLine(const Region& region) {
+    std::istringstream words(region.lyrics);
+    int count = 0;
+    for (std::string w; words >> w;) ++count;
+    if (count == 0) return "Words: none in the song yet. hear_words reads them (a machine reading; confirm with the person).";
+    return "Words: " + std::to_string(count) + " on this recording" + (region.lyricsSource.empty() ? "" : " (" + region.lyricsSource + ")") + ".";
+}
+
+/** The card's label: the track's name and the region and take. Message thread. */
+static std::string cardLabel(const ProjectState& project, const std::string& regionId, const std::string& take) {
+    for (const auto& track : project.tracks)
+        for (const auto& region : track.regions)
+            if (region.id == regionId) return "\"" + track.name + "\" (region " + regionId + ", take " + take + ")";
+    return "region " + regionId;
+}
+
+/**
+ * The range most of the singing covers: the pitches at 2% and 98% of the sung time. On the first real vocal the
+ * plain lowest note was G1, a breath or noise read as a note; leaving out the rarest 2% at each end keeps what was sung.
+ */
+static void cardRange(const std::vector<PitchNoteEvent>& sung, int& low, int& high) {
+    std::vector<std::pair<int, double>> byPitch;
+    double total = 0;
+    for (const auto& n : sung) { byPitch.push_back({n.targetPitch, n.durationSec}); total += n.durationSec; }
+    if (total <= 0) return;
+    std::sort(byPitch.begin(), byPitch.end());
+    double run = 0;
+    for (const auto& [pitch, sec] : byPitch) {
+        run += sec;
+        if (low < 0 && run >= 0.02 * total) low = pitch;
+        if (run >= 0.98 * total) { high = pitch; break; }
+    }
+}
+
+/** Job thread: the card's facts from one reading of the take (pitch, levels, tempo). */
+static bool songCardFacts(const PitchRequest& q, const DeliveryClock& clock, SongCardFacts& facts,
+                          std::function<bool()> cancelled, std::function<void(float)> progress, std::string& failure) {
+    PitchProfile profile; std::vector<float> levels;
+    if (!analyzeSourceInPieces(q, cancelled, progress, profile, failure, &levels) || cancelled()) return false;
+    if (!sourceUnchanged(q)) { failure = "The take changed while it was being read; read it again."; return false; }
+    const double hopSec = static_cast<double>(pitchOptionsFor(profile.sampleRate).hopSize) / profile.sampleRate;
+    facts.seconds = profile.frames.empty() ? 0 : profile.frames.back().timeSec + hopSec;
+    facts.delivery = readDelivery(profile.frames, levels, hopSec, profile.noteEvents, clock);
+    size_t setAside = 0;
+    const auto sung = audibleNotes(profile.noteEvents, profile.frames, levels, setAside);
+    facts.key = readKeyFromNotes(profile.noteEvents);
+    cardRange(sung, facts.lowestMidi, facts.highestMidi);
+    for (const auto& idea : spotIdeas(sung)) facts.moments.push_back({idea.sec, idea.what});
+    facts.tempo = measureFileTempo(q.sourcePath);
+    return !cancelled();
+}
+
+std::string enqueueSongCard(const ProjectState& project, const std::string& regionId,
+        std::function<void(const Job&)> completion, std::string& error) {
+    error.clear();
+    try {
+        const Region* selected = nullptr; PitchRequest q;
+        if (!analysisRequest(project, regionId, "", selected, q, error)) return {};
+        SongCardFacts base;
+        base.label = cardLabel(project, regionId, q.sourceTake);
+        base.songBpm = project.tempoMap.getBpmAtBeat(selected->startBeat, project.bpm);
+        base.words = cardWordsLine(*selected);
+        base.feel = song_feel::feelLine(project);   // R39: read on the message thread, where the song is
+        const auto clock = deliveryClock(project, *selected);
+        return JobQueue::getSharedJobQueue().enqueue("song_card", "Song card: " + q.label, listeningCostSeconds(q, 0.08),
+            [q, clock, base](auto cancelled, auto progress, std::string& failure, std::string& output) {
+                progress(.05f);
+                SongCardFacts facts = base;
+                if (!songCardFacts(q, clock, facts, cancelled, progress, failure)) return false;
+                output = songCardText(facts);
+                progress(1); return true;
+            }, std::move(completion));
+    } catch (const std::exception& e) { error = std::string("Cannot make the song card: ") + e.what(); return {}; }
+}
+
 /** Hearing H5d: the part's notes on the song's beats (only what the region plays: notes past its end are not heard),
  *  or "" with `error` set. Called on the message thread. */
 static bool partNotes(const ProjectState& project, const std::string& partId, std::vector<FitNote>& out,
@@ -582,9 +718,15 @@ std::string enqueueFitCheck(const ProjectState& project, const std::string& voca
         if (!partNotes(project, partId, in.part, in.partName, error)) return {};
         in.turns = sheetTurns(project, vocalId, clock);
         in.beatsPerBar = clock.beatsPerBar;
+        // R39, the fifth check: the part's own walk against the song's, the song's read WITHOUT this part.
+        const auto part = song_feel::partFeel(project, partId);
+        const auto song = song_feel::effectiveFeel(project, partId);
+        in.partIsDrums = part.isDrums;
+        in.partFeel = part.reading.feel; in.partFeelWhy = part.reading.why;
+        in.songFeel = song.feel; in.songFeelFrom = song.from; in.songFeelWhy = song.why;
         for (const auto& track : project.tracks)
             for (const auto& region : track.regions) if (region.id == vocalId) in.vocalName = "\"" + track.name + "\" (region " + vocalId + ")";
-        return JobQueue::getSharedJobQueue().enqueue("fit_check", "Check the fit: " + q.label, 2,
+        return JobQueue::getSharedJobQueue().enqueue("fit_check", "Check the fit: " + q.label, listeningCostSeconds(q, 0.07),
             [q, clock, in](auto cancelled, auto progress, std::string& failure, std::string& output) mutable {
                 PitchProfile profile; std::vector<float> levels;
                 progress(.05f);

@@ -183,7 +183,8 @@ TEST_CASE("F55 s1: a zip installs only after every check; traversal, bombs and f
     const auto r = store.install(good);
     INFO(r.error); REQUIRE(r);
     REQUIRE(store.find("test.zip-pack") != nullptr);
-    REQUIRE(home.installed.getChildFile("test.zip-pack@1.0.0").getChildFile("pack.json").existsAsFile());
+    // R38: the groove pack this copies is 1.0.1 now; the folder is named from the pack's own version.
+    REQUIRE(home.installed.getChildFile("test.zip-pack@" + root["version"].toString()).getChildFile("pack.json").existsAsFile());
     REQUIRE(home.leftovers() == 0);
 }
 

@@ -29,7 +29,7 @@
 namespace mcp_tool_sets {
 
 /** A small model's start: make a song, hear it, fix it, mix it, save it, and ask for help. */
-inline constexpr std::array<std::string_view, 51> kSmallerSet{
+inline constexpr std::array<std::string_view, 56> kSmallerSet{
     // Reading the song, cheaply
     "get_selected_musical_context", "set_selection", "get_state_delta", "get_shadow_state",
     "list_tracks", "get_midi_notes", "get_gui_status", "search_help",
@@ -43,9 +43,9 @@ inline constexpr std::array<std::string_view, 51> kSmallerSet{
     "rename_track", "delete_track", "move_region", "duplicate_region", "delete_region",
     "set_volume", "set_pan", "toggle_mute", "add_insert_effect", "remove_insert_effect",
     // Song settings and playing
-    "set_tempo", "set_time_signature", "set_project_key", "play", "stop", "seek", "undo", "redo",
+    "set_tempo", "set_time_signature", "set_project_key", "read_song_feel", "set_song_feel", "play", "stop", "seek", "undo", "redo",
     // Hearing, saving and sharing
-    "listen", "what_can_you_hear", "new_project", "load_project", "save_project", "render_to_file", "export_stems",
+    "listen", "what_can_you_hear", "what_can_you_play", "read_song_card", "check_part_fit", "new_project", "load_project", "save_project", "render_to_file", "export_stems",
     // Long jobs and pop-ups
     "get_job", "list_dialogs", "answer_dialog"};
 

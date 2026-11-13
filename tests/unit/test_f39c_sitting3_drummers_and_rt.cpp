@@ -83,7 +83,7 @@ TEST_CASE("F39c Sitting 3 - the eight shipped drummer characters are complete da
     // pitched hum; the three real kits are DrumKits.h, and each file must name one.
     const auto dir = juce::File::getCurrentWorkingDirectory().getChildFile("assets").getChildFile("drummers");
     const auto files = dir.findChildFiles(juce::File::findFiles, false, "*.json");
-    REQUIRE(files.size() == 8);
+    REQUIRE(files.size() >= 8);   // R38 added half_time; the rule is below: every file a complete, distinct style
 
     std::set<std::string> ids;
     for (const auto& file : files) {
@@ -96,7 +96,7 @@ TEST_CASE("F39c Sitting 3 - the eight shipped drummer characters are complete da
         REQUIRE_FALSE(character.groove.empty());
         REQUIRE(character.velocityVar > 0.0f);
     }
-    REQUIRE(ids.size() == 8);
+    REQUIRE(ids.size() == static_cast<size_t>(files.size()));
 }
 
 TEST_CASE("F39c Sitting 3 - declared feel controls change generated performance", "[f39c][sitting3][drummer]") {

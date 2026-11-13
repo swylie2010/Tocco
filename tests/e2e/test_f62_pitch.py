@@ -14,6 +14,19 @@ import wave
 from test_f56_continuity import Client, parse_or_fail
 
 
+def full_job(client, job_id):
+    """R38 N38: a pitch reading is summarised by default; read it whole, page by page, as stored."""
+    client.job(job_id)  # waits until it is done
+    text, offset = '', 0
+    while True:
+        page = parse_or_fail(client.call('get_job', {'job_id': job_id, 'include': 'full', 'offset': offset,
+                                                      'limit': 60000})['content'][0]['text'], 'F62 job page')
+        text += page.get('result_ref', '')
+        if 'next_offset' not in page:
+            return parse_or_fail(text, 'F62 pitch reading')
+        offset = page['next_offset']
+
+
 def digest(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -85,7 +98,7 @@ def main():
         original_choice=original or 'voice_take_1'
         before_analysis=client.state()
         analysis_job=client.command('analyze_pitch',{'region_id':'voice'})
-        analysis=client.job(analysis_job['created_id'])
+        analysis=full_job(client,analysis_job['created_id'])
         assert analysis['source_sha256']==source_hash
         assert analysis['noteEvents'] and any(frame['confidence']>=.65 for frame in analysis['frames'])
         assert client.state()==before_analysis, 'Pitch analysis mutated the song'

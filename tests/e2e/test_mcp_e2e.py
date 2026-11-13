@@ -82,7 +82,8 @@ def test_audio_import(process):
         assert len(v_track["regions"]) == 1
         reg = v_track["regions"][0]
         assert reg["id"] == "rgn_v1" and reg["start_beat"] == 4.0 and reg["length_beats"] == 2.0
-        assert reg["loop_original_bpm"] == 120.0
+        # R37 N32 / R38 N41: a file whose tempo nobody knows is NOT stamped with the song's 120; it plays at its own speed.
+        assert reg["loop_original_bpm"] == 0.0 and reg.get("loop_bpm_policy") == "ignore", reg
         
         # Import loop audio (auto BPM from filename)
         imp_loop_req = {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "dispatch_command", "arguments": {"command_name": "import_audio_file", "arguments": {"track_id": "trk_vocal", "file_path": wav_loop_path, "start_beat": 8.0, "region_id": "rgn_loop"}}}}

@@ -193,6 +193,22 @@ std::string verdictWord(FitVerdict v) {
     return v == FitVerdict::Holds ? "holds" : v == FitVerdict::DoesNotHold ? "DOES NOT HOLD" : "not measured";
 }
 
+/**
+ * R39: does a drum part walk the way the song does? Sowily: "maybe there can be some sort of after check, in case it
+ * gets it wrong?" This is that check. It can fail: a 2-and-4 backbeat in a half-time song does not hold.
+ */
+FitCheck feelCheck(const FitInput& in) {
+    FitCheck c{"The drums walk the way the song does", FitVerdict::NotMeasured, ""};
+    if (!in.partIsDrums) { c.measured = "Not a drum part, so its walk is not read."; return c; }
+    if (in.songFeel.empty()) { c.measured = "The song's feel is not known (" + in.songFeelWhy + "). Ask the person, then set_song_feel."; return c; }
+    if (in.partFeel.empty()) { c.measured = "This part's own walk could not be read: " + in.partFeelWhy + "."; return c; }
+    const std::string from = in.songFeelFrom == "person" ? "the person's word" : "the other drums";
+    c.verdict = in.partFeel == in.songFeel ? FitVerdict::Holds : FitVerdict::DoesNotHold;
+    c.measured = "The part walks " + in.partFeel + " (" + in.partFeelWhy + "); the song walks " + in.songFeel + " (" + from + ").";
+    if (c.verdict == FitVerdict::DoesNotHold) c.measured += " Choose another drummer style, or, if the song's feel is wrong, set_song_feel.";
+    return c;
+}
+
 } // namespace
 
 std::vector<FitCheck> fitChecks(const FitInput& in) {
@@ -202,9 +218,10 @@ std::vector<FitCheck> fitChecks(const FitInput& in) {
         for (const auto* q : {"Room where the voice is busy", "Busier where the voice pushes", "A change at each turn the sheet names",
                               "No clash with the sung note"})
             none.push_back({q, FitVerdict::NotMeasured, "The part and the voice never play at the same time."});
+        none.push_back(feelCheck(in));   // the walk does not need the voice: it is measured all the same
         return none;
     }
-    return {roomCheck(in, range), pushCheck(in, range), turnCheck(in, range), clashCheck(in, range)};
+    return {roomCheck(in, range), pushCheck(in, range), turnCheck(in, range), clashCheck(in, range), feelCheck(in)};
 }
 
 std::string fitCheckText(const FitInput& in) {

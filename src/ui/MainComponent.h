@@ -409,6 +409,9 @@ public:
     void triggerAcceptVariationCommand();
     void triggerSeparateStemsCommand();
     void triggerFreezeTrackCommand(const std::string& trackId);
+    /** R38 N41: after an import whose tempo is not known, measure it in a job and offer to use it. */
+    void offerMeasuredTempo(const std::string& regionId);
+    void answerMeasuredTempo(const std::string& regionId, const juce::var& reading);
     void triggerProposeArrangementCommand();
     void triggerGenerateVariationCommand();
     bool setVariationAuditionSource(bool hearVariation);
@@ -606,8 +609,16 @@ private:
     void triggerAddTrackCommand();
     void triggerAddAudioTrackCommand();
     void triggerAddDrummerTrackCommand();
+    /** R39: ask the person how the song walks (Normal / Half-time / Not sure), then run `then` (may be empty). */
+    void askSongFeel(const juce::String& why, std::function<void()> then);
+    /** R39: File > Song Feel..., the same question, starting from what Tocco goes by now. */
+    void showSongFeelQuestion();
     void triggerAddBusTrackCommand();
     void triggerImportFileDialog();
+    /** R39: File > Import a Stems Folder... Asks for a folder, then confirmStemsFolderImport. */
+    void triggerImportStemsFolderDialog();
+    /** R39: shows what the folder holds and what importing would do (nothing changes yet); Import does it, as one Undo step. */
+    void confirmStemsFolderImport(const juce::File& folder);
     void triggerLoadReferenceSongDialog();
     void triggerExportCommand();
     juce::File exportDialogStartFolder() const;

@@ -207,6 +207,7 @@ set(TOCCO_CORE_SOURCES
     src/engine/AudioMeasurements.cpp
     src/engine/AssetInspector.cpp
     src/engine/LoopContentDetector.cpp
+    src/engine/RecordingTempo.cpp
     src/engine/LoopPackVerifier.cpp
     src/engine/RealtimeSelfTest.cpp
     src/engine/LoudnessMeter.cpp
@@ -230,6 +231,7 @@ set(TOCCO_CORE_SOURCES
     src/state/SessionState.cpp
     src/state/DestinationRegistry.cpp
     src/state/SongCard.cpp
+    src/state/SongFeel.cpp
     src/state/MovieServiceProxy.cpp
     src/practice/LessonService.cpp
     src/practice/PracticeFeedback.cpp
@@ -507,6 +509,9 @@ add_executable(unit_tests
     tests/unit/test_r35_any_ai_at_the_door.cpp
     tests/unit/test_r36_second_retest.cpp
     tests/unit/test_r37_third_retest.cpp
+    tests/unit/test_r39_keep_as_recorded.cpp
+    tests/unit/test_r39_song_feel.cpp
+    tests/unit/test_r39_stems_folder.cpp
     tests/unit/test_hearing_h1.cpp
     tests/unit/test_hearing_h4.cpp
     tests/unit/test_hearing_h2.cpp
@@ -519,6 +524,7 @@ add_executable(unit_tests
     tests/unit/test_r32_harmony.cpp
     tests/unit/test_r32_window_follows_ai.cpp
     tests/unit/test_r33_stress_findings.cpp
+    tests/unit/test_r38_token_costs.cpp
     tests/unit/test_f77_movie_clock.cpp
     tests/unit/test_f77_movie_state.cpp
     tests/unit/test_f77_movie_service.cpp
@@ -927,7 +933,7 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "AI-Native Digital Audio Workstation")
 set(CPACK_PACKAGE_VERSION_MAJOR 0)
 set(CPACK_PACKAGE_VERSION_MINOR 1)
 set(CPACK_PACKAGE_VERSION_PATCH 1)
-set(CPACK_PACKAGE_VERSION "0.1.6")
+set(CPACK_PACKAGE_VERSION "0.1.7")
 # R32: the downloaded file is Tocco-Setup.exe; the portable ZIP is named apart from it
 # (cmake/CPackOptions.cmake decides per package).
 set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CPackOptions.cmake")
