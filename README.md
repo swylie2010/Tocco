@@ -1,5 +1,9 @@
 # Tocco
 
+> **Project Status — Development Paused**
+>
+> Development on Tocco is paused for now. I'm not abandoning the project, but I set out to build a working DAW and accomplished that—it's not perfect, yet it generally works. The source code and Windows installer remain available here as-is under the AGPLv3.
+
 Tocco is a place to make music on your Windows PC, on your own or with an AI helping.
 
 ### [Download Tocco for Windows](https://github.com/swylie2010/Tocco/releases/latest/download/Tocco-Setup.exe)
